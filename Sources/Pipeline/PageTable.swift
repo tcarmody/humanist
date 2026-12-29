@@ -95,16 +95,20 @@ public struct PageTable: Sendable, Equatable, Codable {
 
     // MARK: - Reflow
 
+    /// The lines outside every table.
+    static func prose(
+        in observations: [TextObservation], tables: [PageTable]
+    ) -> [TextObservation] {
+        observations.filter { line in !tables.contains { covers($0.box, line) } }
+    }
+
     /// Reflow a page's lines with each table in its place. Lines inside
     /// a table are left out, because its cells already hold their text.
     static func reflow(
         _ observations: [TextObservation], tables: [PageTable]
     ) -> [Block] {
         guard !tables.isEmpty else { return ParagraphReflow().reflow(observations) }
-        let prose = observations.filter { line in
-            !tables.contains { covers($0.box, line) }
-        }
-        var placed = ParagraphReflow().reflowWithBoxes(prose)
+        var placed = ParagraphReflow().reflowWithBoxes(prose(in: observations, tables: tables))
         for table in tables.sorted(by: { $0.box.midY > $1.box.midY }) {
             // Blocks in another column don't say where the table goes.
             let sameColumn = placed.indices.filter { i in

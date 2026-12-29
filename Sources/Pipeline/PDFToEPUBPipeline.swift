@@ -2688,13 +2688,18 @@ public actor PDFToEPUBPipeline {
                 continue
             }
 
+            // Only the spaces where the two halves meet go. The outer ones
+            // separate these runs from their neighbours, such as a link
+            // to a footnote.
+            var head = Substring(lastPrevText)
+            while head.last?.isWhitespace == true { head.removeLast() }
+            let rest = firstNewText.drop(while: \.isWhitespace)
             let mergedTail: String
             switch bridgeKind {
             case .softHyphen:
-                mergedTail = Dehyphenation.join(lastPrevText, firstNewText)
+                mergedTail = String(head.dropLast()) + rest
             case .midSentence:
-                mergedTail = lastPrevText.trimmingCharacters(in: .whitespaces)
-                    + " " + firstNewText.trimmingCharacters(in: .whitespaces)
+                mergedTail = String(head) + " " + rest
             }
 
             var combinedRuns = prevRuns
