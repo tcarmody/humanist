@@ -116,7 +116,7 @@ struct NotesWindowView: View {
                     .accessibilityLabel(mark.kind == .bookmark
                         ? "Bookmark" : "\(mark.shownColor.name) highlight")
                 VStack(alignment: .leading, spacing: 4) {
-                    if let text = mark.selectedText, !text.isEmpty {
+                    if let text = mark.passageText {
                         Text(text).lineLimit(4)
                     } else if mark.kind == .bookmark {
                         Text("Bookmark").foregroundStyle(.secondary)
@@ -193,7 +193,7 @@ struct NotesWindowView: View {
     }
 
     private func copy(_ mark: Annotation) {
-        copy([mark.selectedText, mark.note].compactMap(\.self)
+        copy([mark.passageText, mark.note].compactMap(\.self)
             .filter { !$0.isEmpty }.joined(separator: "\n\n"))
     }
 

@@ -70,13 +70,7 @@ enum AnnotationMarkdownExporter {
             return "🔖 Bookmark"
         case .highlight, .passage:
             var parts: [String] = []
-            if let text = annot.selectedText.map(trimmed), !text.isEmpty {
-                let quoted = text
-                    .split(separator: "\n", omittingEmptySubsequences: false)
-                    .map { "> \($0)" }
-                    .joined(separator: "\n")
-                parts.append(quoted)
-            }
+            if let text = annot.passageText { parts.append("> \(text)") }
             if let note = annot.note.map(trimmed), !note.isEmpty {
                 parts.append("**Note:** \(note)")
             }

@@ -83,15 +83,15 @@ final class AnnotationMarkdownExporterTests: XCTestCase {
         XCTAssertTrue(md.contains("🔖 Bookmark"), md)
     }
 
-    func test_multiline_highlight_quotes_each_line() {
+    func test_line_ends_from_the_source_are_left_out() {
         let md = AnnotationMarkdownExporter.markdown(
             bookTitle: "Book", author: nil,
             annotations: [highlight(
-                chapter: 0, anchor: "hu-p-0-1", text: "line one\nline two"
+                chapter: 0, anchor: "hu-p-0-1", text: "line one\n      line two"
             )],
             chapterTitles: [0: "Ch"]
         )
-        XCTAssertTrue(md.contains("> line one\n> line two"), md)
+        XCTAssertTrue(md.contains("> line one line two\n"), md)
     }
 
     func test_highlight_without_text_or_note_is_skipped() {

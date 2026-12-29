@@ -361,7 +361,7 @@ struct ReaderView: View {
                 Text(chapterTitle)
                     .font(.callout.weight(.medium))
                     .lineLimit(1)
-                if let text = annot.selectedText, !text.isEmpty {
+                if let text = annot.passageText {
                     Text("\u{201C}\(text.prefix(80))\u{201D}")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -1184,7 +1184,7 @@ private struct NoteEditorSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(headerTitle)
                 .font(.headline)
-            if let text = annotation.selectedText, !text.isEmpty {
+            if let text = annotation.passageText {
                 Text("\u{201C}\(text)\u{201D}")
                     .font(.callout)
                     .foregroundStyle(.secondary)

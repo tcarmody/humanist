@@ -1,4 +1,5 @@
 import Foundation
+import PDFIngest
 
 /// R-Reader. One user-marked thing inside an EPUB: a bookmark, a
 /// highlight, or a passage (= highlight + note). Unified model
@@ -139,6 +140,19 @@ extension Annotation {
     private var paragraphIdx: Int {
         let parts = paragraphAnchorId?.split(separator: "-") ?? []
         return parts.count >= 4 ? Int(parts[3]) ?? .max : .max
+    }
+
+    /// The highlighted text for people to read. `selectedText` has the
+    /// line ends of the PDF page or of the EPUB's source, and has to keep
+    /// them: finding the highlight in the book again depends on it.
+    /// nil when there is no text.
+    var passageText: String? {
+        guard let selectedText else { return nil }
+        let text = pageRegions != nil
+            ? PDFPageText.flowing(selectedText)
+            : selectedText.replacingOccurrences(of: "\u{00AD}", with: "")
+                .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return text.isEmpty ? nil : text
     }
 
     /// With this note. A highlight with a note is a passage; a bookmark
