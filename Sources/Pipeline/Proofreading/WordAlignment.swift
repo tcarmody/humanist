@@ -189,8 +189,8 @@ enum WordAlignment {
     static func difference(_ a: String, _ b: String) -> Double {
         if a == b { return 0 }
         let isNumber = a.contains(where: \.isNumber) || b.contains(where: \.isNumber)
-        let a = isNumber ? a.map { digitLike[$0] ?? $0 } : Array(a)
-        let b = isNumber ? b.map { digitLike[$0] ?? $0 } : Array(b)
+        let a = isNumber ? digits(a) : Array(a)
+        let b = isNumber ? digits(b) : Array(b)
         guard !a.isEmpty, !b.isEmpty else { return 1 }
         var row = Array(0...b.count)
         for i in 1...a.count {
@@ -203,6 +203,12 @@ enum WordAlignment {
             }
         }
         return Double(row[b.count]) / Double(max(a.count, b.count))
+    }
+
+    /// The word as a number, if all of it could be one.
+    private static func digits(_ word: String) -> [Character] {
+        let digits = word.map { $0.isNumber ? $0 : digitLike[$0] }
+        return digits.contains(nil) ? Array(word) : digits.compactMap(\.self)
     }
 
     private static let digitLike: [Character: Character] = [

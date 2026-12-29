@@ -9,6 +9,9 @@ public struct DoubtfulWord: Sendable, Equatable, Identifiable {
     public enum Reason: Sendable, Equatable {
         /// Another reading of the scan has a different word here.
         case readDifferently
+        /// The readings agree, but on something that isn't a word and would
+        /// be with letters that scans often confuse, as "inakes" for "makes".
+        case likelyMisread
         /// The word isn't in the dictionary, though the readings agree.
         case notInDictionary
     }
@@ -44,8 +47,8 @@ public struct DoubtfulWord: Sendable, Equatable, Identifiable {
 /// the scan again with Apple Vision and with Tesseract.
 ///
 /// Tested on 45 proofread pages: Vision's own confidence was 1 for every
-/// word it got wrong, so it isn't used. Tesseract disagreeing found 83% of
-/// them. See Tools/spike-results/proofreading-2026-12-29.md.
+/// word it got wrong, so it isn't used. Comparing with Tesseract found 72%
+/// of the errors in prose. See Tools/spike-results/proofreading-2026-12-29.md.
 public struct Proofreader: Sendable {
     /// Whether a word is in the dictionary.
     public typealias Lexicon = (String) -> Bool
@@ -135,26 +138,35 @@ public struct Proofreader: Sendable {
         return words.indices.compactMap { i in
             let word = words[i], key = keys[i]
             guard !key.isEmpty, onScan(i) else { return nil }
-            let others = [a.words[i], b?[i]].compactMap(\.self)
-            let different = others.filter { $0.key != key }
             let isNumber = key.contains(where: \.isNumber)
             let known = isNumber || isKnown(word.text)
+            func differs(_ other: Reading.Word) -> Bool {
+                Self.differs(
+                    other, from: word.text, key: key, known: known,
+                    // Two readers that agree can't both be off the mark.
+                    isSure: b == nil || a.words[i]?.key == b?[i]?.key, isKnown: isKnown
+                )
+            }
+            let different = [a.words[i], b?[i]].compactMap(\.self).filter(differs)
+            // Nonsense says more about the reader than about a sound word.
+            let isPlausible = isNumber || !known || different.contains { isKnown($0.text) }
 
             let isRead: Bool
-            if different.isEmpty {
+            if different.isEmpty || !isPlausible {
                 isRead = false
             } else if different.count == 2 || b == nil || !known {
                 isRead = true
-            } else if b?[i].map({ $0.key != key }) == true {
+            } else if b?[i].map(differs) == true {
                 // Only the second reader differs. For numbers there is no
                 // other check. Otherwise it counts when the text is Vision's
-                // own, unless it made a sound word into nonsense.
-                isRead = isNumber || (isVisionsText && different.contains { isKnown($0.text) })
+                // own.
+                isRead = isNumber || isVisionsText
             } else {
                 isRead = false
             }
-            guard isRead || !known else { return nil }
-            var readings: [String] = []
+            let repaired = isRead ? nil : LikelyWord.repair(word.text, isKnown: isKnown)
+            guard isRead || repaired != nil || !known else { return nil }
+            var readings = repaired.map { [$0] } ?? []
             for other in different where !readings.contains(other.text) {
                 readings.append(other.text)
             }
@@ -162,10 +174,35 @@ public struct Proofreader: Sendable {
                 text: word.text, range: word.range,
                 box: a.words[i]?.box ?? b?[i]?.box,
                 readings: readings.sorted { isKnown($0) && !isKnown($1) },
-                reason: isRead ? .readDifferently : .notInDictionary,
+                reason: isRead ? .readDifferently
+                    : repaired != nil ? .likelyMisread : .notInDictionary,
                 canReplace: word.isWhole
             )
         }
+    }
+
+    /// Whether a reading casts doubt on the word, rather than on itself.
+    private static func differs(
+        _ other: Reading.Word, from text: String, key: String, known: Bool,
+        isSure: Bool, isKnown: Lexicon
+    ) -> Bool {
+        if other.key == key {
+            // "his brother" for "hisbrother".
+            let parts = other.text.split(separator: " ").map(String.init)
+            return !known && parts.count > 1 && parts.allSatisfy(isKnown)
+        }
+        guard !other.key.isEmpty else { return false }
+        // The reader lost the accents, or has only part of a sound word.
+        if other.key == key.folding(options: .diacriticInsensitive, locale: nil),
+           known || !isKnown(other.text) { return false }
+        let isNumber = key.contains(where: \.isNumber)
+        if known, !isNumber, key.allSatisfy(\.isASCII),
+           key.hasPrefix(other.key) || key.hasSuffix(other.key) { return false }
+        if isSure, isKnown(other.text) { return true }
+        // A word with nothing in common is a neighbour or noise.
+        if isNumber, other.key.contains(where: \.isNumber) { return true }
+        if key.count == 1, other.key.count == 1 { return true }
+        return WordAlignment.difference(key, other.key) <= 0.67
     }
 
     /// Words count from the first sure match in the paragraph before, and
@@ -256,8 +293,7 @@ public struct Proofreader: Sendable {
 
         init(_ lines: [[ReadWord]]) { words = Array(lines.joined()) }
 
-        /// What stands at `places`. Nil when there's nothing there, or only
-        /// part of the word.
+        /// What stands at `places`. Nil when there's nothing there.
         func word(at places: [CGRect], for key: String) -> Reading.Word? {
             let around = places.map { place in
                 words.filter { Self.overlap($0.box, place, margin: 0.6) > 0 }
@@ -286,7 +322,6 @@ public struct Proofreader: Sendable {
             let width = hits.map(\.box.width).reduce(0, +)
             let expected = places.map(\.width).reduce(0, +)
             if joinedKey.contains(key), width > expected * 1.2 { return found(joined).asRead(key) }
-            if key.contains(joinedKey), width < expected * 0.8 { return nil }
 
             return ([joined] + hits.flatMap { Self.parts($0.text) })
                 .map(found).filter { !$0.key.isEmpty }
@@ -323,5 +358,46 @@ extension Proofreader.Reading.Word {
         var word = self
         word.key = key
         return word
+    }
+}
+
+/// Guesses the word behind a misreading that every reader makes.
+enum LikelyWord {
+    /// What scans turn into what.
+    private static let confusions = [
+        ("in", "m"), ("ni", "m"), ("rn", "m"), ("nn", "m"), ("iu", "m"), ("ii", "u"),
+        ("c", "e"), ("e", "c"), ("c", "o"), ("r", "e"), ("r", "n"), ("n", "u"), ("u", "n"),
+        ("l", "i"), ("i", "l"), ("t", "f"), ("h", "b"), ("b", "h"),
+    ]
+
+    /// Nil for a word that's sound, or that no single confusion explains.
+    static func repair(_ word: String, isKnown: (String) -> Bool) -> String? {
+        if word.contains(where: \.isNumber) { return number(word) }
+        // A capital is more likely a name than a mistake.
+        guard word.count > 3, word.first?.isLowercase == true, !isKnown(word) else { return nil }
+        for (wrong, right) in confusions {
+            var places: [Range<String.Index>] = []
+            var from = word.startIndex
+            while let found = word.range(of: wrong, range: from..<word.endIndex) {
+                places.append(found)
+                from = found.upperBound
+            }
+            let guesses = places.map { word.replacingCharacters(in: $0, with: right) }
+                + (places.count > 1 ? [word.replacingOccurrences(of: wrong, with: right)] : [])
+            if let guess = guesses.first(where: isKnown) { return guess }
+        }
+        return nil
+    }
+
+    /// "2oth" is 20th and "186o" 1860. A last l or s may be money.
+    private static func number(_ word: String) -> String? {
+        let ending = ["th", "st", "nd", "rd"].first { word.lowercased().hasSuffix($0) } ?? ""
+        let stem = word.dropLast(ending.count)
+        guard word.count > 2, stem.contains(where: \.isNumber), stem.last != "l" else { return nil }
+        let digits: [Character: Character] = ["o": "0", "O": "0", "I": "1", "l": "1", "i": "1", "r": "1"]
+        let fixed = String(stem.map { digits[$0] ?? $0 })
+        guard fixed != stem, fixed.allSatisfy({ $0.isNumber || $0 == "," || $0 == "." })
+        else { return nil }
+        return fixed + word.suffix(ending.count)
     }
 }

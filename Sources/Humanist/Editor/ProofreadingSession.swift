@@ -261,7 +261,7 @@ final class ProofreadingSession: ObservableObject {
             in: text, page: where_, reading: reading, isKnown: lexicon.isKnown
         ).filter {
             !kept.contains($0.text)
-                && ($0.reason == .readDifferently || includesDictionaryWords)
+                && ($0.reason != .notInDictionary || includesDictionaryWords)
         }.map { Item(word: $0) }
         itemIndex = 0
         if items.isEmpty {

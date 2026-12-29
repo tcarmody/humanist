@@ -67,7 +67,7 @@ enum PageWords {
                 piece = entity.range
                 string = entity.text
             }
-            if isSeparator(string) {
+            if isSeparator(string) || isRange(string, after: letters.last?.0, in: text, before: NSMaxRange(piece), end: end) {
                 finish()
             } else {
                 letters.append((string, piece))
@@ -80,7 +80,9 @@ enum PageWords {
 
     /// The words of a line of plain text.
     static func split(_ line: String) -> [String] {
-        line.split(whereSeparator: { isSeparator(String($0)) }).compactMap { part in
+        line.replacingOccurrences(
+            of: "(?<=[0-9])[-~](?=[0-9])", with: " ", options: .regularExpression
+        ).split(whereSeparator: { isSeparator(String($0)) }).compactMap { part in
             guard let first = part.firstIndex(where: { isWordCharacter(String($0)) }),
                   let last = part.lastIndex(where: { isWordCharacter(String($0)) })
             else { return nil }
@@ -103,6 +105,15 @@ enum PageWords {
     private static func isSeparator(_ s: String) -> Bool {
         guard let c = s.first else { return true }
         return c.isWhitespace || c == "\u{2014}" || c == "\u{2013}" || c == "/"
+    }
+
+    /// A hyphen between digits stands for a dash, as in 1861-1907.
+    private static func isRange(
+        _ s: String, after last: String?, in text: NSString, before next: Int, end: Int
+    ) -> Bool {
+        guard s == "-" || s == "~", next < end, let last, last.first?.isNumber == true
+        else { return false }
+        return (0x30...0x39).contains(text.character(at: next))
     }
 
     private static let inline: Set<String> = [

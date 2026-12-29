@@ -124,6 +124,7 @@ struct ProofreadingSheet: View {
         }
         switch word.reason {
         case .readDifferently: return "Another reading of the scan has a different word here."
+        case .likelyMisread: return "This isn't a word, but it would be with letters that scans often confuse."
         case .notInDictionary: return "Every reading agrees, but this isn't in the dictionary."
         }
     }

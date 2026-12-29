@@ -40,6 +40,14 @@ final class PageWordsTests: XCTestCase {
         )
     }
 
+    func test_a_hyphen_between_numbers_ends_a_word() {
+        XCTAssertEqual(
+            words("<p>earl (1861-1907) half-way 12-inch</p>").map(\.text),
+            ["earl", "1861", "1907", "half-way", "12-inch"]
+        )
+        XCTAssertEqual(PageWords.split("(1861-1907),"), ["1861", "1907"])
+    }
+
     func test_a_range_that_ends_inside_a_tag_is_safe() {
         let markup = "<p>one two</p>"
         XCTAssertEqual(
@@ -212,6 +220,61 @@ final class ProofreaderTests: XCTestCase {
     func test_letters_in_place_of_digits_are_close_to_the_number() {
         XCTAssertLessThan(WordAlignment.difference("roo6", "1906"), 0.3)
         XCTAssertGreaterThan(WordAlignment.difference("room", "1906"), 0.6)
+    }
+
+    func test_a_neighbour_read_in_its_place_is_no_doubt() {
+        var second = reading("The ship left port in May with forty men.")
+        second[0][3].text = "something"
+        XCTAssertEqual(doubts(
+            "<p>The ship left port in May with forty men.</p>",
+            vision: reading("The ship left port in May with forty men."), second: second
+        ), [])
+    }
+
+    func test_lost_accents_and_half_words_are_no_doubt() {
+        XCTAssertEqual(doubts(
+            "<p>The ship left Málaga in May with something on board.</p>",
+            vision: reading("The ship left Málaga in May with something on board."),
+            second: reading("The ship left Malaga in May with some on board.")
+        ).filter { $0.reason != .notInDictionary }, [])
+    }
+
+    func test_two_words_run_together_are_doubtful() {
+        let found = doubts(
+            "<p>The ship left port withforty men on board.</p>",
+            vision: reading("The ship left port withforty men on board."),
+            second: [[
+                ("The", 0.1), ("ship", 0.18), ("left", 0.26), ("port", 0.34),
+            ].map { ReadWord(text: $0.0, box: CGRect(x: $0.1, y: 0.9, width: 0.07, height: 0.02)) }
+                + [("with", 0.42), ("forty", 0.456)].map {
+                    ReadWord(text: $0.0, box: CGRect(x: $0.1, y: 0.9, width: 0.034, height: 0.02))
+                } + [("men", 0.5), ("on", 0.58), ("board", 0.66)].map {
+                    ReadWord(text: $0.0, box: CGRect(x: $0.1, y: 0.9, width: 0.07, height: 0.02))
+                }]
+        )
+        XCTAssertEqual(found.map(\.text), ["withforty"])
+        XCTAssertEqual(found.first?.readings, ["with forty"])
+        XCTAssertEqual(found.first?.reason, .readDifferently)
+    }
+
+    func test_a_misreading_both_readers_make_is_doubtful() {
+        let lines = reading("The ship sailed hoine in May with Portsea inen on the 2oth.")
+        let found = doubts(
+            "<p>The ship sailed hoine in May with Portsea inen on the 2oth.</p>",
+            vision: lines, second: lines
+        )
+        XCTAssertEqual(found.map(\.text), ["hoine", "Portsea", "inen", "2oth"])
+        XCTAssertEqual(
+            found.map(\.reason), [.likelyMisread, .notInDictionary, .likelyMisread, .likelyMisread]
+        )
+        XCTAssertEqual(found.map(\.readings), [["home"], [], ["men"], ["20th"]])
+    }
+
+    func test_money_and_section_numbers_are_not_misreadings() {
+        for word in ["10l", "12s", "288a", "3rd", "21st", "1,000"] {
+            XCTAssertNil(LikelyWord.repair(word) { _ in false }, word)
+        }
+        XCTAssertEqual(LikelyWord.repair("186o") { _ in false }, "1860")
     }
 
     func test_a_paragraph_that_runs_over_a_page_is_checked_on_both() {
