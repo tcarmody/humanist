@@ -420,7 +420,12 @@ final class ReaderViewModel: ObservableObject {
         let hash = await Task.detached(priority: .utility) {
             return try? ContentHash.sha256(of: url)
         }.value
-        guard let hash else { return }
+        guard let hash else {
+            // Nowhere to keep marks without knowing the book.
+            hashFailed = true
+            if !annotations.isEmpty { marksNotSaved = true }
+            return
+        }
         self.contentHash = hash
         // Stamp the hash + package identifier onto the library row so
         // the Library window's reading-progress column can resolve this
@@ -441,7 +446,10 @@ final class ReaderViewModel: ObservableObject {
         await ReadingSync.shared.syncBeforeOpening([key, hash])
         ReadingStore.shared.adopt(from: hash, into: key)
         self.annotationStoreKey = key
+        // Marks made while the book was still being identified.
+        let early = annotations
         self.annotations = AnnotationStore.load(forContentHash: key).annotations
+        early.forEach(add)
         if !annotations.isEmpty {
             // The first chapter may be on screen already, without them.
             repaintMarks()
@@ -737,7 +745,6 @@ final class ReaderViewModel: ObservableObject {
     func addBookmark(
         chapterIdx: Int, paragraphAnchorId: String?
     ) {
-        guard annotationStoreKey != nil else { return }
         let bookmark = Annotation(
             chapterIdx: chapterIdx,
             paragraphAnchorId: paragraphAnchorId,
@@ -746,10 +753,31 @@ final class ReaderViewModel: ObservableObject {
         add(bookmark)
     }
 
+    /// Set when a mark couldn't be saved, to tell the user.
+    @Published var marksNotSaved = false
+    private var hashFailed = false
+
     private func add(_ mark: Annotation) {
-        guard let key = annotationStoreKey else { return }
-        annotations = AnnotationStore.add(mark, forContentHash: key)
-            ?? annotations + [mark]
+        store({ AnnotationStore.add(mark, forContentHash: $0) }, orKeep: annotations + [mark])
+    }
+
+    /// Save a change to the marks. Until the book has been identified, or
+    /// if saving fails, the change is only kept in this window: `kept`.
+    /// `restorePositionIfAvailable` saves the early ones.
+    private func store(
+        _ change: (_ key: String) -> [Annotation]?, orKeep kept: [Annotation]
+    ) {
+        guard let key = annotationStoreKey else {
+            annotations = kept
+            if hashFailed { marksNotSaved = true }
+            return
+        }
+        if let saved = change(key) {
+            annotations = saved
+        } else {
+            annotations = kept
+            marksNotSaved = true
+        }
     }
 
     /// Add a highlight at the given selection. Used by Phase D
@@ -771,10 +799,6 @@ final class ReaderViewModel: ObservableObject {
         paragraphFingerprint: String? = nil,
         color: HighlightColor = .yellow
     ) -> Annotation? {
-        // Guard the storage key up front (mirrors addBookmark) so we
-        // never create a phantom in-memory highlight that can't be
-        // persisted and silently vanishes on reload.
-        guard annotationStoreKey != nil else { return nil }
         let highlight = Annotation(
             id: id,
             chapterIdx: chapterIdx,
@@ -798,34 +822,34 @@ final class ReaderViewModel: ObservableObject {
     /// `shown` is the annotation as it was when the user began editing:
     /// another Mac may have changed or deleted it since.
     func updateNote(on shown: Annotation, note: String?) {
-        guard let key = annotationStoreKey else { return }
         var changed = shown.withNote(note ?? "")
         guard changed.note != shown.note else { return }
         changed.updatedAt = Date()
-        save(changed, shown: shown, key: key)
+        save(changed, shown: shown)
     }
 
     func setColor(_ color: HighlightColor, on shown: Annotation) {
-        guard let key = annotationStoreKey, shown.shownColor != color else { return }
+        guard shown.shownColor != color else { return }
         var changed = shown
         changed.color = color
         changed.updatedAt = Date()
-        save(changed, shown: shown, key: key)
+        save(changed, shown: shown)
     }
 
-    private func save(_ changed: Annotation, shown: Annotation, key: String) {
-        annotations = AnnotationStore.update(
-            changed, shown: shown, forContentHash: key
-        ) ?? annotations.map { $0.id == changed.id ? changed : $0 }
+    private func save(_ changed: Annotation, shown: Annotation) {
+        store(
+            { AnnotationStore.update(changed, shown: shown, forContentHash: $0) },
+            orKeep: annotations.map { $0.id == changed.id ? changed : $0 }
+        )
         repaintMarks()
     }
 
     /// Delete a mark, and take its highlight off the page.
     func removeAnnotation(_ shown: Annotation) {
-        guard let key = annotationStoreKey else { return }
-        annotations = AnnotationStore.remove(
-            id: shown.id, shown: shown, forContentHash: key
-        ) ?? annotations.filter { $0.id != shown.id }
+        store(
+            { AnnotationStore.remove(id: shown.id, shown: shown, forContentHash: $0) },
+            orKeep: annotations.filter { $0.id != shown.id }
+        )
         repaintMarks(removed: [shown.id])
     }
 
