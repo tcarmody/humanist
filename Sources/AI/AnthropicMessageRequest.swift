@@ -31,7 +31,7 @@ public struct AnthropicMessageRequest: Sendable, Encodable, Equatable {
     /// Server-side refusal fallback. `.default` re-runs a request the
     /// model's safety classifiers decline on the model Anthropic
     /// recommends for that refusal category. Filled in from
-    /// `CloudModel.supportsServerSideFallback` (Opus 5.5) when the
+    /// `CloudModel.supportsServerSideFallback` (Opus 5.6) when the
     /// caller doesn't set it; needs the `server-side-fallback-2026-07-01`
     /// beta, which the client adds whenever this is non-nil. Rejected
     /// by the Batches API, so `AnthropicBatchSubmitRequest` strips it.
@@ -381,7 +381,7 @@ public struct CacheControl: Sendable, Encodable, Equatable {
 /// `disabled` with a 400 and takes `between_tools` instead (no
 /// extended thinking; short between-tool-call notes come back as
 /// `thinking` blocks, which `ResponseBlock` decodes as `.unknown`
-/// and the stream parser skips). Opus 5.5 can't turn thinking off
+/// and the stream parser skips). Opus 5.6 can't turn thinking off
 /// at all — `disabled` is a 400 at every effort — so the field is
 /// omitted (adaptive) and `CloudModel.defaultEffort` keeps the
 /// thinking short. Every other model rejects `between_tools`, so

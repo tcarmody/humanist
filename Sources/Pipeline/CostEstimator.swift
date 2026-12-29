@@ -144,12 +144,11 @@ public enum CostEstimator {
             return CloudModel.gemini3FlashPreview.pricing.cost(for: Usage(
                 inputTokens: 1000, outputTokens: 2000
             ))
-        case .pageOCRGemini35:
-            // Gemini 3.5 Flash (stable, May 2026): 3× the per-token
-            // rates of 3 Flash Preview. Per-page lands ~$0.02 — about
-            // half of Sonnet. Same `thinking_level: minimal` pin so
-            // output stays bounded.
-            return CloudModel.gemini35Flash.pricing.cost(for: Usage(
+        case .pageOCRGeminiHelium:
+            // Gemini Helium: $1.50 / $7.50 per 1M. Per-page lands
+            // ~$0.017 — under half of Sonnet. Same `thinking_level:
+            // minimal` pin so output stays bounded.
+            return CloudModel.geminiHelium.pricing.cost(for: Usage(
                 inputTokens: 1000, outputTokens: 2000
             ))
         case .googleDocumentOCR:
@@ -221,11 +220,10 @@ public enum CostEstimator {
         /// but with stronger reasoning; thinking pinned to minimal
         /// so output token count stays comparable.
         case pageOCRGemini3Preview
-        /// Gemini 3.5 Flash page-OCR. Stable model (May 2026); 3×
-        /// the per-token cost of 3 Flash Preview but ~50% cheaper
-        /// than Sonnet. Thinking pinned to minimal so output token
-        /// count stays bounded for pure transcription.
-        case pageOCRGemini35
+        /// Gemini Helium page-OCR. Under half of Sonnet's cost per
+        /// page. Thinking pinned to minimal so output token count
+        /// stays bounded for pure transcription.
+        case pageOCRGeminiHelium
         /// Cloud Vision DOCUMENT_TEXT_DETECTION — cascade Stage 2.5.
         /// Fixed $0.0015 per call regardless of region size.
         case googleDocumentOCR
@@ -290,10 +288,10 @@ public enum CostEstimator {
                 feature = .pageOCRGemini3Preview
                 label = "Page OCR (Gemini 3 Flash preview)"
                 modelId = CloudModel.gemini3FlashPreview.rawValue
-            case .gemini35Flash:
-                feature = .pageOCRGemini35
-                label = "Page OCR (Gemini 3.5 Flash)"
-                modelId = CloudModel.gemini35Flash.rawValue
+            case .geminiHelium:
+                feature = .pageOCRGeminiHelium
+                label = "Page OCR (Gemini Helium)"
+                modelId = CloudModel.geminiHelium.rawValue
             case .landingAI:
                 // LandingAI DPT-3 Pro bills per page plus output
                 // characters, so a whole page costs more than a

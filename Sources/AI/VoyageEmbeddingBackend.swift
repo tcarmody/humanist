@@ -5,9 +5,9 @@ import Foundation
 /// best closed-source models on technical / academic English at a
 /// fraction of the cost (~$0.02 per 1M tokens, ~$0.005 per book).
 ///
-/// Default model is `voyage-3` (1024-dim, strong general-purpose).
-/// Users with cost sensitivity can pick `voyage-3-lite` (512-dim,
-/// ~half the price) via Settings.
+/// Default model is `voyage-4` (1024-dim, strong general-purpose).
+/// Users with cost sensitivity can pick `voyage-4-lite` (same size,
+/// a third of the price) via Settings.
 ///
 /// Authentication is a single `Authorization: Bearer <key>` header;
 /// the key is read fresh per call from the keychain so the client
@@ -24,7 +24,7 @@ public actor VoyageEmbeddingBackend: EmbeddingBackend {
     /// Throws `EmbeddingError.missingAPIKey` when no key is
     /// configured, and surfaces the upstream HTTP error otherwise.
     public static func make(
-        model: String = "voyage-3",
+        model: String = "voyage-4",
         keyStore: VoyageAPIKeyStore = VoyageAPIKeyStore(),
         baseURL: URL = URL(string: "https://api.voyageai.com")!,
         requestTimeout: TimeInterval = 60

@@ -69,7 +69,7 @@ extension PDFToEPUBPipeline {
             // Claude for the cascade's final tier when the user has
             // picked LandingAI as their page-OCR provider.
             return makeClaudeOCREngine(options: options, budget: budget)
-        case .gemini35FlashLite, .gemini3FlashPreview, .gemini35Flash:
+        case .gemini35FlashLite, .gemini3FlashPreview, .geminiHelium:
             guard let model = options.pageOCRProvider.geminiModel,
                   let key = options.geminiAPIKeyProvider(),
                   !key.isEmpty else {
@@ -417,7 +417,7 @@ extension PDFToEPUBPipeline {
             return makeClaudeTableExtractor(
                 options: options, budget: budget
             )
-        case .gemini35FlashLite, .gemini3FlashPreview, .gemini35Flash:
+        case .gemini35FlashLite, .gemini3FlashPreview, .geminiHelium:
             guard let model = options.pageOCRProvider.geminiModel,
                   let key = options.geminiAPIKeyProvider(),
                   !key.isEmpty else {
@@ -516,7 +516,7 @@ extension PDFToEPUBPipeline {
                 // fallback below).
                 options: options, budget: budget, captureSink: captureSink
             )
-        case .gemini35FlashLite, .gemini3FlashPreview, .gemini35Flash:
+        case .gemini35FlashLite, .gemini3FlashPreview, .geminiHelium:
             guard options.processingMode == .cloud,
                   let model = options.pageOCRProvider.geminiModel,
                   let key = options.geminiAPIKeyProvider(),

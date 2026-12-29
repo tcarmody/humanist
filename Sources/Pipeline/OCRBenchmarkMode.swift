@@ -23,8 +23,8 @@ public enum OCRBenchmarkMode: String, Sendable, CaseIterable {
     case geminiFlashLite = "gemini-flash-lite"
     /// Whole pages read by Gemini 3 Flash preview.
     case gemini3Flash = "gemini-3-flash"
-    /// Whole pages read by Gemini 3.5 Flash.
-    case gemini35Flash = "gemini-3.5-flash"
+    /// Whole pages read by Gemini Helium.
+    case geminiHelium = "gemini-helium"
     /// Whole pages read by LandingAI.
     case landingAI = "landingai"
     /// Claude Sonnet with the prompt for 15th–18th-century print.
@@ -43,7 +43,7 @@ public enum OCRBenchmarkMode: String, Sendable, CaseIterable {
         switch self {
         case .local, .surya: return nil
         case .cascade, .claude, .earlyPrint, .manuscript: return .anthropic
-        case .geminiFlashLite, .gemini3Flash, .gemini35Flash: return .gemini
+        case .geminiFlashLite, .gemini3Flash, .geminiHelium: return .gemini
         case .landingAI: return .landingAI
         }
     }
@@ -63,13 +63,13 @@ public enum OCRBenchmarkMode: String, Sendable, CaseIterable {
             return CostEstimator.costPerCall(.pageOCRGemini)
         case .gemini3Flash:
             return CostEstimator.costPerCall(.pageOCRGemini3Preview)
-        case .gemini35Flash:
-            return CostEstimator.costPerCall(.pageOCRGemini35)
+        case .geminiHelium:
+            return CostEstimator.costPerCall(.pageOCRGeminiHelium)
         case .landingAI:
             return CostEstimator.costPerCall(.landingAIPageOCR)
         case .manuscript:
             // The Sonnet page figures at Opus rates.
-            return CloudModel.opus5_5.pricing.cost(for: Usage(
+            return CloudModel.opus5_6.pricing.cost(for: Usage(
                 inputTokens: 7200, outputTokens: 2600
             ))
         }
@@ -90,14 +90,14 @@ public enum OCRBenchmarkMode: String, Sendable, CaseIterable {
         switch self {
         case .geminiFlashLite: provider = .gemini35FlashLite
         case .gemini3Flash: provider = .gemini3FlashPreview
-        case .gemini35Flash: provider = .gemini35Flash
+        case .geminiHelium: provider = .geminiHelium
         case .landingAI: provider = .landingAI
         case .local, .surya, .cascade, .claude, .earlyPrint, .manuscript:
             provider = .claude
         }
         let wholePage: Bool
         switch self {
-        case .claude, .geminiFlashLite, .gemini3Flash, .gemini35Flash,
+        case .claude, .geminiFlashLite, .gemini3Flash, .geminiHelium,
              .landingAI:
             wholePage = true
         case .local, .surya, .cascade, .earlyPrint, .manuscript:

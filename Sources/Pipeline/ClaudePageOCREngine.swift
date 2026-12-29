@@ -41,7 +41,7 @@ public struct ClaudePageOCREngine: PageOCREngine, Sendable {
     /// stays on Sonnet but layers on a normalizing-posture prompt
     /// tuned for 15th–18th c. printed books (long-s, ligatures,
     /// u/v + i/j interchange). `.manuscript(hand:)` routes to
-    /// Opus 5.5 with a diplomatic-posture prompt for handwritten
+    /// Opus 5.6 with a diplomatic-posture prompt for handwritten
     /// material. The three are mutually exclusive at the
     /// launcher; the engine factory picks one per conversion.
     public enum Mode: Sendable, Equatable {
@@ -53,7 +53,7 @@ public struct ClaudePageOCREngine: PageOCREngine, Sendable {
             switch self {
             case .typeset: return .sonnet5_5
             case .earlyPrint: return .sonnet5_5
-            case .manuscript: return .opus5_5
+            case .manuscript: return .opus5_6
             }
         }
     }
@@ -93,7 +93,7 @@ public struct ClaudePageOCREngine: PageOCREngine, Sendable {
         let resolvedModel = model ?? mode.defaultModel
         self.model = resolvedModel
         // 12288 leaves ~30% headroom over the 4.x caps for the 5.x
-        // tokenizer. Opus 5.5 always thinks, and thinking counts
+        // tokenizer. Opus 5.6 always thinks, and thinking counts
         // toward max_tokens, so its default adds room for that.
         self.maxOutputTokens = maxOutputTokens
             ?? (resolvedModel.alwaysThinks ? 16000 : 12288)
@@ -298,7 +298,7 @@ public struct ClaudePageOCREngine: PageOCREngine, Sendable {
     /// page and the per-page error swallow in the pipeline made
     /// the conversion produce a blank EPUB. The model downscales
     /// anything above its own max (`CloudModel.maxImageLongEdge`:
-    /// 2576 px / 3.75 MP for Sonnet and Opus 5.5, 1568 px otherwise),
+    /// 2576 px / 3.75 MP for Sonnet 5.5 and Opus 5.6, 1568 px otherwise),
     /// so anything larger is wasted bandwidth + tokens.
     private static func buildRequest(
         pageImage: CGImage,
@@ -531,7 +531,7 @@ public struct ClaudePageOCREngine: PageOCREngine, Sendable {
     /// Default long edge for models that downscale anything larger
     /// (Sonnet 4.6, Opus 4.7, Haiku). Callers pass
     /// `CloudModel.maxImageLongEdge`, which is 2576 for Sonnet and
-    /// Opus 5.5.
+    /// Opus 5.6.
     /// Also the first fallback when a larger image overflows 5 MB.
     static let anthropicPreferredMaxDim: Int = 1568
     /// Floor we won't shrink past; below this OCR quality drops
@@ -541,7 +541,7 @@ public struct ClaudePageOCREngine: PageOCREngine, Sendable {
     /// Returns a base64-safe PNG of `image`, resized down if needed
     /// to fit Anthropic's 5 MB (base64) / 8000 px-per-side limits.
     /// Starts at the largest size the target model reads: `maxLongEdge`
-    /// (2576 for Sonnet / Opus 5.5, 1568 otherwise), shrunk further
+    /// (2576 for Sonnet 5.5 / Opus 5.6, 1568 otherwise), shrunk further
     /// when needed so width × height stays within `maxPixels`
     /// (3.75 MP on those models); on overflow steps
     /// down to 1568, then halves until under 5 MB or until the floor

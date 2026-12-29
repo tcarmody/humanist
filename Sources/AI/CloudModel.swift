@@ -52,8 +52,8 @@ public struct CloudModel: Sendable, Codable, Equatable, Hashable, RawRepresentab
 
     /// How a request turns extended thinking off on this model.
     /// `.betweenTools` for Sonnet 5.5 (it 400s on `disabled`; every
-    /// other model 400s on `between_tools`); `.omitted` for Opus 5.5,
-    /// where thinking is always on and only effort controls it;
+    /// other model 400s on `between_tools`); `.omitted` for Opus 5.5
+    /// and 5.6, where thinking is always on and only effort controls it;
     /// `.disabled` everywhere else.
     public enum ThinkingOff: Sendable, Equatable {
         case disabled, betweenTools, omitted
@@ -62,20 +62,20 @@ public struct CloudModel: Sendable, Codable, Equatable, Hashable, RawRepresentab
     public var thinkingOff: ThinkingOff {
         switch rawValue {
         case "claude-sonnet-5-5": return .betweenTools
-        case "claude-opus-5-5":   return .omitted
+        case "claude-opus-5-5", "claude-opus-5-6": return .omitted
         default:                  return .disabled
         }
     }
 
     /// True when requests opt into server-side refusal fallback
-    /// (`fallbacks: "default"`). Opus 5.5's safety classifiers can
+    /// (`fallbacks: "default"`). Opus's safety classifiers can
     /// decline benign requests; the fallback re-runs a decline on
     /// Anthropic's recommended model instead of failing the page.
     /// Off for Haiku 5.5 (no server-side fallback) and Sonnet 5.5
     /// (its `between_tools` thinking-off isn't accepted by its
     /// fallback model).
     public var supportsServerSideFallback: Bool {
-        rawValue == "claude-opus-5-5"
+        rawValue == "claude-opus-5-5" || rawValue == "claude-opus-5-6"
     }
 
     /// True when the model may think even with thinking "off", so
@@ -86,13 +86,13 @@ public struct CloudModel: Sendable, Codable, Equatable, Hashable, RawRepresentab
     /// at `low`: its levels are recalibrated from Sonnet 4.6, and
     /// `low` is Anthropic's starting point for chat, extraction and
     /// classification — the shape of every Sonnet route here.
-    /// Opus 5.5 also runs at `low`: thinking can't be turned off
+    /// Opus 5.5 and 5.6 also run at `low`: thinking can't be turned off
     /// there, so effort is the only lever on its thinking spend (its
     /// API default is `medium`; raise it if handwriting quality drops). Nil
     /// leaves the API default (Haiku 4.5 rejects `effort` outright).
     public var defaultEffort: OutputConfig.Effort? {
         switch rawValue {
-        case "claude-sonnet-5-5", "claude-opus-5-5": return .low
+        case "claude-sonnet-5-5", "claude-opus-5-5", "claude-opus-5-6": return .low
         default: return nil
         }
     }
@@ -102,7 +102,10 @@ public struct CloudModel: Sendable, Codable, Equatable, Hashable, RawRepresentab
     /// routes keep 1568 px, where Sonnet 4.6 / Haiku 4.5 downscale
     /// anyway.
     public var hasHighResVision: Bool {
-        rawValue == "claude-sonnet-5-5" || rawValue == "claude-opus-5-5"
+        switch rawValue {
+        case "claude-sonnet-5-5", "claude-opus-5-5", "claude-opus-5-6": return true
+        default: return false
+        }
     }
 
     /// Long edge, in pixels, that whole-page images are downsized to
@@ -144,7 +147,7 @@ public struct CloudModel: Sendable, Codable, Equatable, Hashable, RawRepresentab
     /// alias above.
     public static let haiku4_5_20251001 = CloudModel(rawValue: "claude-haiku-4-5-20251001")
 
-    /// Opus 5.5 — highest-capability tier, used by
+    /// Opus 5.6 — highest-capability tier, used by
     /// `ClaudePageOCREngine` in Manuscript mode for handwritten
     /// material (secretary hand, round hand, 19th-c. cursive,
     /// contemporary informal). Significantly more expensive than
@@ -157,10 +160,17 @@ public struct CloudModel: Sendable, Codable, Equatable, Hashable, RawRepresentab
     /// to effort `low`; forced `tool_choice` returns a 400; requests
     /// opt into server-side refusal fallback; page images go up at
     /// the high-res maximum (2576 px / 3.75 MP). Same tokenizer as 4.7.
+    /// Same price and request shape as Opus 5.5. Needs Anthropic's
+    /// standard 30-day data retention: an organization with a
+    /// zero-retention agreement gets a 400.
+    public static let opus5_6 = CloudModel(rawValue: "claude-opus-5-6")
+
+    /// Opus 5.5 — previous Opus. Kept so persisted usage keyed on
+    /// the old id still prices correctly; new calls use `opus5_6`.
     public static let opus5_5 = CloudModel(rawValue: "claude-opus-5-5")
 
-    /// Opus 4.7 — previous Opus. Kept so persisted usage keyed on
-    /// the old id still prices correctly; new calls use `opus5_5`.
+    /// Opus 4.7 — an older Opus. Kept so persisted usage keyed on
+    /// the old id still prices correctly; new calls use `opus5_6`.
     public static let opus4_7 = CloudModel(rawValue: "claude-opus-4-7")
 
     /// Gemini 3.5 Flash-Lite — the budget alternative to Sonnet for
@@ -168,7 +178,8 @@ public struct CloudModel: Sendable, Codable, Equatable, Hashable, RawRepresentab
     /// typical book content. Replaced 2.5 Flash at the same price.
     public static let gemini35FlashLite = CloudModel(rawValue: "gemini-3.5-flash-lite")
 
-    /// Gemini 2.5 Flash — retired by Google. No longer called; kept so
+    /// Gemini 2.5 Flash — Google limits it to accounts that already
+    /// used it. No longer called; kept so
     /// usage recorded by past conversions still prices correctly.
     public static let gemini25Flash = CloudModel(rawValue: "gemini-2.5-flash")
 
@@ -176,15 +187,19 @@ public struct CloudModel: Sendable, Codable, Equatable, Hashable, RawRepresentab
     /// Preview status (May 2026); model id carries the `-preview`
     /// suffix and can change shape on short notice. ~25-67% more
     /// expensive than 3.5 Flash-Lite; we pin `thinking_level: minimal`
-    /// for OCR to keep output tokens bounded.
+    /// for OCR to keep output tokens bounded. Google now calls it
+    /// legacy and suggests a newer Flash, with no shutdown date set.
     public static let gemini3FlashPreview = CloudModel(rawValue: "gemini-3-flash-preview")
 
-    /// Gemini 3.5 Flash — stable model from Google I/O 2026, released
-    /// May 19. Same multimodal contract as 2.5/3 Flash; thinking pinned
-    /// to `minimal` for OCR. 3× the per-token price of 3 Flash Preview;
-    /// per-page cost lands around $0.009 (vs $0.006 for 3 Flash Preview
-    /// and $0.04 for Sonnet 4.6). Wired as an opt-in alternative for
-    /// users running A/B comparisons against Sonnet at lower cost.
+    /// Gemini Helium — Google's fast general model (GA December 2026).
+    /// The API id has no version number. Accepts `thinking_level:
+    /// minimal`, which we pin for OCR because its default is `high`
+    /// (Gemini 3.8 Flash and Gemini Hydrogen reject `minimal`).
+    public static let geminiHelium = CloudModel(rawValue: "gemini-helium")
+
+    /// Gemini 3.5 Flash — deprecated by Google on 2026-10-08, which
+    /// now answers calls to it with 3.6 Flash. No longer called; kept
+    /// so usage recorded by past conversions still prices correctly.
     public static let gemini35Flash = CloudModel(rawValue: "gemini-3.5-flash")
 
     /// Google Cloud Vision API DOCUMENT_TEXT_DETECTION — classical OCR
@@ -233,8 +248,8 @@ public struct CloudModel: Sendable, Codable, Equatable, Hashable, RawRepresentab
             return Pricing(inputPerMTok: 0.10, outputPerMTok: 0.50)
         case "claude-haiku-4-5", "claude-haiku-4-5-20251001":
             return Pricing(inputPerMTok: 1.00, outputPerMTok: 5.00)
-        case "claude-opus-5-5":
-            // Opus 5.5: $4/M input, $20/M output; cache reads $0.20/M
+        case "claude-opus-5-5", "claude-opus-5-6":
+            // Opus 5.5 and 5.6: $4/M input, $20/M output; cache reads $0.20/M
             // (0.05× input). Thinking tokens bill as output.
             return Pricing(inputPerMTok: 4.00, outputPerMTok: 20.00,
                            cacheReadPerMTokOverride: 0.20)
@@ -252,6 +267,10 @@ public struct CloudModel: Sendable, Codable, Equatable, Hashable, RawRepresentab
             // verify before relying on the post-conversion cost
             // estimate for billing reconciliation.
             return Pricing(inputPerMTok: 0.50, outputPerMTok: 3.00)
+        case "gemini-helium":
+            // Gemini Helium: $1.50/M input, $7.50/M output including
+            // thinking. Batch is half price, not modelled.
+            return Pricing(inputPerMTok: 1.50, outputPerMTok: 7.50)
         case "gemini-3.5-flash":
             // Gemini 3.5 Flash (released May 19, 2026): $1.50/M input,
             // $9.00/M output. 3× Gemini 3 Flash Preview's rates, but

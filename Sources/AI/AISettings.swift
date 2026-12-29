@@ -28,16 +28,14 @@ public enum PageOCRProvider: String, Sendable, Codable, Equatable, CaseIterable 
     /// to `minimal` for OCR — transcription doesn't benefit from
     /// reasoning and would otherwise inflate output token count.
     case gemini3FlashPreview
-    /// Gemini 3.5 Flash — stable model released at Google I/O 2026
-    /// (API id `gemini-3.5-flash`). Marketed as the strongest
-    /// agentic/coding Flash to date; Google doesn't publish
-    /// document-understanding benchmarks specifically. Priced
-    /// 3× Gemini 3 Flash Preview ($1.50/$9 per 1M vs $0.50/$3),
-    /// 50% cheaper than Sonnet on per-page cost. `thinking_level`
+    /// Gemini Helium (API id `gemini-helium`) — replaced Gemini 3.5
+    /// Flash, which Google deprecated in October 2026. $1.50 / $7.50
+    /// per 1M tokens, about half of Sonnet per page. `thinking_level`
     /// pinned to `minimal` for OCR for the same reason as 3 Flash.
-    /// Experimental for our workload — wired so users can A/B
-    /// against Flash-Lite and Sonnet on real corpora.
-    case gemini35Flash
+    /// Its OCR quality hasn't been measured here. The stored value
+    /// keeps the old name so people who had picked 3.5 Flash move
+    /// over, and queued jobs still decode.
+    case geminiHelium = "gemini35Flash"
     /// LandingAI ADE (Gen2 `/v2/parse`, DPT-3 Pro) wired as a
     /// whole-page OCR engine. ~$0.025 for a typical page (~5× Gemini
     /// Flash, ~40% under Sonnet 5.5; dense pages cost more) and
@@ -57,7 +55,7 @@ public enum PageOCRProvider: String, Sendable, Codable, Equatable, CaseIterable 
     /// new variants don't go silently mis-classified.
     public var isGeminiFamily: Bool {
         switch self {
-        case .gemini35FlashLite, .gemini3FlashPreview, .gemini35Flash:
+        case .gemini35FlashLite, .gemini3FlashPreview, .geminiHelium:
             return true
         case .claude, .landingAI:
             return false
@@ -69,7 +67,7 @@ public enum PageOCRProvider: String, Sendable, Codable, Equatable, CaseIterable 
         switch self {
         case .gemini35FlashLite: return .gemini35FlashLite
         case .gemini3FlashPreview: return .gemini3FlashPreview
-        case .gemini35Flash: return .gemini35Flash
+        case .geminiHelium: return .geminiHelium
         case .claude, .landingAI: return nil
         }
     }

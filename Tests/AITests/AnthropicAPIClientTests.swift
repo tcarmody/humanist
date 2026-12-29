@@ -131,7 +131,7 @@ final class AnthropicAPIClientTests: XCTestCase {
         let mock = MockTransport(steps: [.init(status: 200, body: successBody())])
         let client = makeClient(transport: mock)
         _ = try await client.send(AnthropicMessageRequest(
-            model: .opus5_5,
+            model: .opus5_6,
             maxTokens: 128,
             messages: [Message(role: .user, content: .plain("hi"))]
         ))

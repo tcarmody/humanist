@@ -152,7 +152,7 @@ humanist-cli compare-corpus --dir ~/corpus --mode claude,gemini-flash-lite --sam
 | `order` | Share of matching passages in the reference's order |
 | `fallbk` | Pages the chosen engine failed on, which were read on-device instead |
 
-Modes: `local`, `surya`, `cascade`, `claude`, `gemini-flash-lite`, `gemini-3-flash`, `gemini-3.5-flash`, `landingai`, `early-print`, `manuscript`. Each reads the pages as images and skips cleanup, table and math passes, so scores compare the OCR engines alone. Without `--mode`, books are converted once with your saved app settings, which use a PDF's text layer when it is good.
+Modes: `local`, `surya`, `cascade`, `claude`, `gemini-flash-lite`, `gemini-3-flash`, `gemini-helium`, `landingai`, `early-print`, `manuscript`. Each reads the pages as images and skips cleanup, table and math passes, so scores compare the OCR engines alone. Without `--mode`, books are converted once with your saved app settings, which use a PDF's text layer when it is good.
 
 Whole-book scores also include real differences between the PDF and the reference, such as an index that only one of them has. Page samples avoid most of that. A PDF exported by the publisher is cleaner than a scan, so expect higher error rates on scans.
 

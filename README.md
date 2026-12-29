@@ -276,10 +276,10 @@ swift test                  # 1600+ unit tests across 151 test files
 2. Open Settings (⌘,) → **AI → Anthropic API Key** and paste the key. Stored in the macOS Keychain.
 3. Switch **Processing Mode** to Cloud and enable the features you want (hard-region OCR, table extraction, post-OCR cleanup, coherence pass, metadata extraction, TOC parsing, semantic classification).
 4. Optional: pick a **Page OCR provider** other than the default Claude Sonnet 5.5:
-   - **Gemini 3.5 Flash-Lite** (recommended for cost) — ~7–10× cheaper per page than Sonnet. Replaced the retired Gemini 2.5 Flash. Get a Google AI Studio key from <https://aistudio.google.com> and paste it under Settings → AI → Gemini API Key.
+   - **Gemini 3.5 Flash-Lite** (recommended for cost) — ~7–10× cheaper per page than Sonnet. Replaced Gemini 2.5 Flash, which Google now limits to existing users. Get a Google AI Studio key from <https://aistudio.google.com> and paste it under Settings → AI → Gemini API Key.
    - **Gemini 3 Flash preview** (preview status; subject to API changes) — same key as Flash-Lite. Newer reasoning model; `thinking_level: minimal` pinned so transcription doesn't pay for unused reasoning.
-   - **Gemini 3.5 Flash** (experimental for OCR; stable model released at Google I/O 2026) — same key as 2.5/3 Flash. 3× the per-token cost of 3 Flash Preview but ~50% cheaper than Sonnet. No published document-OCR benchmarks; treat as A/B fodder against the other variants on your corpus before committing to it as default.
-   - Manuscript mode always uses Claude Opus 5.5 regardless of this setting.
+   - **Gemini Helium** (experimental for OCR) — same key as Flash-Lite. A little under half of Sonnet's cost per page. Replaced Gemini 3.5 Flash, which Google deprecated in October 2026. Its OCR hasn't been compared with the other options; try it on your own pages first.
+   - Manuscript mode always uses Claude Opus 5.6 regardless of this setting.
 5. Optional: enable **Google Document OCR in cascade** (Stage 2.5, ~$0.0015/call). Provision a Cloud Vision API key from <https://console.cloud.google.com> (enable the Vision API on the project) and paste it under the same Settings pane.
 6. Drop a PDF. The queue row shows a pre-flight cost estimate before the conversion starts; the post-conversion summary shows the per-page refusal rate when non-zero.
 
