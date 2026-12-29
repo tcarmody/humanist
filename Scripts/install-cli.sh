@@ -45,6 +45,13 @@ cp "$BIN_PATH" "$DEST"
 chmod +x "$DEST"
 log "Installed $DEST"
 
+# `--surya-2.5` runs this helper. The tool looks for it in
+# ../share/humanist-cli, next to the folder it is in.
+SHARE_DIR="$(cd "$INSTALL_DIR/.." && pwd -P)/share/humanist-cli/surya2-sidecar"
+mkdir -p "$SHARE_DIR"
+cp "$REPO_ROOT/Sidecars/surya2/sidecar.py" "$SHARE_DIR/sidecar.py"
+log "Installed the Surya 2.5 helper in $SHARE_DIR"
+
 # Also drop a copy in the repo's `build/` directory alongside
 # `Humanist.app`. Useful for archiving (`humanist-cli YYYY-MM-DD.zip`
 # next to the .app bundle) and for sanity-checking the freshly-built

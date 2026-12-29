@@ -80,23 +80,31 @@ public struct Surya2Installation: Sendable, Equatable {
         ].joined(separator: " && ")
     }
 
-    /// In the app's resources, or in the source folder for the
-    /// command-line tool and tests.
     public static func bundledScript() -> URL? {
-        let files = FileManager.default
-        if let bundled = Bundle.main.resourceURL?
-            .appendingPathComponent("surya2-sidecar/sidecar.py"),
-           files.fileExists(atPath: bundled.path) {
-            return bundled
-        }
-        var folder = (Bundle.main.executableURL
-            ?? URL(fileURLWithPath: CommandLine.arguments[0])).deletingLastPathComponent()
+        bundledScript(
+            resources: Bundle.main.resourceURL,
+            executable: Bundle.main.executableURL
+                ?? URL(fileURLWithPath: CommandLine.arguments[0])
+        )
+    }
+
+    /// In the app's resources, next to an installed command-line tool
+    /// (`bin/humanist-cli` and `share/humanist-cli`), or in the source
+    /// folder for local builds and tests.
+    static func bundledScript(resources: URL?, executable: URL) -> URL? {
+        var folder = executable.resolvingSymlinksInPath().deletingLastPathComponent()
+        var candidates = [
+            resources?.appendingPathComponent("surya2-sidecar/sidecar.py"),
+            folder.deletingLastPathComponent()
+                .appendingPathComponent("share/humanist-cli/surya2-sidecar/sidecar.py"),
+        ].compactMap { $0 }
         for _ in 0..<8 {
-            let candidate = folder.appendingPathComponent("Sidecars/surya2/sidecar.py")
-            if files.fileExists(atPath: candidate.path) { return candidate }
+            candidates.append(folder.appendingPathComponent("Sidecars/surya2/sidecar.py"))
             folder.deleteLastPathComponent()
         }
-        return nil
+        return candidates.first {
+            FileManager.default.fileExists(atPath: $0.path)
+        }
     }
 }
 
