@@ -192,7 +192,7 @@ struct ReaderChatPaneView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
             .background(Color.orange.opacity(0.06))
-        case .idle, .ready, .disabled:
+        case .idle, .ready:
             EmptyView()
         }
     }

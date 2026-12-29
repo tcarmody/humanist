@@ -80,9 +80,11 @@ final class FiguresWithoutLayoutTests: XCTestCase {
         )
     }
 
+    /// The page markers are left out.
     private func summary(_ blocks: [Block]) -> [String] {
-        blocks.map { block in
+        blocks.compactMap { block in
             switch block {
+            case .anchor: return nil
             case .paragraph(let runs): return runs.map(\.text).joined()
             case .figure(let id, let alt, _): return "\(id): \(alt)"
             case .table: return "table"

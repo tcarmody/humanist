@@ -15,7 +15,7 @@ final class PageNotesTests: XCTestCase {
         XCTAssertEqual(out.footnotes.first?.runs.map(\.text).joined(),
                        "See the report of the committee.")
         XCTAssertEqual(text(out.blocks), ["The price of iron* rose that year."])
-        guard case .paragraph(let runs)? = out.blocks.first else {
+        guard case .paragraph(let runs)? = out.blocks.dropFirst().first else {
             return XCTFail("no paragraph")
         }
         XCTAssertEqual(runs.compactMap(\.noterefId), out.footnotes.map(\.id))
@@ -117,8 +117,10 @@ final class PageNotesTests: XCTestCase {
         })
     }
 
+    /// The page markers are left out.
     private func text(_ blocks: [Block]) -> [String] {
-        blocks.map { block in
+        blocks.compactMap { block in
+            if case .anchor = block { return nil }
             guard case .paragraph(let runs) = block else { return "?" }
             return runs.map(\.text).joined()
         }

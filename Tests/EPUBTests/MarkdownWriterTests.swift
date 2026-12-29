@@ -212,7 +212,7 @@ final class MarkdownWriterTests: XCTestCase {
 
     func test_math_without_latex_falls_back_to_plain_text() {
         // InlineRun with rawXHTML but no latexFallback (e.g. from
-        // Surya inline-math rescue via InlineMathSplitter) emits
+        // an older conversion) emits
         // the plain-text `text` field — better than an empty
         // gap or the raw MathML markup in a .md file.
         let book = Book(title: "X", chapters: [

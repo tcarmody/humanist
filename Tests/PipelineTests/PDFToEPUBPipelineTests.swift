@@ -51,8 +51,8 @@ final class PDFToEPUBPipelineTests: XCTestCase {
         // both id-bearing and unid forms pass.
         XCTAssertTrue(xhtml.contains("<p id=\"hu-p-") || xhtml.contains("<p>"),
             "Body should be wrapped in paragraphs (with or without per-paragraph anchor id)")
-        XCTAssertFalse(xhtml.contains("Page 1"),
-                       "Phase 1.5 removes the per-page debug headings")
+        XCTAssertFalse(xhtml.contains(">Page 1<"),
+                       "The page marker is for linking and isn't shown")
         let matches = lines.filter { xhtml.contains($0) }
         XCTAssertFalse(matches.isEmpty,
                        "Vision should have recognized at least one of: \(lines). Got XHTML:\n\(xhtml)")
