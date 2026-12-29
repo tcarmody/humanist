@@ -1293,6 +1293,9 @@ final class EditorViewModel: ObservableObject {
     /// or from disk. Returns nil when the file can't be read.
     func readChapterText(_ url: URL) -> String? {
         let canonical = url.canonicalForFile
+        // The open file's latest text, whatever form its URL takes.
+        if let file = selectedFile, !file.isDirectory,
+           file.id.canonicalForFile == canonical { return sourceText }
         if let buf = buffers[canonical] { return buf }
         return try? String(contentsOf: canonical, encoding: .utf8)
     }
@@ -1308,6 +1311,38 @@ final class EditorViewModel: ObservableObject {
         if selectedFile?.id.canonicalForFile == canonical {
             sourceText = text
         }
+    }
+
+    // MARK: - Proofreading against the scan
+
+    /// Non-nil while the proofreading sheet is up.
+    @Published private(set) var proofreading: ProofreadingSession?
+
+    /// The book has a scan, and markers that say which text is on which
+    /// page of it.
+    var canProofread: Bool {
+        sourcePDFURL?.pathExtension.lowercased() == "pdf"
+            && pageMap?.entries.isEmpty == false
+    }
+
+    func openProofreading() {
+        proofreading = ProofreadingSession(
+            vm: self, startingAt: currentSourceAnchor ?? firstAnchorIdInSelectedFile()
+        )
+    }
+
+    func closeProofreading() {
+        proofreading?.finish()
+        proofreading = nil
+    }
+
+    /// The list of checked pages is part of the book, so Save writes it.
+    func didRecordProofreading() { isDirty = true }
+
+    /// The WYSIWYG pane loads its text once. Without a reload its next edit
+    /// would put the old words back.
+    func didFinishProofreading(changedText: Bool) {
+        if changedText { wysiwygReloadToken &+= 1 }
     }
 
     // MARK: - Custom styles (R-Custom-Styles)
