@@ -290,7 +290,7 @@ struct WYSIWYGView: NSViewRepresentable {
         func webView(
             _ webView: WKWebView,
             decidePolicyFor navigationAction: WKNavigationAction,
-            decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+            decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void
         ) {
             // Only allow the initial about:blank / file:// load. Any
             // user-triggered navigation (link click) would replace

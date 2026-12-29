@@ -90,12 +90,7 @@ final class PageContentReplacerTests: XCTestCase {
     func test_replacement_pads_with_newlines() {
         // The splice pads the replacement with leading + trailing
         // newlines so the new content sits on its own lines rather
-        // than smashed against the anchor span. (Note: matches the
-        // JS implementation in CodeMirror's index.html, which replaces
-        // from the first `>` after `id=` — i.e. the anchor span's
-        // opening `>`. The anchor's empty `</span>` close gets
-        // swallowed by the replacement; this is a known shared quirk
-        // and parsers tolerate it in practice.)
+        // than smashed against the anchor span.
         let chapter = "<body><span id=\"hu-page-0\"></span><p>old</p><span id=\"hu-page-1\"></span></body>"
         let result = PageContentReplacer.replaceBody(
             of: "hu-page-0",
@@ -103,7 +98,7 @@ final class PageContentReplacerTests: XCTestCase {
             with: "<p>new</p>"
         )
         let unwrapped = try! XCTUnwrap(result)
-        XCTAssertTrue(unwrapped.contains("0\">\n<p>new</p>\n<span"))
+        XCTAssertTrue(unwrapped.contains("0\"></span>\n<p>new</p>\n<span"))
     }
 
     func test_replacement_strips_surrounding_whitespace_in_payload() {

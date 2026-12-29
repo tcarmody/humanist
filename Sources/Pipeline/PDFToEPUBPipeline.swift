@@ -588,6 +588,33 @@ public actor PDFToEPUBPipeline {
         )
     }
 
+    /// Read one page again with Surya 2.5, which finds columns, tables and
+    /// notes itself.
+    public func reOCRSinglePageWithSurya2(
+        pdfURL: URL, pageIndex: Int, languages: [BCP47], dpi: CGFloat = 400
+    ) async throws -> SinglePageResult {
+        let pdf = try loader.load(pdfURL)
+        guard pageIndex >= 0, pageIndex < pdf.pageCount else {
+            throw SinglePageError.invalidPageIndex(pageIndex, pageCount: pdf.pageCount)
+        }
+        return try await readWithSurya2(
+            PDFRenderer(dpi: dpi).renderPage(at: pageIndex, of: pdf),
+            pageIndex: pageIndex, languages: languages
+        )
+    }
+
+    /// Read part of a page with Surya 2.5.
+    public func readWithSurya2(
+        _ image: CGImage, pageIndex: Int, languages: [BCP47]
+    ) async throws -> SinglePageResult {
+        let page = try await Surya2PageOCREngine(reader: surya2).recognize(
+            pageImage: image, pageIndex: pageIndex, languages: languages
+        )
+        return SinglePageResult(
+            blocks: page.blocks, footnotes: page.footnotes, pageAnchors: []
+        )
+    }
+
     /// Run primary OCR on `image`. On error, retry once at a smaller
     /// DPI (some errors depend on the size of the image); if
     /// that also fails, fall back to Vision so the conversion

@@ -197,6 +197,69 @@ final class ReaderViewModel: ObservableObject {
     /// only ever scroll).
     @Published private(set) var chatViewModel: BookChatViewModel?
 
+    // MARK: Back and find
+
+    /// Why the reading position changed.
+    enum MoveCause {
+        /// Scrolling or turning a page.
+        case user
+        /// A link, a mark, a citation.
+        case jump
+        /// Finding text. Isn't kept as the place to reopen the book at.
+        case find
+    }
+
+    struct Place: Equatable {
+        let spineIndex: Int
+        let fraction: Double
+    }
+
+    /// Places the user jumped away from, latest last.
+    @Published private(set) var placesBefore: [Place] = []
+
+    struct FindRequest: Equatable {
+        enum Target: Equatable {
+            /// The nth match in the chapter.
+            case match(Int)
+            /// The first match at or after a fraction of the chapter.
+            case from(Double)
+            /// Mark the matches without going to one.
+            case marksOnly
+        }
+        /// Folded text; empty takes the marks away.
+        let needle: String
+        let spineIndex: Int
+        let target: Target
+        let nonce: UUID
+    }
+
+    struct FindResults: Equatable {
+        let needle: String
+        /// Matches in each chapter.
+        let counts: [Int]
+        var current: Match?
+
+        struct Match: Equatable {
+            let spineIndex: Int
+            let index: Int
+        }
+
+        var total: Int { counts.reduce(0, +) }
+        /// Counted from 1 through the book.
+        var currentNumber: Int? {
+            current.map { counts[..<$0.spineIndex].reduce(0, +) + $0.index + 1 }
+        }
+    }
+
+    @Published private(set) var findRequest: FindRequest?
+    @Published private(set) var findResults: FindResults?
+    @Published private(set) var isFinding = false
+    private var finding: Task<Void, Never>?
+    private var finder: Task<BookFinder, Never>?
+    /// Where the user was when they started to find.
+    private var findStart: Place?
+    private var findHasMoved = false
+
     private static let chatPaneKey = "humanist.reader.showChatPane"
 
     static func defaultShowChatPane() -> Bool {
@@ -276,6 +339,7 @@ final class ReaderViewModel: ObservableObject {
             NotificationCenter.default.removeObserver(observer)
         }
         scrollPersistTask?.cancel()
+        finding?.cancel()
     }
 
     /// Reload the EPUB from disk after the editor saved over
@@ -283,8 +347,7 @@ final class ReaderViewModel: ObservableObject {
     /// freshly-written file), refreshes the TOC + annotations,
     /// keeps the current spineIndex when valid, clears the
     /// stale-on-disk banner. Reading position within the
-    /// chapter is preserved through the live `scrollFraction`
-    /// (the bridge re-reports after the reload).
+    /// chapter is preserved through the live `scrollFraction`.
     func reloadFromDisk() async {
         let url = epubURL
         let previousSpineIndex = spineIndex
@@ -305,7 +368,13 @@ final class ReaderViewModel: ObservableObject {
                 self.spineIndex = 0
             }
             self.reloadTrigger += 1
+            self.pendingScrollAnchor = nil
+            self.pendingScrollFraction = ScrollFractionRequest(
+                spineIndex: spineIndex, fraction: scrollFraction, nonce: UUID()
+            )
             self.bookChangedOnDisk = false
+            self.finder = nil
+            if let query = lastQuery { find(query) }
             // Re-pull annotations under the stable key. The editor's
             // save changes the content hash but not the book identity,
             // so the marks key is unaffected; a sync conflict could
@@ -398,6 +467,7 @@ final class ReaderViewModel: ObservableObject {
             // later restore can't replay it.
             if let jump = OpenRouter.takeJump(for: epubURL) {
                 jumpToParagraph(jump)
+                placesBefore = []
             }
             // Loads the marks too. After a jump the position is left
             // alone, because `userHasNavigated` is set.
@@ -552,15 +622,16 @@ final class ReaderViewModel: ObservableObject {
     /// reader's WKWebView reports a new scroll fraction.
     /// Updates the live `scrollFraction` and schedules a
     /// debounced persistence write.
-    func didReportScrollFraction(_ fraction: Double) {
+    func didReportScrollFraction(_ fraction: Double, cause: MoveCause = .user) {
         // Clamp defensively — JS can occasionally report
         // negatives during overscroll and >1 during bouncing.
         let clamped = max(0, min(1, fraction))
         scrollFraction = clamped
-        // Don't persist sub-chapter scroll until the user has
-        // explicitly navigated this session — otherwise the
-        // first auto-scroll during chapter load would clobber
-        // their saved position with 0.
+        guard cause != .find else { return }
+        // A small shift comes from the page settling after it opened.
+        if cause == .user, abs(clamped - restoredFraction) > 0.01 {
+            userHasNavigated = true
+        }
         guard userHasNavigated else { return }
         scrollPersistTask?.cancel()
         scrollPersistTask = Task { [weak self] in
@@ -624,6 +695,7 @@ final class ReaderViewModel: ObservableObject {
         pendingScrollAnchor = nil
         pendingScrollFraction = nil
         persistCurrentPosition()
+        markFindAfterMoving()
     }
 
     func nextChapter() {
@@ -635,6 +707,7 @@ final class ReaderViewModel: ObservableObject {
         pendingScrollAnchor = nil
         pendingScrollFraction = nil
         persistCurrentPosition()
+        markFindAfterMoving()
     }
 
     /// Jump to an arbitrary spine index. Clamped to the valid range
@@ -647,6 +720,7 @@ final class ReaderViewModel: ObservableObject {
         guard let book, !book.spine.isEmpty else { return }
         let clamped = max(0, min(idx, book.spine.count - 1))
         userHasNavigated = true
+        rememberPlace()
         spineIndex = clamped
         reloadTrigger += 1
         // Clear any pending paragraph anchor — the user is doing
@@ -658,6 +732,7 @@ final class ReaderViewModel: ObservableObject {
         // confirm via a scroll-event once the page loads.
         scrollFraction = 0
         persistCurrentPosition()
+        markFindAfterMoving()
     }
 
     /// Jump to a specific paragraph in a chapter — used by chat
@@ -713,9 +788,13 @@ final class ReaderViewModel: ObservableObject {
         guard let book, !book.spine.isEmpty else { return }
         let clamped = max(0, min(chapterIdx, book.spine.count - 1))
         userHasNavigated = true
+        rememberPlace()
+        pendingScrollFraction = nil
         if spineIndex != clamped {
             spineIndex = clamped
+            scrollFraction = 0
             reloadTrigger += 1
+            markFindAfterMoving()
         }
         // Set the pending anchor either way — for same-chapter
         // taps the WKWebView is already loaded and the
@@ -728,6 +807,225 @@ final class ReaderViewModel: ObservableObject {
             nonce: UUID()
         )
         persistCurrentPosition()
+    }
+
+    // MARK: - Back
+
+    var canGoBack: Bool { !placesBefore.isEmpty }
+
+    private func rememberPlace(_ place: Place? = nil) {
+        let place = place ?? Place(spineIndex: spineIndex, fraction: scrollFraction)
+        guard placesBefore.last != place else { return }
+        placesBefore.append(place)
+        if placesBefore.count > 50 { placesBefore.removeFirst() }
+    }
+
+    /// Return to where the last jump started.
+    func goBack() {
+        guard let book, !book.spine.isEmpty, let place = placesBefore.popLast()
+        else { return }
+        userHasNavigated = true
+        show(place.spineIndex)
+        pendingScrollFraction = ScrollFractionRequest(
+            spineIndex: spineIndex, fraction: place.fraction, nonce: UUID()
+        )
+        scrollFraction = place.fraction
+        persistCurrentPosition()
+        markFindAfterMoving()
+    }
+
+    /// Put a chapter on screen, leaving the place in it to the caller.
+    private func show(_ index: Int) {
+        guard let book else { return }
+        let index = max(0, min(index, book.spine.count - 1))
+        pendingScrollAnchor = nil
+        pendingScrollFraction = nil
+        guard index != spineIndex else { return }
+        spineIndex = index
+        scrollFraction = 0
+        reloadTrigger += 1
+    }
+
+    // MARK: - Links
+
+    enum LinkResult: Equatable {
+        case opened
+        /// For the browser or the mail app.
+        case web(URL)
+        case unavailable
+    }
+
+    /// Go where a link in the book leads.
+    func follow(_ url: URL) -> LinkResult {
+        if let scheme = url.scheme?.lowercased(),
+           ["http", "https", "mailto"].contains(scheme) {
+            return .web(url)
+        }
+        guard url.isFileURL, let book, let resource = book.resource(at: Self.file(of: url)),
+              let index = book.spine.firstIndex(of: resource.id)
+        else { return .unavailable }
+        if let id = url.fragment(percentEncoded: false), !id.isEmpty {
+            jumpToAnchor(id, chapterIdx: index)
+        } else {
+            jump(toSpineIndex: index)
+        }
+        return .opened
+    }
+
+    struct NoteSource: Equatable {
+        let xhtml: String
+        let elementID: String
+    }
+
+    /// Where to look for the note that a link leads to. Notes may be in a
+    /// file that isn't one of the chapters.
+    func noteSource(for url: URL) -> NoteSource? {
+        guard url.isFileURL, let id = url.fragment(percentEncoded: false), !id.isEmpty,
+              let xhtml = book?.resource(at: Self.file(of: url))?.text
+        else { return nil }
+        return NoteSource(xhtml: xhtml, elementID: id)
+    }
+
+    private static func file(of url: URL) -> URL {
+        URL(fileURLWithPath: url.path(percentEncoded: false))
+    }
+
+    // MARK: - Find
+
+    var hasFindMatches: Bool { (findResults?.total ?? 0) > 0 }
+    private var lastQuery: String?
+
+    /// Count `query` in the whole book and go to the first match from where
+    /// the user was. A new query looks from that same place, so typing more
+    /// letters doesn't run ahead.
+    func find(_ query: String) {
+        finding?.cancel()
+        lastQuery = query
+        let needle = BookFinder.needle(query)
+        guard !needle.isEmpty else {
+            isFinding = false
+            findResults = nil
+            request("", .marksOnly)
+            return
+        }
+        if findStart == nil {
+            findStart = Place(spineIndex: spineIndex, fraction: scrollFraction)
+        }
+        isFinding = true
+        finding = Task { [weak self] in
+            // More letters may follow.
+            try? await Task.sleep(for: .milliseconds(150))
+            guard !Task.isCancelled, let finder = await self?.bookFinder() else { return }
+            let counts = await Task.detached(priority: .userInitiated) {
+                finder.counts(of: needle)
+            }.value
+            guard !Task.isCancelled, let self else { return }
+            self.isFinding = false
+            self.findResults = FindResults(needle: needle, counts: counts)
+            self.goToFirstMatch()
+        }
+    }
+
+    func findNext() { step(forward: true) }
+    func findPrevious() { step(forward: false) }
+
+    func endFind() {
+        finding?.cancel()
+        isFinding = false
+        findResults = nil
+        findStart = nil
+        findHasMoved = false
+        lastQuery = nil
+        request("", .marksOnly)
+    }
+
+    /// The page has shown a match, or found none after the place given.
+    func didShowFind(_ nonce: UUID, match index: Int?) {
+        guard let findRequest, findRequest.nonce == nonce, findResults != nil else { return }
+        let chapter = findRequest.spineIndex
+        if let index {
+            findResults?.current = .init(
+                spineIndex: chapter,
+                index: min(index, max(0, (findResults?.counts[chapter] ?? 1) - 1))
+            )
+        } else if case .from = findRequest.target {
+            goToChapterWithMatches(after: chapter, forward: true)
+        }
+    }
+
+    private func bookFinder() async -> BookFinder? {
+        if finder == nil {
+            guard let book else { return nil }
+            let texts = book.spine.map { book.resourcesByID[$0]?.text }
+            finder = Task.detached(priority: .userInitiated) { BookFinder(chapters: texts) }
+        }
+        return await finder?.value
+    }
+
+    private func goToFirstMatch() {
+        guard let found = findResults, let start = findStart else { return }
+        if found.total == 0 {
+            request("", .marksOnly)
+        } else if found.counts.indices.contains(start.spineIndex),
+                  found.counts[start.spineIndex] > 0 {
+            goToMatch(in: start.spineIndex, .from(start.fraction))
+        } else {
+            goToChapterWithMatches(after: start.spineIndex, forward: true)
+        }
+    }
+
+    private func step(forward: Bool) {
+        guard let found = findResults, found.total > 0 else { return }
+        guard let current = found.current else {
+            goToFirstMatch()
+            return
+        }
+        let next = current.index + (forward ? 1 : -1)
+        if (0..<found.counts[current.spineIndex]).contains(next) {
+            goToMatch(in: current.spineIndex, .match(next))
+        } else {
+            goToChapterWithMatches(after: current.spineIndex, forward: forward)
+        }
+    }
+
+    /// Goes round at the end of the book, back to the same chapter if no
+    /// other has a match.
+    private func goToChapterWithMatches(after chapter: Int, forward: Bool) {
+        guard let counts = findResults?.counts, !counts.isEmpty else { return }
+        for step in 1...counts.count {
+            let index = (chapter + (forward ? step : -step) + counts.count * 2) % counts.count
+            if counts[index] > 0 {
+                goToMatch(in: index, .match(forward ? 0 : counts[index] - 1))
+                return
+            }
+        }
+    }
+
+    private func goToMatch(in chapter: Int, _ target: FindRequest.Target) {
+        guard let needle = findResults?.needle else { return }
+        if !findHasMoved, let findStart {
+            findHasMoved = true
+            rememberPlace(findStart)
+        }
+        userHasNavigated = true
+        show(chapter)
+        request(needle, target)
+    }
+
+    private func request(_ needle: String, _ target: FindRequest.Target) {
+        findRequest = FindRequest(
+            needle: needle, spineIndex: spineIndex, target: target, nonce: UUID()
+        )
+    }
+
+    /// The user went somewhere else while the find bar is open: mark the
+    /// matches there and go on from there.
+    private func markFindAfterMoving() {
+        guard let found = findResults else { return }
+        findResults?.current = nil
+        findStart = Place(spineIndex: spineIndex, fraction: scrollFraction)
+        findHasMoved = false
+        request(found.needle, .marksOnly)
     }
 
     /// Window title shown in the toolbar / titlebar.

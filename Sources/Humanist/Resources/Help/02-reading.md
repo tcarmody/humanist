@@ -33,9 +33,19 @@ All annotations are keyed by the EPUB's content hash and stored at `Application 
 - **Right-click on selected text** — the WKWebView context menu adds *Highlight / Highlight Color / Add Note… / Copy with Citation* above the system items. *Add Note…* creates the highlight + opens the editor in one gesture.
 - **Right-click on a highlight** — change its color, edit its note, or remove it.
 
+## Links and notes
+
+- Click a **note mark** to read the note in a pop-up over the page. *Go to Note* opens it in place. Press Esc or click elsewhere to close it.
+- **Links** to other chapters open them, and web links open in your browser.
+- **Back** (⌘[) returns to where you were before a link, a contents entry, a mark or a search.
+
 ## Find
 
-⌘F opens a find bar against the current chapter. Uses `WKWebView.find` so search highlighting + scroll-into-view are native.
+⌘F searches the whole book, starting from where you are, and shows which match you are on and how many there are, such as "3 of 128".
+
+- **⌘G** and **⇧⌘G** go to the next and previous match, across chapters.
+- Capitals, accents and curly quotes don't matter.
+- **Esc** closes the find bar. *Back* returns to where you started.
 
 ## Copy with citation
 

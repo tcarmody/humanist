@@ -215,7 +215,7 @@ final class EditorViewModel: ObservableObject {
     @Published private(set) var replacePageRequest: ReplacePageRequest?
 
     struct ReplacePageRequest: Equatable {
-        let anchorId: String
+        /// The whole file with the page replaced.
         let text: String
         let nonce: Int
     }
@@ -299,6 +299,13 @@ final class EditorViewModel: ObservableObject {
     }
     private var searchNonce: Int = 0
 
+    /// A page read again.
+    struct ReadPage: Equatable {
+        let index: Int
+        let blocks: [Block]
+        let footnotes: [Footnote]
+    }
+
     struct ReOCRResult: Identifiable, Equatable {
         let id: UUID
         let engine: ReOCREngineKind
@@ -310,10 +317,10 @@ final class EditorViewModel: ObservableObject {
         /// this is the raw engine output; for the page path it's the
         /// reflowed paragraphs joined with blank lines.
         let text: String
-        /// Well-formed XHTML fragment for "Replace Page in Source".
-        /// Nil for the PDF-selection path (which inserts `text` into
-        /// the source pane's current selection without wrapping).
-        let replacementXHTML: String?
+        /// What "Replace Page in Source" puts in. Nil for the
+        /// PDF-selection path (which inserts `text` into the source
+        /// pane's current selection without wrapping).
+        let page: ReadPage?
         /// What the sheet's primary "Replace…" button should target.
         let replaceTarget: ReplaceTarget
 
@@ -865,9 +872,7 @@ final class EditorViewModel: ObservableObject {
         guard let selection = pdfController?.pdfView.currentSelection,
               !selection.pages.isEmpty
         else { throw ReOCRError.noSelection }
-        guard kind.isAvailable, let engine = kind.makeEngine() else {
-            throw ReOCRError.engineUnavailable(kind)
-        }
+        guard kind.isAvailable else { throw ReOCRError.engineUnavailable(kind) }
 
         // Selection can span pages — OCR each page's slice and
         // concatenate. Track page indices for the sheet title.
@@ -877,15 +882,12 @@ final class EditorViewModel: ObservableObject {
             let bounds = selection.bounds(for: page)
             guard let image = PDFRegionRenderer.render(page: page, region: bounds)
             else { throw ReOCRError.renderFailed }
-            let hints = OCRHints(
-                languages: selectedBCP47Languages(),
-                quality: .accurate
-            )
             do {
-                let result = try await engine.recognize(image: image, hints: hints)
-                combined.append(formatObservations(result.observations))
+                combined.append(try await kind.readText(
+                    in: image, languages: selectedBCP47Languages()
+                ))
             } catch {
-                throw ReOCRError.ocrFailed(String(describing: error))
+                throw ReOCRError.ocrFailed(error.localizedDescription)
             }
             if let pageIndex = page.document?.index(for: page) {
                 firstPage = min(firstPage, pageIndex)
@@ -902,7 +904,7 @@ final class EditorViewModel: ObservableObject {
         }
         reOCRResult = ReOCRResult(
             id: UUID(), engine: kind, pageRange: range,
-            text: text, replacementXHTML: nil,
+            text: text, page: nil,
             replaceTarget: .sourceSelection
         )
     }
@@ -929,41 +931,26 @@ final class EditorViewModel: ObservableObject {
               let entry = pageMap?.entries.first(where: { $0.anchorId == anchorId })
         else { throw ReOCRError.noSourceAnchor }
 
-        guard kind.isAvailable, let engine = kind.makeEngine() else {
-            throw ReOCRError.engineUnavailable(kind)
-        }
-
-        let langs = selectedBCP47Languages()
-        let pipeline = PDFToEPUBPipeline()
-        let docLanguage = book?.metadata.language
-            .flatMap { BCP47(rawValue: $0) } ?? langs.first ?? .en
+        guard kind.isAvailable else { throw ReOCRError.engineUnavailable(kind) }
 
         do {
-            let result = try await pipeline.reOCRSinglePage(
-                pdfURL: sourcePDFURL,
-                pageIndex: entry.pdfPage,
-                engine: engine,
-                languages: langs
+            let page = try await kind.readPage(
+                entry.pdfPage, of: sourcePDFURL, languages: selectedBCP47Languages()
             )
-            // Drop the leading page-anchor block from the reflow
-            // output — the source already has that anchor; only the
-            // body content gets spliced in between consecutive
-            // anchors.
-            let bodyBlocks = result.blocks.filter {
-                if case .anchor = $0 { return false } else { return true }
+            let notes = page.footnotes.map {
+                Block.paragraph(runs: [InlineRun("\($0.marker) ")] + $0.runs)
             }
-            let displayText = paragraphPlainText(bodyBlocks)
-            let xhtml = XHTMLFragmentRenderer.render(
-                blocks: bodyBlocks, language: docLanguage
-            )
             reOCRResult = ReOCRResult(
                 id: UUID(), engine: kind,
                 pageRange: entry.pdfPage...entry.pdfPage,
-                text: displayText, replacementXHTML: xhtml,
+                text: Self.plainText(page.blocks + notes),
+                page: ReadPage(
+                    index: entry.pdfPage, blocks: page.blocks, footnotes: page.footnotes
+                ),
                 replaceTarget: .pageInSource(anchorId: anchorId)
             )
         } catch {
-            throw ReOCRError.ocrFailed(String(describing: error))
+            throw ReOCRError.ocrFailed(error.localizedDescription)
         }
     }
 
@@ -973,7 +960,7 @@ final class EditorViewModel: ObservableObject {
     /// only their caption text — the image itself isn't representable
     /// in a plain-text preview. Tables flatten to caption + rows
     /// joined by tabs / newlines so the user can still read them.
-    private func paragraphPlainText(_ blocks: [Block]) -> String {
+    nonisolated static func plainText(_ blocks: [Block]) -> String {
         var lines: [String] = []
         for block in blocks {
             switch block {
@@ -1004,7 +991,7 @@ final class EditorViewModel: ObservableObject {
             case .code(let text, _):
                 lines.append(text)
             case .callout(_, let inner):
-                lines.append(paragraphPlainText(inner))
+                lines.append(plainText(inner))
             case .anchor:
                 continue
             }
@@ -1025,13 +1012,28 @@ final class EditorViewModel: ObservableObject {
         return map.entries.first(where: { $0.xhtmlFile == fileRel })?.anchorId
     }
 
-    /// "Replace Page in Source" — bumps the publish nonce so
-    /// CodeEditorView pushes the splice through the JS bridge.
-    func replacePageInSource(anchorId: String, text: String) {
-        replacePageNonce &+= 1
-        replacePageRequest = ReplacePageRequest(
-            anchorId: anchorId, text: text, nonce: replacePageNonce
-        )
+    /// "Replace Page in Source". Goes through CodeMirror so that Undo
+    /// takes it back.
+    func replacePageInSource(anchorId: String, page: ReadPage) {
+        do {
+            let text = try PageRefresher.replacePage(
+                anchorId, pageIndex: page.index, in: sourceText,
+                blocks: page.blocks, footnotes: page.footnotes,
+                language: languageForReOCR
+            )
+            replacePageNonce &+= 1
+            replacePageRequest = ReplacePageRequest(
+                text: text, nonce: replacePageNonce
+            )
+        } catch {
+            chapterOperationError = error.localizedDescription
+        }
+    }
+
+    /// The language that new text is in unless it says otherwise.
+    var languageForReOCR: BCP47 {
+        book?.metadata.language.flatMap { BCP47(rawValue: $0) }
+            ?? selectedBCP47Languages().first ?? .en
     }
 
     /// Map the EPUB's metadata language to a BCP-47 list for the
@@ -1049,7 +1051,7 @@ final class EditorViewModel: ObservableObject {
     /// row (small Y tolerance), and join their text. Matches what the
     /// converter does internally; the user can paste the result
     /// directly into the source pane.
-    private func formatObservations(_ obs: [TextObservation]) -> String {
+    nonisolated static func formatObservations(_ obs: [TextObservation]) -> String {
         let sorted = obs.sorted { a, b in
             if abs(a.box.midY - b.box.midY) > 0.005 { return a.box.midY > b.box.midY }
             return a.box.minX < b.box.minX

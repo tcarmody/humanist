@@ -131,18 +131,12 @@ struct XHTMLWriter {
         }
         append(chapter.blocks, subsectionAnchors: subsectionAnchors)
 
-        // Footnote popups. Asides are display:none in book.css; readers
-        // (Apple Books, Thorium) hoist them into a popover when the
-        // matching <a epub:type="noteref"> is tapped.
+        // Footnotes. Readers (Apple Books, Thorium, ours) show them in a
+        // pop-up when the matching <a epub:type="noteref"> is clicked.
         if !chapter.footnotes.isEmpty {
-            body += "<section epub:type=\"footnotes\" role=\"doc-endnotes\">\n"
+            body += XHTMLFragmentRenderer.notesSectionOpen
             for fn in chapter.footnotes {
-                let id = XMLEscape.attribute(fn.id)
-                let marker = XMLEscape.text(fn.marker)
-                let runs = renderRuns(fn.runs, parentLanguage: defaultLanguage)
-                body += "<aside epub:type=\"footnote\" role=\"doc-footnote\" id=\"\(id)\">"
-                body += "<p><span class=\"fn-marker\">\(marker)</span> \(runs)</p>"
-                body += "</aside>\n"
+                body += XHTMLFragmentRenderer.renderFootnote(fn, language: defaultLanguage)
             }
             body += "</section>\n"
         }

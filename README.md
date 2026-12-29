@@ -119,8 +119,8 @@ Every produced EPUB opens in a five-pane editor:
 - Chapter Manager — spine overview with `epub:type` picker and reorder controls
 
 **Other editor tools:**
-- Re-OCR Current Page (single-page re-run with the engine of your choice)
-- Re-OCR All Pages (bulk re-run; preserves manual edits between pages)
+- Re-OCR Current Page — reads one page again with Apple Vision, Tesseract or Surya 2.5. Pictures stay, notes the reader finds are linked, and paragraphs that run over a page break keep the lines on the other page
+- Re-OCR All Pages — the same for the whole book; pages you have edited are left alone
 - Correction Trail — in books converted by earlier versions, review / apply / revert the suggestions of a cleanup pass that has since been removed
 - Validate EPUB (`epubcheck` wrapper)
 - Customize Style (per-book font, size, and theme stored in `book.css`)
@@ -157,9 +157,15 @@ Opening an `.epub` (Library double-click, File → Open, drag-drop, Recents) rou
 - **Annotations sidebar** — per-chapter rows with kind icon, preview text, jump-to action; right-click *Highlight Color* / *Add Note…* / *Edit Note…* / *Delete* on any row.
 - **Right-click in the reading pane** — when text is selected, the WKWebView's context menu adds *Highlight* / *Highlight Color* / *Add Note…* / *Copy with Citation* above the system items; on a highlight, it offers its color, its note, and *Remove Highlight*. *Add Note…* creates the highlight and opens the note editor immediately, so selection → passage with note is one gesture.
 
+**Links and notes:**
+
+- A click on a note mark shows the note in a pop-up over the page, also when the notes are in another file of the book. *Go to Note* opens it in place; Esc or a click elsewhere closes it.
+- Links to other chapters open them, and web links open in your browser.
+- *Back* (⌘[) returns to where you were before a link, a contents entry, a mark or a search.
+
 **Find:**
 
-- ⌘F opens a find bar against the current chapter; uses `WKWebView.find` (native search highlighting + scroll into view). Esc dismisses.
+- ⌘F searches the whole book, starting from where you are, and shows which match you are on and how many there are ("3 of 128"). ⌘G / ⇧⌘G go to the next and previous one, across chapters. Capitals, accents and curly quotes don't matter. Esc closes the bar and *Back* returns to where you started.
 
 **Copy with Citation** (⇧⌘C):
 

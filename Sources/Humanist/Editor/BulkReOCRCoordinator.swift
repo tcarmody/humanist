@@ -117,11 +117,20 @@ final class BulkReOCRCoordinator: ObservableObject {
     }
 
     private func perform(engine kind: ReOCREngineKind) async {
-        guard let vm,
-              let book = vm.book,
+        defer { task = nil }
+        guard let vm else { return }
+        // The pages are replaced in the saved text, so unsaved edits have
+        // to be in it first.
+        if vm.isDirty {
+            await vm.save()
+            if case .failed(let message) = vm.saveState {
+                vm.chapterOperationError = "Couldn't save your edits first: \(message)"
+                return
+            }
+        }
+        guard let book = vm.book,
               let map = vm.pageMap,
-              let sourcePDF = vm.sourcePDFURL,
-              let engine = kind.makeEngine()
+              let sourcePDF = vm.sourcePDFURL
         else { return }
 
         let entries = map.entries.sorted { $0.pdfPage < $1.pdfPage }
@@ -132,8 +141,7 @@ final class BulkReOCRCoordinator: ObservableObject {
 
         let pipeline = PDFToEPUBPipeline()
         let langs = vm.languagesForReOCR()
-        let docLanguage = book.metadata.language
-            .flatMap { BCP47(rawValue: $0) } ?? langs.first ?? .en
+        let docLanguage = vm.languageForReOCR
 
         // V-Refresh v2: load existing snapshots. When a page's
         // current body fingerprint differs from the snapshot, the
@@ -146,7 +154,7 @@ final class BulkReOCRCoordinator: ObservableObject {
             ?? PageSnapshots()
 
         var successCount = 0
-        for entry in entries {
+        for (index, entry) in entries.enumerated() {
             if Task.isCancelled { break }
             progress?.currentPDFPage = entry.pdfPage
 
@@ -155,9 +163,7 @@ final class BulkReOCRCoordinator: ObservableObject {
                 .canonicalForFile
             guard let resource = book.resource(at: chapterURL),
                   let chapterText = resource.text,
-                  let currentBody = PageContentReplacer.body(
-                      of: entry.anchorId, in: chapterText
-                  )
+                  PageContentReplacer.body(of: entry.anchorId, in: chapterText) != nil
             else {
                 progress?.failures.append(.init(
                     pdfPage: entry.pdfPage,
@@ -167,43 +173,32 @@ final class BulkReOCRCoordinator: ObservableObject {
                 continue
             }
 
-            let currentFingerprint = PageSnapshots.fingerprint(of: currentBody)
-            if let recorded = snapshots.fingerprintByAnchor[entry.anchorId],
-               recorded != currentFingerprint {
+            if snapshots.isEdited(entry.anchorId, in: chapterText) {
                 progress?.preservedPages += 1
                 progress?.completedPages += 1
                 continue
             }
+            // A paragraph that runs on from the page before is stored
+            // there. Leave it alone if the user edited that page.
+            let previous = index > 0 ? entries[index - 1] : nil
+            let previousIsEdited = previous.map {
+                $0.xhtmlFile == entry.xhtmlFile
+                    && snapshots.isEdited($0.anchorId, in: chapterText)
+            } ?? false
 
             do {
-                let result = try await pipeline.reOCRSinglePage(
-                    pdfURL: sourcePDF,
-                    pageIndex: entry.pdfPage,
-                    engine: engine,
-                    languages: langs
+                let page = try await kind.readPage(
+                    entry.pdfPage, of: sourcePDF, languages: langs, with: pipeline
                 )
-                let bodyBlocks = result.blocks.filter {
-                    if case .anchor = $0 { return false } else { return true }
-                }
-                let xhtml = XHTMLFragmentRenderer.render(
-                    blocks: bodyBlocks, language: docLanguage
+                let newText = try PageRefresher.replacePage(
+                    entry.anchorId, pageIndex: entry.pdfPage, in: chapterText,
+                    blocks: page.blocks, footnotes: page.footnotes,
+                    language: docLanguage, updatesPreviousPage: !previousIsEdited
                 )
-                guard let newText = PageContentReplacer.replaceBody(
-                    of: entry.anchorId, in: chapterText, with: xhtml
-                ) else {
-                    progress?.failures.append(.init(
-                        pdfPage: entry.pdfPage,
-                        message: "Failed to splice page \(entry.anchorId) into \(entry.xhtmlFile)."
-                    ))
-                    progress?.completedPages += 1
-                    continue
-                }
                 resource.text = newText
-                if let newBody = PageContentReplacer.body(
-                    of: entry.anchorId, in: newText
-                ) {
-                    snapshots.fingerprintByAnchor[entry.anchorId] =
-                        PageSnapshots.fingerprint(of: newBody)
+                snapshots.record(entry.anchorId, in: newText)
+                if let previous, previous.xhtmlFile == entry.xhtmlFile, !previousIsEdited {
+                    snapshots.record(previous.anchorId, in: newText)
                 }
                 successCount += 1
             } catch {
@@ -234,6 +229,5 @@ final class BulkReOCRCoordinator: ObservableObject {
 
         progress?.isFinished = true
         progress?.currentPDFPage = nil
-        task = nil
     }
 }

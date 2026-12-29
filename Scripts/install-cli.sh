@@ -45,6 +45,19 @@ cp "$BIN_PATH" "$DEST"
 chmod +x "$DEST"
 log "Installed $DEST"
 
+# Conversions read the Latin word list from this folder, which must sit
+# next to the program. Without it they stop with "unable to find bundle".
+RESOURCES="$(dirname "$BIN_PATH")/Humanist_Pipeline.bundle"
+if [[ ! -d "$RESOURCES" ]]; then
+    die "Expected resource bundle missing at $RESOURCES"
+fi
+install_resources() {
+    rm -rf "$1/Humanist_Pipeline.bundle"
+    cp -R "$RESOURCES" "$1/Humanist_Pipeline.bundle"
+    log "Installed the word lists in $1/Humanist_Pipeline.bundle"
+}
+install_resources "$INSTALL_DIR"
+
 # `--surya-2.5` runs this helper. The tool looks for it in
 # ../share/humanist-cli, next to the folder it is in.
 SHARE_DIR="$(cd "$INSTALL_DIR/.." && pwd -P)/share/humanist-cli/surya2-sidecar"
@@ -59,6 +72,7 @@ log "Installed the Surya 2.5 helper in $SHARE_DIR"
 BUILD_COPY="$BUILD_DIR/humanist-cli"
 cp "$BIN_PATH" "$BUILD_COPY"
 chmod +x "$BUILD_COPY"
+install_resources "$BUILD_DIR"
 log "Copied to $BUILD_COPY"
 
 # Sanity check: a `command -v` resolves through $PATH the same way
