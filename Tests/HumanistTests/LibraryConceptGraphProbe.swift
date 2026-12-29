@@ -72,14 +72,12 @@ final class LibraryConceptGraphProbe: XCTestCase {
         print("")
         print("=== Build comparison ===")
         print(String(
-            format: "Unfiltered build:  %.2fs, %d concepts, %d edges",
-            unfilteredElapsed, unfiltered.concepts.count,
-            unfiltered.coOccurrence.count
+            format: "Unfiltered build:  %.2fs, %d concepts",
+            unfilteredElapsed, unfiltered.concepts.count
         ))
         print(String(
-            format: "Filtered build:    %.2fs, %d concepts, %d edges",
-            filteredElapsed, filtered.concepts.count,
-            filtered.coOccurrence.count
+            format: "Filtered build:    %.2fs, %d concepts",
+            filteredElapsed, filtered.concepts.count
         ))
         print(String(
             format: "Cache hit:         %.4fs", cacheHitElapsed
@@ -104,18 +102,6 @@ final class LibraryConceptGraphProbe: XCTestCase {
         ))
         print("Indexed books:     \(graph.indexedBookCount)")
         print("Distinct concepts: \(graph.concepts.count)")
-        print("Retained edges:    \(graph.coOccurrence.count)")
-
-        let edgeCounts = graph.coOccurrence.values
-        if let maxEdge = edgeCounts.max() {
-            let avg = Double(edgeCounts.reduce(0, +))
-                / Double(max(edgeCounts.count, 1))
-            print(String(
-                format: "Edge counts:       max %d, mean %.2f",
-                maxEdge, avg
-            ))
-        }
-
         let byBreadth = graph.significantConcepts()
         print("")
         print("=== Top \(topK) SIGNIFICANT concepts by breadth ===")
@@ -124,17 +110,6 @@ final class LibraryConceptGraphProbe: XCTestCase {
                 format: "  %4d books, %5d mentions  %@",
                 stats.bookCount, stats.totalMentions, stats.displayName
             ))
-        }
-
-        print("")
-        print("=== Top \(min(topK, 15)) co-occurrence edges ===")
-        let topEdges = graph.coOccurrence
-            .sorted { $0.value > $1.value }
-            .prefix(min(topK, 15))
-        for (edge, count) in topEdges {
-            let da = graph.concepts[edge.a]?.displayName ?? edge.a
-            let db = graph.concepts[edge.b]?.displayName ?? edge.b
-            print(String(format: "  %5d  %@ ↔ %@", count, da, db))
         }
 
         if let mostBroad = byBreadth.first {

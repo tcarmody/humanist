@@ -40,7 +40,6 @@ final class LibraryConceptGraphTests: XCTestCase {
             libraryEntries: [], store: store
         )
         XCTAssertTrue(graph.concepts.isEmpty)
-        XCTAssertTrue(graph.coOccurrence.isEmpty)
         XCTAssertEqual(graph.indexedBookCount, 0)
     }
 
@@ -89,11 +88,11 @@ final class LibraryConceptGraphTests: XCTestCase {
         )
 
         XCTAssertEqual(graph.indexedBookCount, 1)
-        let foucault = try? XCTUnwrap(graph.concepts["foucault"])
+        let foucault = try? XCTUnwrap(graph.stats(for: "foucault"))
         XCTAssertEqual(foucault?.totalMentions, 3)
         XCTAssertEqual(foucault?.bookCount, 1)
         XCTAssertEqual(foucault?.displayName, "Foucault")
-        XCTAssertEqual(foucault?.coverage.first?.chapters, [0, 2])
+        XCTAssertEqual(graph.coverage(of: "foucault").first?.chapters, [0, 2])
     }
 
     // MARK: - Co-occurrence
@@ -126,28 +125,29 @@ final class LibraryConceptGraphTests: XCTestCase {
         )
         writeSidecar(for: entry, entities: entities)
 
-        // minEdgeCount = 1 so the foucault/power single-paragraph
-        // edge survives and we can verify it.
         let graph = LibraryConceptGraph.build(
-            libraryEntries: [entry], store: store, minEdgeCount: 1
+            libraryEntries: [entry], store: store
         )
-
-        XCTAssertEqual(
-            graph.coOccurrence[.init("foucault", "discourse")], 2
-        )
-        XCTAssertEqual(
-            graph.coOccurrence[.init("foucault", "power")], 1
-        )
-        XCTAssertEqual(
-            graph.coOccurrence[.init("discourse", "power")], 1
-        )
+        let related = graph.related(to: "foucault", minCount: 1)
+        XCTAssertEqual(related.map(\.concept), ["discourse", "power"])
+        XCTAssertEqual(related.map(\.count), [2, 1])
+        XCTAssertEqual(graph.related(to: "power", minCount: 1).map(\.count), [1, 1])
     }
 
-    func test_edge_isCanonicalizedRegardlessOfArgumentOrder() {
-        let a = LibraryConceptGraph.Edge("foucault", "discourse")
-        let b = LibraryConceptGraph.Edge("discourse", "foucault")
-        XCTAssertEqual(a, b)
-        XCTAssertEqual(a.hashValue, b.hashValue)
+    func test_related_countsAParagraphOnceForTwoSpellings() {
+        let entry = makeEntry(title: "Spellings Book")
+        writeSidecar(for: entry, entities: BookEntityIndex(
+            mentions: [
+                "foucault": [.init(chapterIdx: 0, paragraphIdx: 0)],
+                "america": [.init(chapterIdx: 0, paragraphIdx: 0)],
+                "united states": [.init(chapterIdx: 0, paragraphIdx: 0)],
+            ],
+            displayNames: [:]
+        ))
+        let graph = LibraryConceptGraph.build(libraryEntries: [entry], store: store)
+        let related = graph.related(to: "foucault", minCount: 1)
+        XCTAssertEqual(related.map(\.concept), ["united states"])
+        XCTAssertEqual(related.map(\.count), [1])
     }
 
     func test_defaultMinEdgeCount_dropsSingletonEdges() {
@@ -166,10 +166,10 @@ final class LibraryConceptGraphTests: XCTestCase {
         let graph = LibraryConceptGraph.build(
             libraryEntries: [entry], store: store
         )
-        XCTAssertNil(graph.coOccurrence[.init("alpha", "beta")])
+        XCTAssertTrue(graph.related(to: "alpha").isEmpty)
         // Concepts still get recorded — only the edge is filtered.
-        XCTAssertNotNil(graph.concepts["alpha"])
-        XCTAssertNotNil(graph.concepts["beta"])
+        XCTAssertNotNil(graph.stats(for: "alpha"))
+        XCTAssertNotNil(graph.stats(for: "beta"))
     }
 
     // MARK: - Federation
@@ -212,16 +212,16 @@ final class LibraryConceptGraphTests: XCTestCase {
         )
 
         XCTAssertEqual(graph.indexedBookCount, 2)
-        let foucault = try? XCTUnwrap(graph.concepts["foucault"])
+        let foucault = try? XCTUnwrap(graph.stats(for: "foucault"))
         XCTAssertEqual(foucault?.bookCount, 2)
         XCTAssertEqual(foucault?.totalMentions, 3)
         // Longer/more-cased display wins across books.
         XCTAssertEqual(foucault?.displayName, "Michel Foucault")
         // Coverage rows sorted by mentionCount desc, so Book A
         // (2 mentions) lands first.
-        XCTAssertEqual(foucault?.coverage.first?.bookTitle, "Book A")
-        XCTAssertEqual(foucault?.coverage.first?.mentionCount, 2)
-        XCTAssertEqual(foucault?.coverage.last?.bookTitle, "Book B")
+        XCTAssertEqual(graph.coverage(of: "foucault").first?.bookTitle, "Book A")
+        XCTAssertEqual(graph.coverage(of: "foucault").first?.mentionCount, 2)
+        XCTAssertEqual(graph.coverage(of: "foucault").last?.bookTitle, "Book B")
     }
 
     // MARK: - Query helpers
@@ -242,12 +242,19 @@ final class LibraryConceptGraphTests: XCTestCase {
             canonical: "small", display: "Small",
             books: [("Book A", 10)]
         )
-        let entries = synthesizeLibrary([big, mid, small])
+        // breadth=3, mentions=3
+        let wide = ConceptInput(
+            canonical: "wide", display: "Wide",
+            books: [("Book A", 1), ("Book B", 1), ("Book C", 1)]
+        )
+        let entries = synthesizeLibrary([big, mid, small, wide])
         let graph = LibraryConceptGraph.build(
             libraryEntries: entries, store: store
         )
         let order = graph.conceptsByBreadth().map(\.canonical)
-        XCTAssertEqual(order, ["big", "mid", "small"])
+        // One book is too few for the list.
+        XCTAssertEqual(order, ["wide", "big", "mid"])
+        XCTAssertEqual(graph.stats(for: "small")?.totalMentions, 10)
     }
 
     func test_related_returnsTopByCoOccurrence_excludingSelf() {
@@ -283,7 +290,7 @@ final class LibraryConceptGraphTests: XCTestCase {
             libraryEntries: [entry], store: store
         )
         let related = graph.related(to: "foucault", limit: 5)
-        // discourse=3, power=2, stray=0 (filtered by minEdgeCount).
+        // discourse=3, power=2, stray=0.
         XCTAssertEqual(related.map(\.concept), ["discourse", "power"])
         XCTAssertEqual(related.first?.count, 3)
         XCTAssertFalse(related.contains { $0.concept == "foucault" })
@@ -308,8 +315,8 @@ final class LibraryConceptGraphTests: XCTestCase {
         let graph = LibraryConceptGraph.build(
             libraryEntries: [entry], store: store
         )
-        XCTAssertNil(graph.concepts["new york"])
-        XCTAssertNotNil(graph.concepts["foucault"])
+        XCTAssertNil(graph.stats(for: "new york"))
+        XCTAssertNotNil(graph.stats(for: "foucault"))
     }
 
     func test_aliases_mergeSynonymousConceptsInOneBook() {
@@ -337,10 +344,10 @@ final class LibraryConceptGraphTests: XCTestCase {
         let graph = LibraryConceptGraph.build(
             libraryEntries: [entry], store: store
         )
-        XCTAssertNil(graph.concepts["america"])
-        let primary = try? XCTUnwrap(graph.concepts["united states"])
+        XCTAssertNil(graph.stats(for: "america"))
+        let primary = try? XCTUnwrap(graph.stats(for: "united states"))
         XCTAssertEqual(primary?.totalMentions, 3)
-        XCTAssertEqual(primary?.coverage.first?.chapters, [0, 1, 2])
+        XCTAssertEqual(graph.coverage(of: "united states").first?.chapters, [0, 1, 2])
     }
 
     func test_aliases_canBeDisabled_viaApplyFiltersFlag() {
@@ -360,9 +367,9 @@ final class LibraryConceptGraphTests: XCTestCase {
         let graph = LibraryConceptGraph.build(
             libraryEntries: [entry], store: store, applyFilters: false
         )
-        XCTAssertNotNil(graph.concepts["new york"])
-        XCTAssertNotNil(graph.concepts["america"])
-        XCTAssertNil(graph.concepts["united states"])
+        XCTAssertNotNil(graph.stats(for: "new york"))
+        XCTAssertNotNil(graph.stats(for: "america"))
+        XCTAssertNil(graph.stats(for: "united states"))
     }
 
     func test_significantConcepts_dropsSingleBookConcepts() {
@@ -393,9 +400,9 @@ final class LibraryConceptGraphTests: XCTestCase {
         let significant = graph.significantConcepts()
             .map(\.canonical)
         XCTAssertEqual(significant, ["foucault"])
-        // Full set still includes the obscure one for the
-        // search_concept tool path.
-        XCTAssertNotNil(graph.concepts["obscure"])
+        // The obscure one can still be looked up, for the
+        // search_topic tool.
+        XCTAssertNotNil(graph.stats(for: "obscure"))
     }
 
     func test_presentationName_lowercasesAllCapsButPreservesMixedCase() {
@@ -429,7 +436,7 @@ final class LibraryConceptGraphTests: XCTestCase {
         let graph = LibraryConceptGraph.build(
             libraryEntries: [entry], store: store
         )
-        XCTAssertEqual(graph.concepts["foucault"]?.displayName, "Foucault")
+        XCTAssertEqual(graph.stats(for: "foucault")?.displayName, "Foucault")
     }
 
     // MARK: - Cache (Phase 2a)
@@ -468,7 +475,7 @@ final class LibraryConceptGraphTests: XCTestCase {
         // the public API, but the count + a sentinel value
         // round-trip identically.
         XCTAssertEqual(first.concepts.count, second.concepts.count)
-        XCTAssertNotNil(second.concepts["foucault"])
+        XCTAssertNotNil(second.stats(for: "foucault"))
     }
 
     func test_cache_invalidatesOnBackendChange() async {

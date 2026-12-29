@@ -16,6 +16,10 @@ import EPUB
 /// (always local; embeddings don't participate in cross-Mac sync).
 /// nil libraryID means an uncataloged book — the store falls
 /// back to legacy SHA-keyed storage in the same directory.
+///
+/// Short paragraphs get no embedding here, because library chat ranks them
+/// last anyway and they are over a third of a large library. Opening a book's
+/// own chat adds them for that book.
 public enum BookSidecarBuilder {
     /// Outcome from a single sidecar build. `skipped` means the
     /// persisted sidecar already matched the requested backend
@@ -85,7 +89,8 @@ public enum BookSidecarBuilder {
         // and continuing.
         do {
             _ = try await BookEmbeddingIndex.build(
-                for: book, backend: backend, cache: &sidecar
+                for: book, backend: backend, cache: &sidecar,
+                skipsScraps: true
             )
             sidecar.hierarchy = BookHierarchyIndex.build(from: book)
             sidecar.entities = BookEntityIndex.build(
@@ -112,7 +117,8 @@ public enum BookSidecarBuilder {
                 dimension: fallback.dimension
             )
             _ = try await BookEmbeddingIndex.build(
-                for: book, backend: fallback, cache: &sidecar
+                for: book, backend: fallback, cache: &sidecar,
+                skipsScraps: true
             )
             sidecar.hierarchy = BookHierarchyIndex.build(from: book)
             sidecar.entities = BookEntityIndex.build(

@@ -441,8 +441,7 @@ final class BookBriefingService: ObservableObject {
     private static let queryDigestCharCap = 4000
 
     /// Pick the cross-reference catalog the model sees. When the
-    /// user already has a federated library index on disk (built by
-    /// any library-scope chat session), embed the front-matter
+    /// books are indexed for library chat, embed the front-matter
     /// digest with the current chat embedding backend and pull the
     /// top-K nearest distinct books out of the index — the same
     /// machinery library chat uses for retrieval, narrowed to one
@@ -451,12 +450,12 @@ final class BookBriefingService: ObservableObject {
     /// Falls back to the full alphabetical catalog when:
     ///   * the library is nil or empty;
     ///   * the embedding backend can't be resolved;
-    ///   * no fresh on-disk index exists for the resolved backend;
+    ///   * no book is indexed for the resolved backend;
     ///   * the embed call throws.
     ///
     /// We *never* trigger an index build from this path — first
-    /// briefings on a fresh library would otherwise block 30+
-    /// seconds while every book's sidecar gets loaded. The
+    /// briefings on a fresh library would otherwise block
+    /// while every book's digest is made. The
     /// fallback is the same shape the original briefing used, and
     /// the framing in `buildUserPrompt` + `systemPrompt` keeps it
     /// workable. Users on Ollama who want a small catalog should
@@ -491,23 +490,12 @@ final class BookBriefingService: ObservableObject {
         guard let backend = resolution.backend else { return fallback() }
 
         let entries = library.entries
-        let fingerprint = FederatedIndexCache.fingerprint(
-            backendIdentifier: backend.identifier,
-            dimension: backend.dimension,
-            entries: entries
-        )
-        guard let payload = FederatedIndexCache.load(
-            expectedFingerprint: fingerprint,
-            backendIdentifier: backend.identifier,
-            dimension: backend.dimension
-        ) else {
-            return fallback()
-        }
-        let index = LibraryEmbeddingIndex(
-            sources: payload.sources,
-            backend: backend,
-            stats: payload.stats
-        )
+        let index = await Task.detached(priority: .userInitiated) {
+            LibraryEmbeddingIndex.build(
+                libraryEntries: entries, backend: backend, makesMissing: false
+            )
+        }.value
+        guard index.stats.indexed > 0 else { return fallback() }
 
         let digest = String(frontMatter.prefix(Self.queryDigestCharCap))
         guard !digest.isEmpty else { return fallback() }
@@ -527,11 +515,9 @@ final class BookBriefingService: ObservableObject {
         // of headroom — most books have many paragraphs in the
         // index, so the same book recurring is the common case.
         let excludeSet: Set<URL> = currentBook.map { [$0] } ?? []
-        let hits = index.search(
-            queryVector: queryVector,
-            topK: 200,
-            excluding: excludeSet
-        )
+        let hits = await Task.detached(priority: .userInitiated) {
+            index.search(queryVector: queryVector, topK: 200, excluding: excludeSet)
+        }.value
         guard !hits.isEmpty else { return fallback() }
 
         var seenPaths = Set<String>()

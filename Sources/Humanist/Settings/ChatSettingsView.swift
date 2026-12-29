@@ -367,23 +367,11 @@ struct ChatSettingsView: View {
                         .wrappedValue.identifierPrefix
                     _ = EmbeddingsSidecarStore()
                         .clearMismatched(primaryPrefix: prefix)
-                    // Same reasoning as Clear all: the federated
-                    // snapshot is an aggregate of the per-book
-                    // sidecars we just removed, so invalidate it
-                    // too so the next chat send rebuilds without
-                    // resurrecting cleared rows.
-                    FederatedIndexCache.invalidate()
                     refreshEmbeddingsCacheSize()
                 }
                 .disabled(outdatedIndexCount == 0)
                 Button("Clear all") {
                     _ = EmbeddingsSidecarStore().clearAll()
-                    // Wipe the federated-index snapshot too —
-                    // it's an aggregate of the per-book sidecars
-                    // we just deleted, so leaving it on disk
-                    // would let the next library-chat send
-                    // resurrect the cleared state.
-                    FederatedIndexCache.invalidate()
                     refreshEmbeddingsCacheSize()
                 }
                 .disabled(embeddingsCacheBytes == 0)
@@ -520,11 +508,9 @@ struct ChatSettingsView: View {
     /// Recompute the on-disk size of the embeddings cache and the
     /// mismatched-sidecar count that drives the Clear-outdated
     /// button. `totalBytes` is a `du`-style directory walk;
-    /// `countMismatched` reads each sidecar header just enough to
+    /// `countMismatched` reads each book's digest just enough to
     /// surface its `backendIdentifier`. Both are fine on every
-    /// Settings open; `countMismatched` takes a couple of seconds
-    /// on a 2k-book library which is acceptable for a panel the
-    /// user opens rarely. Wrapped in `Task.detached` so the UI
+    /// Settings open. Wrapped in `Task.detached` so the UI
     /// isn't blocked while the walks run.
     private func refreshEmbeddingsCacheSize() {
         let prefix = embeddingBackendBinding

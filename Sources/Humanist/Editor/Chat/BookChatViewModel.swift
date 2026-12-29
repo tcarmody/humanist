@@ -126,11 +126,6 @@ final class BookChatViewModel: ObservableObject {
         excludedLibraryBookURLs.removeAll()
         excludedLibraryBookTitles.removeAll()
     }
-    /// Federated entity index over the library. Built alongside
-    /// `libraryIndex` and consulted when the user names an entity
-    /// in a library-scope query — every paragraph mentioning that
-    /// entity across the library participates in RRF.
-    private var libraryEntityIndex: LibraryEntityIndex?
     /// Per-book BM25 over title + author + section headings.
     /// Mirror of the same field on `LibraryChatViewModel`; built
     /// in-memory each session and contributes a per-book rank to
@@ -419,7 +414,6 @@ final class BookChatViewModel: ObservableObject {
         hierarchyIndex = nil
         entityIndex = nil
         libraryIndex = nil
-        libraryEntityIndex = nil
         libraryParagraphCache.removeAll()
         fallbackNote = nil
         startEmbeddingBuild()
@@ -695,14 +689,12 @@ final class BookChatViewModel: ObservableObject {
             // entity present in the federated index, every
             // paragraph mentioning that entity gets a rank-1 RRF
             // contribution alongside the cosine hits.
-            let entityIndex = self.libraryEntityIndex
             let keywordIndex = self.libraryKeywordIndex
             let topK = self.maxRetrievedParagraphs
             let rrfK = self.rrfK
             let excluded = self.excludedLibraryBookURLs
             // Alias dictionary contributes additional anchors via
             // a paragraph-text scan across the federated sources.
-            let aliasDictionary = AliasDictionaryStore().read()
             // Heavy retrieval pushed off the main actor — see the
             // parallel comment in `LibraryChatViewModel.send` for
             // the full story. The Task here inherits @MainActor
@@ -710,20 +702,6 @@ final class BookChatViewModel: ObservableObject {
             // search + alias scan blocks the UI on a big library.
             let hits = await Task.detached(priority: .userInitiated) {
                 () -> [LibraryEmbeddingIndex.Hit] in
-                var entityAnchors = Self.computeLibraryEntityAnchors(
-                    query: query, entities: entityIndex
-                )
-                entityAnchors.append(contentsOf: Self.computeLibraryAliasAnchors(
-                    query: query, library: library, aliases: aliasDictionary
-                ))
-                let excludedSourcePaths: Set<String> = Set(excluded.map {
-                    $0.canonicalForFile.standardizedFileURL.path
-                })
-                let filtered = entityAnchors.filter { anchor in
-                    let p = anchor.epubURL
-                        .canonicalForFile.standardizedFileURL.path
-                    return !excludedSourcePaths.contains(p)
-                }
                 // Per-book BM25 over title + author + headings —
                 // surfaces books matching the keyword axis that
                 // cosine drifted past. Same usage as in
@@ -732,7 +710,7 @@ final class BookChatViewModel: ObservableObject {
                 return library.search(
                     queryVector: queryVector,
                     topK: topK,
-                    entityMatches: filtered,
+                    names: library.names(in: query),
                     keywordHits: keywordHits,
                     rrfK: rrfK,
                     excluding: excluded
@@ -1762,35 +1740,6 @@ final class BookChatViewModel: ObservableObject {
         return out
     }
 
-    /// Library-scope counterpart to `computeEntityMatches`. Returns
-    /// every (book, chapter, paragraph) anchor mentioning a
-    /// query-named entity that the federated index knows about.
-    /// Same per-entity / total caps as the per-book path; the
-    /// budget is shared across books since a popular entity in a
-    /// 100-book corpus could otherwise dominate.
-    /// `nonisolated static` so `sendLibrary`'s detached retrieval
-    /// block can call it directly. Reads only its parameters.
-    private nonisolated static func computeLibraryEntityAnchors(
-        query: String,
-        entities: LibraryEntityIndex?
-    ) -> [LibraryEntityIndex.LibraryAnchor] {
-        guard let entities else { return [] }
-        let matched = entities.entitiesMatching(query: query)
-        guard !matched.isEmpty else { return [] }
-        var out: [LibraryEntityIndex.LibraryAnchor] = []
-        // Larger total cap for library scope (1500 vs 200 per-book)
-        // — corpus-wide queries naturally surface more anchors.
-        let perEntityCap = 200
-        let totalCap = 1500
-        for canonical in matched {
-            for anchor in entities.anchors(for: canonical).prefix(perEntityCap) {
-                out.append(anchor)
-                if out.count >= totalCap { return out }
-            }
-        }
-        return out
-    }
-
     /// Look up alias matches in the per-book paragraph cache. For
     /// each alias the user has defined that appears in `query`,
     /// scan the embedding index's paragraph texts (which have been
@@ -1815,35 +1764,6 @@ final class BookChatViewModel: ObservableObject {
             }
         }
         return anchors
-    }
-
-    /// Library-scope alias matches. Walks every source's paragraph
-    /// entries and emits anchors for paragraphs whose cached text
-    /// contains a query-matched alias. Sources whose sidecar
-    /// pre-dates the per-entry text storage contribute nothing for
-    /// this path — the alias scan needs the text on hand and we
-    /// don't unzip books on every query.
-    /// `nonisolated static` for the same reason — walks every
-    /// paragraph in every source so MUST run off main on big
-    /// libraries.
-    private nonisolated static func computeLibraryAliasAnchors(
-        query: String,
-        library: LibraryEmbeddingIndex,
-        aliases: AliasDictionary
-    ) -> [LibraryEntityIndex.LibraryAnchor] {
-        // Federated cache v4 dropped per-paragraph text storage to
-        // halve the resident memory footprint. Alias substring
-        // matching against paragraph text requires re-reading
-        // every per-book sidecar, which would defeat the federated
-        // cache's purpose. Returning empty is the trade — entity-
-        // based retrieval (NER) still fires; only user-defined
-        // alias substrings stop matching at library scope.
-        // Re-enabling needs either a dedicated alias inverted
-        // index built at sidecar-load time, or a sidecar-backed
-        // text lookup gated to the books that actually own the
-        // matched aliases. Queued in `R-Federated-Memory-Pass`.
-        _ = (query, library, aliases)
-        return []
     }
 
     // MARK: - Library scope
@@ -1884,21 +1804,13 @@ final class BookChatViewModel: ObservableObject {
         // fresh `LibraryStore()` would trigger. Fallback to a
         // fresh instance only when no live reference is wired.
         let entries = (library?.entries) ?? LibraryStore().entries
-        let (index, entityIndex, keywordIndex) = await Task.detached(priority: .userInitiated) {
-            let idx = LibraryEmbeddingIndex.build(
-                libraryEntries: entries,
-                backend: backend
+        let (index, keywordIndex) = await Task.detached(priority: .userInitiated) {
+            (
+                LibraryEmbeddingIndex.build(libraryEntries: entries, backend: backend),
+                LibraryKeywordIndex(libraryEntries: entries)
             )
-            let entityIdx = LibraryEntityIndex.build(
-                libraryEntries: entries
-            )
-            // Per-book BM25 over title + author + section headings;
-            // mirror of `LibraryChatViewModel.buildOrReuseLibraryIndex`.
-            let keywordIdx = LibraryKeywordIndex(libraryEntries: entries)
-            return (idx, entityIdx, keywordIdx)
         }.value
         libraryIndex = index
-        libraryEntityIndex = entityIndex
         libraryKeywordIndex = keywordIndex
         libraryStatus = .ready(
             indexed: index.stats.indexed,
@@ -1908,10 +1820,8 @@ final class BookChatViewModel: ObservableObject {
         return index
     }
 
-    /// Resolve text for each hit. Federated cache v4 always ships
-    /// `hit.text == nil`, so we look up text from per-book sidecars
-    /// (cached per session via `libraryHitTextCache`). If the
-    /// sidecar lacks text for a hit (pre-text-storage sidecar), we
+    /// Make sure each hit has its text. Hits normally bring it. If a
+    /// sidecar has none (pre-text-storage sidecar), we
     /// fall back to opening the book on disk and extracting
     /// paragraphs — the slow path, but rare on libraries indexed
     /// after the text-on-sidecar landed.
@@ -1921,8 +1831,8 @@ final class BookChatViewModel: ObservableObject {
         var out: [ResolvedLibraryHit] = []
         out.reserveCapacity(hits.count)
         for hit in hits {
-            // Sidecar-text path — cheap, no book unzip.
-            if let text = sidecarTextFor(hit) {
+            // The index's own text, or the sidecar's: no book unzip.
+            if let text = hit.text ?? sidecarTextFor(hit) {
                 out.append(ResolvedLibraryHit(
                     epubURL: hit.epubURL,
                     bookTitle: hit.bookTitle,
@@ -2027,7 +1937,6 @@ final class BookChatViewModel: ObservableObject {
             streamTask = nil
         }
         var accumulatedHits: [ResolvedLibraryHit] = initialResolvedHits
-        let entityIndex = self.libraryEntityIndex
         let keywordIndex = self.libraryKeywordIndex
         let topKDefault = self.maxRetrievedParagraphs
         let rrfK = self.rrfK
@@ -2116,7 +2025,6 @@ final class BookChatViewModel: ObservableObject {
                                 library: library,
                                 backend: backend,
                                 registry: registry,
-                                entityIndex: entityIndex,
                                 keywordIndex: keywordIndex,
                                 topKDefault: topKDefault,
                                 rrfK: rrfK,
@@ -2200,7 +2108,6 @@ final class BookChatViewModel: ObservableObject {
         library: LibraryEmbeddingIndex,
         backend: any EmbeddingBackend,
         registry: LibraryChatTools.TurnBookRegistry,
-        entityIndex: LibraryEntityIndex?,
         keywordIndex: LibraryKeywordIndex?,
         topKDefault: Int,
         rrfK: Double,
@@ -2218,28 +2125,13 @@ final class BookChatViewModel: ObservableObject {
         guard let vec = await embedQuery(toolQuery, using: backend) else {
             throw LibraryToolError.embedFailed
         }
-        let aliases = AliasDictionaryStore().read()
         let rawHits = await Task.detached(priority: .userInitiated) {
             () -> [LibraryEmbeddingIndex.Hit] in
-            var entityAnchors = Self.computeLibraryEntityAnchors(
-                query: toolQuery, entities: entityIndex
-            )
-            entityAnchors.append(contentsOf: Self.computeLibraryAliasAnchors(
-                query: toolQuery, library: library, aliases: aliases
-            ))
-            let excludedSourcePaths: Set<String> = Set(excluded.map {
-                $0.canonicalForFile.standardizedFileURL.path
-            })
-            let filtered = entityAnchors.filter { anchor in
-                let p = anchor.epubURL
-                    .canonicalForFile.standardizedFileURL.path
-                return !excludedSourcePaths.contains(p)
-            }
             let keywordHits = keywordIndex?.search(query: toolQuery, topK: 20) ?? []
             return library.search(
                 queryVector: vec,
                 topK: toolTopK,
-                entityMatches: filtered,
+                names: library.names(in: toolQuery),
                 keywordHits: keywordHits,
                 rrfK: rrfK,
                 excluding: excluded
@@ -2338,7 +2230,6 @@ final class BookChatViewModel: ObservableObject {
             bookAuthor: r.bookAuthor,
             chapterIdx: r.chapterIdx,
             paragraphIdx: r.paragraphIdx,
-            textHash: "",
             text: r.text,
             score: r.score
         )
@@ -2413,7 +2304,6 @@ final class BookChatViewModel: ObservableObject {
             streamTask = nil
         }
         var accumulatedHits: [ResolvedLibraryHit] = initialResolvedHits
-        let entityIndex = self.libraryEntityIndex
         let keywordIndex = self.libraryKeywordIndex
         let topKDefault = self.maxRetrievedParagraphs
         let rrfK = self.rrfK
@@ -2498,7 +2388,6 @@ final class BookChatViewModel: ObservableObject {
                                 library: library,
                                 backend: backend,
                                 registry: registry,
-                                entityIndex: entityIndex,
                                 keywordIndex: keywordIndex,
                                 topKDefault: topKDefault,
                                 rrfK: rrfK,

@@ -12,19 +12,37 @@ final class LibraryRankingTests: XCTestCase {
     private let book = URL(fileURLWithPath: "/tmp/a.epub")
     private let other = URL(fileURLWithPath: "/tmp/b.epub")
 
+    private func digest(
+        _ vectors: [[Float]], mentions: [String: [Int]] = [:]
+    ) -> BookDigest {
+        let sidecar = EmbeddingsSidecar(
+            schemaVersion: EmbeddingsSidecar.currentSchemaVersion,
+            backendIdentifier: "test", dimension: 2,
+            paragraphs: vectors.enumerated().map {
+                .init(chapterIdx: 0, paragraphIdx: $0, textHash: "", vector: $1)
+            },
+            hierarchy: nil,
+            entities: BookEntityIndex(
+                mentions: mentions.mapValues { $0.map { .init(chapterIdx: 0, paragraphIdx: $0) } },
+                displayNames: [:]
+            )
+        )
+        return BookDigest(data: try! BookDigest.encode(sidecar))!
+    }
+
     /// Twenty paragraphs, each a little further from the question.
     private var library: LibraryEmbeddingIndex {
         LibraryEmbeddingIndex(
-            sources: [.init(epubURL: book, bookTitle: "A", bookAuthor: nil, paragraphs: (0..<20).map {
-                .init(chapterIdx: 0, paragraphIdx: $0, textHash: "", vector: [1, Float16($0) / 10])
-            })],
+            sources: [.init(epubURL: book, bookTitle: "A", bookAuthor: nil, digest: digest(
+                (0..<20).map { [1, Float($0) / 10] }, mentions: ["foucault": [12, 15]]
+            ))],
             backend: Backend(), stats: .init(indexed: 1, unindexed: 0, backendMismatch: 0)
         )
     }
 
     private func exact(_ url: URL, _ paragraph: Int) -> LibraryEmbeddingIndex.Hit {
         .init(epubURL: url, bookTitle: "", bookAuthor: nil, chapterIdx: 0,
-              paragraphIdx: paragraph, textHash: "", text: "found", score: 0)
+              paragraphIdx: paragraph, text: "found", score: 0)
     }
 
     func test_exactMatchMovesAParagraphUp() {
@@ -43,10 +61,20 @@ final class LibraryRankingTests: XCTestCase {
         XCTAssertEqual(hits.map(\.paragraphIdx), [0, 1, 2])
     }
 
+    func test_passagesWithTheNameMoveUpInOrderOfMeaning() {
+        let hits = library.search(queryVector: [1, 0], topK: 3, names: ["foucault"])
+        XCTAssertEqual(hits.map(\.paragraphIdx), [12, 15, 0])
+    }
+
+    func test_excludedAndUnchosenBooksGiveNothing() {
+        XCTAssertTrue(library.search(queryVector: [1, 0], excluding: [book]).isEmpty)
+        XCTAssertTrue(library.search(queryVector: [1, 0], restrictTo: [other]).isEmpty)
+    }
+
     func test_scrapsComeLast() {
         func hit(_ number: Int, _ text: String) -> LibraryEmbeddingIndex.Hit {
             .init(epubURL: book, bookTitle: "", bookAuthor: nil, chapterIdx: 0,
-                  paragraphIdx: number, textHash: "", text: text, score: 0)
+                  paragraphIdx: number, text: text, score: 0)
         }
         let long = String(repeating: "word ", count: 20)
         let hits = [hit(0, "Iron, 12, 40"), hit(1, long), hit(2, "CHAPTER IV"), hit(3, long)]
@@ -93,7 +121,6 @@ final class LibraryRankingTests: XCTestCase {
         )
         print("Books with vectors: \(library.stats.indexed), paragraphs: \(library.totalParagraphCount)")
         let keywords = LibraryKeywordIndex(libraryEntries: entries, store: store)
-        let entities = LibraryEntityIndex.build(libraryEntries: entries, store: store)
         let index = try FullTextIndex(url: folder.appendingPathComponent("passages.sqlite"))
         let byID = Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let idByURL = Dictionary(entries.map { ($0.epubURL, $0.id) }, uniquingKeysWith: { a, _ in a })
@@ -109,7 +136,7 @@ final class LibraryRankingTests: XCTestCase {
             guard hit.text == nil, let id = idByURL[hit.epubURL] else { return hit }
             return .init(
                 epubURL: hit.epubURL, bookTitle: hit.bookTitle, bookAuthor: hit.bookAuthor,
-                chapterIdx: hit.chapterIdx, paragraphIdx: hit.paragraphIdx, textHash: hit.textHash,
+                chapterIdx: hit.chapterIdx, paragraphIdx: hit.paragraphIdx,
                 text: texts["\(id)#\(hit.chapterIdx)#\(hit.paragraphIdx)"], score: hit.score
             )
         }
@@ -126,7 +153,7 @@ final class LibraryRankingTests: XCTestCase {
                         return .init(
                             epubURL: entry.epubURL, bookTitle: entry.title, bookAuthor: entry.author,
                             chapterIdx: $0.passage.chapterIdx, paragraphIdx: $0.passage.paragraphIdx,
-                            textHash: "", text: $0.passage.text, score: 0
+                            text: $0.passage.text, score: 0
                         )
                     }
                 }
@@ -134,9 +161,7 @@ final class LibraryRankingTests: XCTestCase {
                 let found = library.search(
                     queryVector: vector,
                     topK: dropsScraps ? 12 * LibraryEmbeddingIndex.spareHits : 12,
-                    entityMatches: LibraryChatViewModel.computeLibraryEntityAnchors(
-                        query: question.question, entities: entities
-                    ),
+                    names: library.names(in: question.question),
                     keywordHits: keywords.search(query: question.question, topK: 20),
                     exactHits: exact
                 )
