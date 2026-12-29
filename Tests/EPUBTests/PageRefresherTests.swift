@@ -119,6 +119,31 @@ final class PageRefresherTests: XCTestCase {
         XCTAssertTrue(out.contains("epsilon zeta eta theta iota kappa lamda mu nu xi omicron.</p>"), out)
     }
 
+    /// The old text ran two printed paragraphs together.
+    func test_a_new_paragraph_break_repeats_nothing() throws {
+        let first = "Criminal numbers are read by many people who never ask where they came from or why."
+        let second = "Of all the figures we have they are perhaps the most misleading, and the grave"
+        let end = " error lies in how they were counted year by year."
+        let old = marker(0) + "<p>\(first) \(second)\(end)</p>\n" + marker(1) + "<p>Next page.</p>\n"
+        XCTAssertEqual(body(try refresh(0, old, [p(first), p(second)])),
+            marker(0) + "<p>\(first)</p>\n<p>\(second)\(end)</p>\n"
+                + marker(1) + "<p>Next page.</p>\n")
+        // The same with a last paragraph of a few words.
+        XCTAssertEqual(body(try refresh(0, old, [p(first), p("Of all the figures we have")])),
+            marker(0) + "<p>\(first)</p>\n<p>\(second)\(end)</p>\n"
+                + marker(1) + "<p>Next page.</p>\n")
+    }
+
+    func test_two_new_paragraphs_from_the_page_before_repeat_nothing() throws {
+        let old = marker(0) + "<p>It began on the first page and went on over the break to its end. "
+            + "Then another thought followed it at once.</p>\n" + marker(1) + "<p>Own text here.</p>\n"
+        let out = try refresh(1, old, [
+            p("and went on over the break to its end."),
+            p("Then another thought followed it at once."), p("Own text here."),
+        ])
+        XCTAssertEqual(body(out), body(chapter(old)))
+    }
+
     func test_new_paragraphs_are_not_mistaken_for_continued_ones() throws {
         let out = try refresh(1, crossing, [
             p("The second page then starts something new."), p("And adds a line."),

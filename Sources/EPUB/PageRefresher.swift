@@ -95,11 +95,20 @@ public enum PageRefresher {
             let isCut = endsInHyphen(plain)
             let all = Words.split(plain)
             let ending = Array(all.suffix(30))
-            // Both start on this page, so the same words are about as far in.
-            let skipped = all.count - ending.count
-            guard let found = Words.find(ending, in: text.folded, lastIsCut: isCut),
-                  abs(found.lowerBound - skipped) <= max(1, skipped / 4)
+            guard let found = Words.find(ending, in: text.folded, lastIsCut: isCut)
             else { continue }
+            // A few words can match by accident. Both start on this page,
+            // so the same words are about as far in, counting paragraphs
+            // above that the old text ran together with this one.
+            if ending.count < 12 {
+                var skipped = 0
+                let isInPlace = ([0] + new[..<index].reversed().map { words(of: $0).count })
+                    .contains {
+                        skipped += $0
+                        return abs(found.lowerBound - skipped) <= max(1, skipped / 4)
+                    }
+                guard isInPlace else { continue }
+            }
             guard found.upperBound < text.words.count || isCut else { return new }
 
             var kept = runs
@@ -150,7 +159,13 @@ public enum PageRefresher {
             guard let found = Words.find(first, in: text.folded, firstIsCut: true),
                   first.count >= 6 || found.upperBound == text.words.count
             else { continue }
-            let rest = Array(new[(index + 1)...])
+            // The old text may have run several paragraphs together. They
+            // stay as they were.
+            let after = Array(text.folded[found.upperBound...])
+            let rest = Array(new[(index + 1)...].drop {
+                let next = words(of: $0)
+                return next.count >= 6 && Words.find(next, in: after) != nil
+            })
 
             var start = text.words[found.lowerBound].lowerBound
             // "some-" on the page before, "thing" here.
