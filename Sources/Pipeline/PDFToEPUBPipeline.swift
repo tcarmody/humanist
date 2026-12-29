@@ -298,7 +298,7 @@ public actor PDFToEPUBPipeline {
     /// Finds the pictures the PDF itself places on a page.
     private nonisolated let pdfImageXObjectDetector = PDFImageXObjectDetector()
     /// Finds pictures in the image of a scanned page.
-    private nonisolated let visionFigureDetector = VisionFigureDetector()
+    private nonisolated let scanPictureDetector = ScanPictureDetector()
     // `nonisolated` so pages can be read in a task group.
     nonisolated let embeddedExtractor = EmbeddedTextExtractor()
     let gapFiller = EmbeddedTextGapFiller()
@@ -655,9 +655,9 @@ public actor PDFToEPUBPipeline {
         }
     }
 
-    /// Pictures on a scanned page: the ones the PDF places, or else what
-    /// Vision finds outside the text. Without any text there is nothing
-    /// to tell a picture from, so Vision isn't asked.
+    /// Pictures on a scanned page: the ones the PDF places, or else the
+    /// large inked areas outside the text. Without any text there is
+    /// nothing to tell a picture from, so none is looked for.
     func scannedPageFigures(
         pdf: LoadedPDF,
         pageIndex: Int,
@@ -666,7 +666,7 @@ public actor PDFToEPUBPipeline {
     ) async -> [FigureExtractor.ExtractedFigure] {
         var boxes = placedPictures(in: pdf, pageIndex: pageIndex)
         if boxes.isEmpty, !textObservations.isEmpty {
-            boxes = await visionFigureDetector.detect(
+            boxes = await scanPictureDetector.detect(
                 pageImage: pageImage, textObservations: textObservations
             )
         }
