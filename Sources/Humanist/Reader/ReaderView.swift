@@ -38,18 +38,8 @@ struct ReaderView: View {
 
     /// Find bar visibility — ⌘F toggles, Esc dismisses.
     @State private var showingFind: Bool = false
-    /// Current search query — bound to the find bar's TextField.
-    /// Each non-empty value mints a new FindRequest with
-    /// direction=forward so the WKWebView searches as the user
-    /// types.
     @State private var findQuery: String = ""
-    /// Outbound find request. Bumped (new nonce) on user-driven
-    /// search events: query change (forward from current),
-    /// Find Next (⌘G), Find Previous (⇧⌘G).
-    @State private var findRequest: FindRequest?
-    /// Last find result — drives the small status label
-    /// ("Match found." / "No match.") in the find bar.
-    @State private var findResultMessage: String = ""
+    @FocusState private var isFindFocused: Bool
 
     /// Copy-with-citation request. Bumped (new UUID) when the
     /// user invokes ⇧⌘C / the toolbar button; the WKWebView's
@@ -423,15 +413,14 @@ struct ReaderView: View {
                     fontSize: fontSize,
                     scrollAnchor: anchor,
                     scrollFraction: fractionReq,
-                    onScrollUpdate: { fraction in
-                        vm.didReportScrollFraction(fraction)
+                    onScrollUpdate: { fraction, cause in
+                        vm.didReportScrollFraction(fraction, cause: cause)
                     },
-                    findRequest: findRequest,
-                    onFindResult: { matchFound in
-                        findResultMessage = matchFound
-                            ? "Match found."
-                            : "No match."
-                    },
+                    findRequest: vm.findRequest?.spineIndex == vm.spineIndex
+                        ? vm.findRequest : nil,
+                    onFindShown: { vm.didShowFind($0, match: $1) },
+                    onLink: { followLink($0) },
+                    noteSource: { vm.noteSource(for: $0) },
                     copyCitationRequest: copyCitationRequest,
                     onCitationContext: { ctx in
                         handleCitationContext(ctx)
@@ -504,6 +493,13 @@ struct ReaderView: View {
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
         ToolbarItemGroup(placement: .navigation) {
+            Button { vm.goBack() } label: {
+                Label("Back", systemImage: "arrow.uturn.backward")
+            }
+            .help("Go back to where you were before a link, search or jump (⌘[)")
+            .keyboardShortcut("[", modifiers: .command)
+            .disabled(!vm.canGoBack)
+
             Button { vm.previousChapter() } label: {
                 Label("Previous Chapter", systemImage: "chevron.left")
             }
@@ -593,20 +589,11 @@ struct ReaderView: View {
             .keyboardShortcut("o", modifiers: [.command, .option])
 
             Button {
-                showingFind.toggle()
-                if showingFind {
-                    findResultMessage = ""
-                } else {
-                    // Clearing the request on dismiss prevents
-                    // the next ⌘F open from re-running the stale
-                    // query against the new chapter.
-                    findRequest = nil
-                    findQuery = ""
-                }
+                if showingFind { closeFind() } else { showingFind = true }
             } label: {
-                Label("Find in Chapter", systemImage: "magnifyingglass")
+                Label("Find in Book", systemImage: "magnifyingglass")
             }
-            .help("Find in chapter (⌘F)")
+            .help("Find in this book (⌘F)")
             .keyboardShortcut("f", modifiers: .command)
 
             Button {
@@ -799,61 +786,42 @@ struct ReaderView: View {
         .background(Color.orange.opacity(0.12))
     }
 
-    /// Inline find bar shown above the chapter pane when
-    /// `showingFind` is on. ⌘G / ⇧⌘G drive next / previous;
-    /// Esc dismisses. WKWebView's native `find(_:configuration:
-    /// completionHandler:)` API drives the actual search +
-    /// highlighting.
-    @ViewBuilder
+    /// Find bar above the chapter. Looks through the whole book and says
+    /// how many matches there are. ⌘G / ⇧⌘G go to the next and previous.
     private var findBar: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(.secondary)
                 .imageScale(.small)
-            TextField("Find in chapter", text: $findQuery)
+            TextField("Find in this book", text: $findQuery)
                 .textFieldStyle(.plain)
-                .onSubmit { fireFind(direction: .forward) }
-                .onChange(of: findQuery) { _, newValue in
-                    // Live find as the user types. Empty query
-                    // resets the result label.
-                    if newValue.isEmpty {
-                        findResultMessage = ""
-                        findRequest = nil
-                    } else {
-                        fireFind(direction: .forward)
-                    }
-                }
+                .focused($isFindFocused)
+                .onSubmit { vm.findNext() }
+                .onChange(of: findQuery) { _, new in vm.find(new) }
                 .frame(maxWidth: 280)
 
-            if !findResultMessage.isEmpty {
-                Text(findResultMessage)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
+            Text(findStatus)
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
 
             Spacer()
 
-            Button { fireFind(direction: .backward) } label: {
+            Button { vm.findPrevious() } label: {
                 Image(systemName: "chevron.up")
             }
             .help("Find previous (⇧⌘G)")
-            .disabled(findQuery.isEmpty)
+            .disabled(!vm.hasFindMatches)
             .keyboardShortcut("g", modifiers: [.command, .shift])
 
-            Button { fireFind(direction: .forward) } label: {
+            Button { vm.findNext() } label: {
                 Image(systemName: "chevron.down")
             }
             .help("Find next (⌘G)")
-            .disabled(findQuery.isEmpty)
+            .disabled(!vm.hasFindMatches)
             .keyboardShortcut("g", modifiers: .command)
 
-            Button {
-                showingFind = false
-                findRequest = nil
-                findQuery = ""
-                findResultMessage = ""
-            } label: {
+            Button { closeFind() } label: {
                 Image(systemName: "xmark")
             }
             .help("Close (Esc)")
@@ -862,18 +830,31 @@ struct ReaderView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
         .background(.bar)
+        .onAppear { isFindFocused = true }
     }
 
-    /// Mint a new FindRequest with the current query + direction.
-    /// Bumps the nonce so the WKWebView re-fires even when the
-    /// query text didn't change (consecutive ⌘G presses).
-    private func fireFind(direction: FindRequest.Direction) {
-        guard !findQuery.isEmpty else { return }
-        findRequest = FindRequest(
-            query: findQuery,
-            direction: direction,
-            nonce: UUID()
-        )
+    private var findStatus: String {
+        if vm.isFinding { return "Finding…" }
+        guard let found = vm.findResults else { return "" }
+        guard found.total > 0 else { return "No matches" }
+        guard let number = found.currentNumber else {
+            return found.total == 1 ? "1 match" : "\(found.total) matches"
+        }
+        return "\(number) of \(found.total)"
+    }
+
+    private func closeFind() {
+        showingFind = false
+        findQuery = ""
+        vm.endFind()
+    }
+
+    private func followLink(_ url: URL) {
+        switch vm.follow(url) {
+        case .opened: break
+        case .web(let url): NSWorkspace.shared.open(url)
+        case .unavailable: showCopyToast("That link doesn\u{2019}t lead anywhere in this book.")
+        }
     }
 
     /// Format the JS-side citation context as a clipboard
@@ -1098,16 +1079,6 @@ struct ReaderView: View {
     }
 }
 
-/// One find request from the reader's find bar to the
-/// WKWebView. Nonce-tagged so consecutive Next-or-Previous
-/// presses on the same query each re-trigger the search.
-struct FindRequest: Equatable {
-    enum Direction { case forward, backward }
-    let query: String
-    let direction: Direction
-    let nonce: UUID
-}
-
 /// Reader font-family picker. Each case maps to a font-stack
 /// the WKWebView injects on the loaded chapter. Concrete fonts
 /// chosen for typographic quality on long-form reading on
@@ -1264,17 +1235,16 @@ struct WebReaderPane: NSViewRepresentable {
     /// `{type: "scroll", fraction: 0.42}` on each scroll event;
     /// this callback fires on the main actor with the new
     /// fraction. Caller debounces persistence.
-    var onScrollUpdate: ((Double) -> Void)? = nil
-    /// Inbound find request. When the nonce changes,
-    /// `WKWebView.find(_:configuration:completionHandler:)` runs
-    /// against the new query + direction; the completion handler
-    /// posts the matchFound result back via `onFindResult`.
-    var findRequest: FindRequest? = nil
-    /// Find-result callback. Fires with `true` on a successful
-    /// find (selection updated + visible in the WKWebView),
-    /// `false` when no match exists. Caller surfaces a status
-    /// label in the find bar.
-    var onFindResult: ((Bool) -> Void)? = nil
+    var onScrollUpdate: ((Double, ReaderViewModel.MoveCause) -> Void)? = nil
+    /// What to find in this chapter. Runs when the nonce changes, or once
+    /// the chapter has loaded.
+    var findRequest: ReaderViewModel.FindRequest? = nil
+    /// The request's nonce and the match gone to, nil if there was none.
+    var onFindShown: ((UUID, Int?) -> Void)? = nil
+    /// A link the user clicked.
+    var onLink: ((URL) -> Void)? = nil
+    /// The chapter that holds the note a link leads to, if it could be one.
+    var noteSource: ((URL) -> ReaderViewModel.NoteSource?)? = nil
     /// Copy-with-citation request nonce. When this changes, the
     /// coordinator runs a small JS snippet to grab the current
     /// selection and find its nearest paragraph anchor, then
@@ -1423,11 +1393,14 @@ struct WebReaderPane: NSViewRepresentable {
         // Inject the pagination bridge at document end. The
         // module sits dormant until the Swift side calls
         // `humanistPagination.enter()` (via JS evaluation).
-        userContent.addUserScript(WKUserScript(
-            source: Self.paginationBridgeJS,
-            injectionTime: .atDocumentEnd,
-            forMainFrameOnly: true
-        ))
+        for source in [
+            Self.paginationBridgeJS, ReaderPageScripts.scrolling,
+            ReaderPageScripts.links, ReaderPageScripts.find,
+        ] {
+            userContent.addUserScript(WKUserScript(
+                source: source, injectionTime: .atDocumentEnd, forMainFrameOnly: true
+            ))
+        }
         // Inject the highlight stylesheet at document start so
         // restored highlights paint immediately on first render
         // (vs. flashing unstyled until didFinish runs the
@@ -1521,14 +1494,16 @@ struct WebReaderPane: NSViewRepresentable {
     /// a clean snap-to-page rhythm without using the scroll
     /// position (CSS multicol's scrollLeft can be unreliable on
     /// re-layout).
-    private static let paginationBridgeJS = """
+    static let paginationBridgeJS = """
     (function() {
       var STATE = {
         active: false,
         currentPage: 0,
         pageCount: 0,
       };
-      function post(currentPage, pageCount) {
+      // `cause` is 'turn' when the user moved, 'jump' for a link or find,
+      // and 'measure' otherwise.
+      function post(currentPage, pageCount, cause) {
         try {
           if (window.webkit && window.webkit.messageHandlers
               && window.webkit.messageHandlers.reader) {
@@ -1536,6 +1511,7 @@ struct WebReaderPane: NSViewRepresentable {
               type: 'pagination',
               current: currentPage,
               count: pageCount,
+              cause: cause || 'measure',
             });
           }
         } catch (e) {}
@@ -1552,8 +1528,13 @@ struct WebReaderPane: NSViewRepresentable {
           '  margin: 0 !important;' +
           '}' +
           'html.hu-paginated body {' +
+          // The window does the cutting. A body that did it would take
+          // its edge along on a page turn and show empty pages.
+          '  overflow: visible !important;' +
           '  column-width: 100vw !important;' +
-          '  column-gap: 0 !important;' +
+          // Together with the padding this makes a column as wide as
+          // the window, which is how far a page turn moves.
+          '  column-gap: 4em !important;' +
           '  column-fill: auto !important;' +
           '  padding: 1.5em 2em !important;' +
           '  box-sizing: border-box !important;' +
@@ -1584,6 +1565,7 @@ struct WebReaderPane: NSViewRepresentable {
         post(STATE.currentPage, STATE.pageCount);
       }
       function applyTransform() {
+        if (window.humanistNote) { humanistNote.close(); }
         document.body.style.transform =
           'translateX(' + (-STATE.currentPage * 100) + 'vw)';
       }
@@ -1620,7 +1602,7 @@ struct WebReaderPane: NSViewRepresentable {
           if (STATE.currentPage < STATE.pageCount - 1) {
             STATE.currentPage += 1;
             applyTransform();
-            post(STATE.currentPage, STATE.pageCount);
+            post(STATE.currentPage, STATE.pageCount, 'turn');
           }
         },
         previous: function() {
@@ -1628,15 +1610,36 @@ struct WebReaderPane: NSViewRepresentable {
           if (STATE.currentPage > 0) {
             STATE.currentPage -= 1;
             applyTransform();
-            post(STATE.currentPage, STATE.pageCount);
+            post(STATE.currentPage, STATE.pageCount, 'turn');
           }
         },
-        toPage: function(n) {
+        toPage: function(n, cause) {
           if (!STATE.active) return;
           var p = Math.max(0, Math.min(n, STATE.pageCount - 1));
           STATE.currentPage = p;
           applyTransform();
-          post(STATE.currentPage, STATE.pageCount);
+          post(STATE.currentPage, STATE.pageCount, cause);
+        },
+        isActive: function() { return STATE.active; },
+        page: function() { return STATE.currentPage; },
+        fraction: function() {
+          return STATE.pageCount > 1
+            ? STATE.currentPage / (STATE.pageCount - 1) : 0;
+        },
+        toFraction: function(f) {
+          measure();
+          this.toPage(Math.round(f * (STATE.pageCount - 1)));
+        },
+        // Measured from the text's own edge, which a page turn that is
+        // still sliding doesn't change.
+        pageOf: function(target) {
+          var left = target.getBoundingClientRect().left
+            - document.body.getBoundingClientRect().left;
+          return Math.floor((left + 1) / (window.innerWidth || 1));
+        },
+        reveal: function(target) {
+          measure();
+          this.toPage(this.pageOf(target), 'jump');
         },
       };
     })();
@@ -1765,7 +1768,9 @@ struct WebReaderPane: NSViewRepresentable {
     func updateNSView(_ nsView: WKWebView, context: Context) {
         context.coordinator.fontSize = fontSize
         context.coordinator.onScrollUpdate = onScrollUpdate
-        context.coordinator.onFindResult = onFindResult
+        context.coordinator.onFindShown = onFindShown
+        context.coordinator.onLink = onLink
+        context.coordinator.noteSource = noteSource
         context.coordinator.onCitationContext = onCitationContext
         // Re-bind the right-click menu closures so they capture
         // the current pass's SwiftUI bindings. WebReaderPane is
@@ -1797,8 +1802,8 @@ struct WebReaderPane: NSViewRepresentable {
         }
         if let req = findRequest,
            context.coordinator.lastFlushedFindNonce != req.nonce {
-            context.coordinator.lastFlushedFindNonce = req.nonce
-            context.coordinator.executeFind(request: req, view: nsView)
+            context.coordinator.pendingFind = req
+            context.coordinator.flushPendingFindIfReady(view: nsView)
         }
         if let req = copyCitationRequest,
            context.coordinator.lastFlushedCitationNonce != req {
@@ -1866,7 +1871,7 @@ struct WebReaderPane: NSViewRepresentable {
     private static let scrollBridgeJS = """
     (function() {
       var pending = false;
-      function post() {
+      function post(isInitial) {
         try {
           var maxY = (document.documentElement.scrollHeight
                       - document.documentElement.clientHeight);
@@ -1876,7 +1881,7 @@ struct WebReaderPane: NSViewRepresentable {
               && window.webkit.messageHandlers
               && window.webkit.messageHandlers.reader) {
             window.webkit.messageHandlers.reader.postMessage({
-              type: 'scroll', fraction: f,
+              type: 'scroll', fraction: f, initial: isInitial === true,
             });
           }
         } catch (e) {}
@@ -1889,7 +1894,7 @@ struct WebReaderPane: NSViewRepresentable {
       window.addEventListener('scroll', schedulePost, { passive: true });
       // Fire one immediately so the Swift side knows the
       // starting position (typically 0 unless restored).
-      post();
+      post(true);
 
       // Selection-state bridge. Only post when the boolean
       // flips so a drag-select doesn't spam the Swift side.
@@ -1990,11 +1995,11 @@ struct WebReaderPane: NSViewRepresentable {
         /// Live scroll-update callback. Fires on the main actor
         /// with the new fraction each time the JS bridge posts
         /// a scroll event. nil → ignore (no listener wired).
-        var onScrollUpdate: ((Double) -> Void)?
-        /// Find-result callback. Fires after each
-        /// `WKWebView.find(_:configuration:completionHandler:)`
-        /// with the matchFound bool.
-        var onFindResult: ((Bool) -> Void)?
+        var onScrollUpdate: ((Double, ReaderViewModel.MoveCause) -> Void)?
+        var pendingFind: ReaderViewModel.FindRequest?
+        var onFindShown: ((UUID, Int?) -> Void)?
+        var onLink: ((URL) -> Void)?
+        var noteSource: ((URL) -> ReaderViewModel.NoteSource?)?
         /// Nonce of the most recently executed find request.
         /// `updateNSView` compares against the binding's nonce
         /// to decide whether to fire a new find.
@@ -2053,7 +2058,69 @@ struct WebReaderPane: NSViewRepresentable {
         /// a scroll event from the scrollIntoView itself, which
         /// would otherwise feed back as "user scrolled to here"
         /// and persist the restored position immediately.
-        var suppressScrollReports: Bool = false
+        private var suppressScrollReports: Bool = false
+        private var lastJump = 0
+
+        /// Ignore scrolling for the second that a jump may take, then
+        /// report where it ended, unless the caller knows.
+        private func ignoreScrolling(
+            in view: WKWebView, thenReport cause: ReaderViewModel.MoveCause? = nil
+        ) {
+            suppressScrollReports = true
+            lastJump += 1
+            let jump = lastJump
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self, weak view] in
+                guard let self, self.lastJump == jump else { return }
+                self.suppressScrollReports = false
+                guard let cause, let view, self.isLoaded else { return }
+                view.evaluateJavaScript("humanistPlace.fraction()") { [weak self] value, _ in
+                    guard let fraction = value as? Double else { return }
+                    self?.onScrollUpdate?(fraction, cause)
+                }
+            }
+        }
+
+        /// The app decides where links lead, so the page never leaves the
+        /// chapter by itself. Clicks come from the page's script; this
+        /// catches the rest, such as Open Link in the right-click menu.
+        func webView(
+            _ webView: WKWebView,
+            decidePolicyFor navigationAction: WKNavigationAction,
+            decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+        ) {
+            // Frames inside a chapter load as they like.
+            if let frame = navigationAction.targetFrame, !frame.isMainFrame {
+                decisionHandler(.allow)
+                return
+            }
+            guard let url = navigationAction.request.url else {
+                decisionHandler(.cancel)
+                return
+            }
+            if navigationAction.navigationType == .other,
+               url.isFileURL, url.canonicalForFile.path == loadedURL?.path {
+                decisionHandler(.allow)
+                return
+            }
+            decisionHandler(.cancel)
+            if navigationAction.navigationType == .linkActivated
+                || navigationAction.navigationType == .other {
+                onLink?(url)
+            }
+        }
+
+        /// A click on a link: its note in a pop-up, or else its target.
+        func open(_ url: URL, isNoteMark: Bool, view: WKWebView) {
+            guard isNoteMark, let source = noteSource?(url) else {
+                onLink?(url)
+                return
+            }
+            view.evaluateJavaScript("""
+            humanistNote.show(\(stringLiteral(source.xhtml)), \(stringLiteral(source.elementID)), \(stringLiteral(url.absoluteString)))
+            """) { [weak self] shown, _ in
+                if shown as? Bool != true { self?.onLink?(url) }
+            }
+        }
 
         nonisolated func webView(
             _ webView: WKWebView,
@@ -2077,6 +2144,7 @@ struct WebReaderPane: NSViewRepresentable {
                 }
                 self.flushPendingAnchorIfReady(view: webView)
                 self.flushPendingFractionIfReady(view: webView)
+                self.flushPendingFindIfReady(view: webView)
             }
         }
 
@@ -2144,19 +2212,32 @@ struct WebReaderPane: NSViewRepresentable {
             else { return }
             switch dict["type"] as? String {
             case "scroll":
-                guard let fraction = dict["fraction"] as? Double
+                guard let fraction = dict["fraction"] as? Double,
+                      dict["initial"] as? Bool != true
                 else { return }
                 DispatchQueue.main.async { [weak self] in
                     guard let self else { return }
                     if self.suppressScrollReports { return }
-                    self.onScrollUpdate?(fraction)
+                    self.onScrollUpdate?(fraction, .user)
                 }
             case "pagination":
                 guard let cur = dict["current"] as? Int,
                       let count = dict["count"] as? Int
                 else { return }
+                let turned = dict["cause"] as? String == "turn"
                 DispatchQueue.main.async { [weak self] in
                     self?.onPaginationUpdate?(cur, count)
+                    if turned, count > 1 {
+                        self?.onScrollUpdate?(Double(cur) / Double(count - 1), .user)
+                    }
+                }
+            case "link":
+                guard let url = (dict["url"] as? String).flatMap(URL.init(string:))
+                else { return }
+                let isNoteMark = dict["note"] as? Bool == true
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, let view = self.readerView else { return }
+                    self.open(url, isNoteMark: isNoteMark, view: view)
                 }
             case "selectionchange":
                 guard let has = dict["has"] as? Bool else { return }
@@ -2235,18 +2316,15 @@ struct WebReaderPane: NSViewRepresentable {
               var match = \(Self.markTextFunction)(el, \(jsonArray(pendingAnchorHighlights)));
               el = el || match;
               if (el) {
-                el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                humanistPlace.reveal(el);
               }
             })();
             """
             // Suppress feedback for ~1s — the smooth scroll
             // generates intermediate scroll events that would
             // otherwise be interpreted as user scrolls.
-            suppressScrollReports = true
+            ignoreScrolling(in: view, thenReport: .jump)
             view.evaluateJavaScript(js, completionHandler: nil)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
-                self?.suppressScrollReports = false
-            }
             lastFlushedAnchorNonce = nonce
             pendingAnchorID = nil
             pendingAnchorHighlights = []
@@ -2264,26 +2342,12 @@ struct WebReaderPane: NSViewRepresentable {
                   let nonce = pendingFractionNonce,
                   lastFlushedFractionNonce != nonce
             else { return }
-            let js = """
-            (function() {
-              var maxY = (document.documentElement.scrollHeight
-                          - document.documentElement.clientHeight);
-              if (maxY > 0) {
-                window.scrollTo({
-                  top: \(fraction) * maxY,
-                  behavior: 'auto'
-                });
-              }
-            })();
-            """
+            let js = "humanistPlace.go(\(fraction));"
             // Same suppression as anchor flush — the programmatic
             // scrollTo emits a scroll event we don't want to
             // mis-interpret.
-            suppressScrollReports = true
+            ignoreScrolling(in: view)
             view.evaluateJavaScript(js, completionHandler: nil)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
-                self?.suppressScrollReports = false
-            }
             lastFlushedFractionNonce = nonce
             pendingFraction = nil
             pendingFractionNonce = nil
@@ -2728,33 +2792,28 @@ struct WebReaderPane: NSViewRepresentable {
             }
         }
 
-        /// Execute a find request against the WKWebView. Uses
-        /// the platform-native `find(_:configuration:
-        /// completionHandler:)` so highlight + selection
-        /// behavior matches every other macOS WebKit-based
-        /// reader. The first match wraps to the start; the
-        /// backward direction handles previous.
-        ///
-        /// Programmatic-scroll feedback is suppressed for ~1s
-        /// after the find — the find's selectionchange + scroll
-        /// would otherwise feed through the JS bridge as a
-        /// user-initiated scroll and overwrite the saved
-        /// position with the find result's offset.
-        func executeFind(request: FindRequest, view: WKWebView) {
-            let config = WKFindConfiguration()
-            config.caseSensitive = false
-            config.backwards = request.direction == .backward
-            // Wrap behavior is the default for WKFindConfiguration
-            // (matches user expectations from Safari + every
-            // other Mac app). No need to set explicitly.
-            suppressScrollReports = true
-            view.find(request.query, configuration: config) { [weak self] result in
-                DispatchQueue.main.async {
-                    self?.onFindResult?(result.matchFound)
-                }
+        /// Mark the find text in the chapter and go to a match. Waits for
+        /// `didFinish` while the chapter is loading.
+        func flushPendingFindIfReady(view: WKWebView) {
+            guard isLoaded, let request = pendingFind,
+                  lastFlushedFindNonce != request.nonce
+            else { return }
+            lastFlushedFindNonce = request.nonce
+            pendingFind = nil
+            var index = "null", fraction = "null"
+            switch request.target {
+            case .match(let number): index = String(number)
+            case .from(let place): fraction = String(place)
+            case .marksOnly: break
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
-                self?.suppressScrollReports = false
+            if request.target != .marksOnly, !request.needle.isEmpty {
+                ignoreScrolling(in: view, thenReport: .find)
+            }
+            view.evaluateJavaScript(
+                "humanistFind.show(\(stringLiteral(request.needle)), \(index), \(fraction));"
+            ) { [weak self] value, _ in
+                guard request.target != .marksOnly else { return }
+                self?.onFindShown?(request.nonce, (value as? Int).flatMap { $0 < 0 ? nil : $0 })
             }
         }
 
