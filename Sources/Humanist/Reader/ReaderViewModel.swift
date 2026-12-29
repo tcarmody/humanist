@@ -127,6 +127,8 @@ final class ReaderViewModel: ObservableObject {
     /// `OpenRouter.openInReader`. Same lifecycle posture as
     /// `editorSaveObserver`.
     private nonisolated(unsafe) var paragraphJumpObserver: (any NSObjectProtocol)?
+    /// Fires when marks or positions arrive from another Mac.
+    private nonisolated(unsafe) var syncObserver: (any NSObjectProtocol)?
     /// Pending page-navigation request — caught by `WebReaderPane`
     /// and translated into a JS call. Nonce-tagged so repeat
     /// presses on the same button re-fire instead of being
@@ -253,6 +255,13 @@ final class ReaderViewModel: ObservableObject {
                     self.jumpToParagraph(jump)
                 }
             }
+        self.syncObserver = NotificationCenter.default.addObserver(
+            forName: .humanistReadingDataSynced, object: nil, queue: .main
+        ) { [weak self] notification in
+            guard let keys = notification.userInfo?["keys"] as? Set<String>
+            else { return }
+            MainActor.assumeIsolated { self?.takeSyncedData(keys) }
+        }
         Task { await load() }
     }
 
@@ -261,6 +270,9 @@ final class ReaderViewModel: ObservableObject {
             NotificationCenter.default.removeObserver(observer)
         }
         if let observer = paragraphJumpObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        if let observer = syncObserver {
             NotificationCenter.default.removeObserver(observer)
         }
         scrollPersistTask?.cancel()
@@ -386,14 +398,10 @@ final class ReaderViewModel: ObservableObject {
             // later restore can't replay it.
             if let jump = OpenRouter.takeJump(for: epubURL) {
                 jumpToParagraph(jump)
-            } else {
-                // No queued jump → restore the user's saved
-                // reading position. We skip restore when a chat
-                // hand-off is in flight so the citation lands on
-                // the cited paragraph instead of bouncing to the
-                // user's bookmark.
-                await restorePositionIfAvailable()
             }
+            // Loads the marks too. After a jump the position is left
+            // alone, because `userHasNavigated` is set.
+            await restorePositionIfAvailable()
         } catch {
             self.state = .failed(error.localizedDescription)
         }
@@ -429,41 +437,37 @@ final class ReaderViewModel: ObservableObject {
         let key = AnnotationKey.resolve(
             bookID: self.book?.metadata.bookID, contentHash: hash
         )
+        // Marks and position from the user's other Macs, if shared.
+        await ReadingSync.shared.syncBeforeOpening([key, hash])
+        ReadingStore.shared.adopt(from: hash, into: key)
         self.annotationStoreKey = key
-        var bundle = AnnotationStore.load(forContentHash: key)
-        if bundle.annotations.isEmpty, key != hash {
-            let legacy = AnnotationStore.load(forContentHash: hash)
-            if !legacy.annotations.isEmpty {
-                bundle = AnnotationsBundle(
-                    contentHash: key, annotations: legacy.annotations
-                )
-                AnnotationStore.save(bundle)
-            }
+        self.annotations = AnnotationStore.load(forContentHash: key).annotations
+        if !annotations.isEmpty {
+            // The first chapter may be on screen already, without them.
+            syncedMarks = SyncedMarks(removed: [], nonce: UUID())
         }
-        self.annotations = bundle.annotations
-        guard !userHasNavigated else { return }
-        // Reading position keys off the same stable key as annotations,
-        // so it survives editor saves too. Same first-open migration:
-        // adopt the legacy content-hash record into the stable key.
-        var saved = ReadingPositionStore.load(forContentHash: key)
-        if saved == nil, key != hash,
-           let legacy = ReadingPositionStore.load(forContentHash: hash) {
-            saved = ReadingPosition(
-                contentHash: key,
-                spineIndex: legacy.spineIndex,
-                scrollFraction: legacy.scrollFraction,
-                updatedAt: legacy.updatedAt
-            )
-            ReadingPositionStore.save(saved!)
-        }
-        guard let saved else { return }
-        guard !userHasNavigated else { return }
+        ReadingSync.shared.changed(key)
+        restorePosition()
+    }
+
+    /// Where `restorePosition` left the reader, to tell whether the user
+    /// has moved since.
+    private var restoredFraction: Double = 0
+
+    private func restorePosition() {
+        guard !userHasNavigated, let key = annotationStoreKey, let book,
+              var saved = ReadingPositionStore.load(forContentHash: key)
+        else { return }
+        // This Mac's copy of the book may be shorter than the one the
+        // position was saved in.
+        saved.spineIndex = max(0, min(saved.spineIndex, book.spine.count - 1))
+        restoredFraction = saved.scrollFraction
         // Jump to the saved spine index unless we're already
         // there (chapter 0). Either way, queue a scroll-
         // fraction request so the WebReaderPane scrolls to the
         // saved sub-chapter offset on load — fully restores
         // "where I was reading," not just which chapter.
-        if saved.spineIndex > 0 && saved.spineIndex != spineIndex {
+        if saved.spineIndex != spineIndex {
             spineIndex = saved.spineIndex
             reloadTrigger += 1
         }
@@ -482,6 +486,30 @@ final class ReaderViewModel: ObservableObject {
         // triggered persist doesn't write 0 before the JS
         // bridge has reported the restored position.
         scrollFraction = saved.scrollFraction
+    }
+
+    /// Set when marks are loaded or arrive from another Mac, so that the
+    /// page on screen is repainted. `removed` are marks to take away.
+    @Published private(set) var syncedMarks: SyncedMarks?
+
+    struct SyncedMarks: Equatable {
+        let removed: [UUID]
+        let nonce: UUID
+    }
+
+    /// Show what has arrived from another Mac.
+    private func takeSyncedData(_ keys: Set<String>) {
+        guard let key = annotationStoreKey, keys.contains(key) else { return }
+        let before = annotations
+        annotations = AnnotationStore.load(forContentHash: key).annotations
+        if annotations != before {
+            let left = Set(annotations.map(\.id))
+            syncedMarks = SyncedMarks(
+                removed: before.map(\.id).filter { !left.contains($0) }, nonce: UUID()
+            )
+        }
+        // Don't pull the page away from someone who is reading.
+        if abs(scrollFraction - restoredFraction) < 0.01 { restorePosition() }
     }
 
     /// Persist the current position to the store. Called from
@@ -699,22 +727,13 @@ final class ReaderViewModel: ObservableObject {
             paragraphAnchorId: paragraphAnchorId,
             kind: .bookmark
         )
-        annotations.append(bookmark)
-        persistAnnotations()
+        add(bookmark)
     }
 
-    /// Persist the current in-memory `annotations` array as the
-    /// whole per-book bundle. The in-memory list is the single
-    /// source of truth; the store just mirrors it to disk. (We
-    /// used to load → mutate → save per change, which kept two
-    /// copies in lockstep and risked a disk-derived write
-    /// clobbering in-memory state.) No-op until the stable annotation
-    /// key has resolved.
-    private func persistAnnotations() {
+    private func add(_ mark: Annotation) {
         guard let key = annotationStoreKey else { return }
-        AnnotationStore.save(
-            AnnotationsBundle(contentHash: key, annotations: annotations)
-        )
+        annotations = AnnotationStore.add(mark, forContentHash: key)
+            ?? annotations + [mark]
     }
 
     /// Add a highlight at the given selection. Used by Phase D
@@ -748,8 +767,7 @@ final class ReaderViewModel: ObservableObject {
             paragraphFingerprint: paragraphFingerprint,
             kind: .highlight
         )
-        annotations.append(highlight)
-        persistAnnotations()
+        add(highlight)
         return highlight
     }
 
@@ -759,36 +777,33 @@ final class ReaderViewModel: ObservableObject {
     /// `.highlight`. Bookmarks can also carry notes but stay
     /// `.bookmark` kind (their distinction is the anchor-only
     /// shape, not the note presence).
-    func updateAnnotationNote(id: UUID, note: String?) {
-        guard let idx = annotations.firstIndex(
-            where: { $0.id == id }
-        ) else { return }
-        let trimmed = note?.trimmingCharacters(
-            in: .whitespacesAndNewlines
-        )
-        annotations[idx].note = (trimmed?.isEmpty == false)
-            ? trimmed
-            : nil
-        annotations[idx].updatedAt = Date()
+    /// `shown` is the annotation as it was when the user began editing:
+    /// another Mac may have changed or deleted it since.
+    func updateNote(on shown: Annotation, note: String?) {
+        guard let key = annotationStoreKey else { return }
+        let trimmed = note?.trimmingCharacters(in: .whitespacesAndNewlines)
+        var changed = shown
+        changed.note = (trimmed?.isEmpty == false) ? trimmed : nil
+        guard changed.note != shown.note else { return }
+        changed.updatedAt = Date()
         // Promote highlight ↔ passage based on note presence.
         // Bookmarks keep their kind (anchor-only marker).
-        switch annotations[idx].kind {
-        case .highlight, .passage:
-            annotations[idx].kind = annotations[idx].note != nil
-                ? .passage
-                : .highlight
-        case .bookmark:
-            break
+        if changed.kind != .bookmark {
+            changed.kind = changed.note != nil ? .passage : .highlight
         }
-        persistAnnotations()
+        annotations = AnnotationStore.update(
+            changed, shown: shown, forContentHash: key
+        ) ?? annotations.map { $0.id == changed.id ? changed : $0 }
     }
 
     /// Drop an annotation. The reader-side renderer (Phase D)
     /// observes `annotations` and removes any visual highlight
     /// for the dropped id on next chapter re-render.
-    func removeAnnotation(id: UUID) {
-        annotations.removeAll { $0.id == id }
-        persistAnnotations()
+    func removeAnnotation(_ shown: Annotation) {
+        guard let key = annotationStoreKey else { return }
+        annotations = AnnotationStore.remove(
+            id: shown.id, shown: shown, forContentHash: key
+        ) ?? annotations.filter { $0.id != shown.id }
     }
 
     // MARK: - Chat

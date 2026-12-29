@@ -195,7 +195,7 @@ struct ConversionSettingsView: View {
                 )
             )
             helpText("""
-                When on, `library.json` and the alias dictionary live under `<output folder>/.humanist/` instead of `~/Library/Application Support/`. The same catalog resolves correctly on a second Mac sharing the folder via iCloud / Dropbox / SyncThing. Embedding sidecars, per-book chat history, the conversion queue, and per-app preferences stay machine-local.
+                When on, `library.json` and the alias dictionary live under `<output folder>/.humanist/` instead of `~/Library/Application Support/`. The same catalog resolves correctly on a second Mac sharing the folder via iCloud / Dropbox / SyncThing. Highlights, notes, bookmarks and reading positions are shared the same way. Embedding sidecars, per-book chat history, the conversion queue, and per-app preferences stay machine-local.
 
                 Toggling this requires an app relaunch to take effect.
                 """)

@@ -79,7 +79,7 @@ struct ReaderView: View {
     /// Annotation itself so the in-memory list is always the
     /// source of truth while editing — saving mutates that
     /// list directly via the VM.
-    @State private var editingAnnotationId: UUID?
+    @State private var editingAnnotation: Annotation?
 
     /// One-shot flag: when true, the next successful highlight
     /// capture opens the note editor for the just-created
@@ -186,34 +186,29 @@ struct ReaderView: View {
             }
         }
         .animation(.easeInOut(duration: 0.2), value: copyCitationToast)
-        .sheet(isPresented: Binding(
-            get: { editingAnnotationId != nil },
-            set: { presented in
-                if !presented { editingAnnotationId = nil }
-            }
-        )) {
-            if let id = editingAnnotationId,
-               let annot = vm.annotations.first(where: { $0.id == id }) {
-                NoteEditorSheet(
-                    annotation: annot,
-                    onSave: { newNote in
-                        saveNote(forAnnotationID: id, note: newNote)
-                        editingAnnotationId = nil
-                    },
-                    onCancel: { editingAnnotationId = nil }
-                )
-            }
+        // The annotation as it is now, even if a sync changes or deletes
+        // it while the note is being written.
+        .sheet(item: $editingAnnotation) { annot in
+            NoteEditorSheet(
+                annotation: annot,
+                onSave: { newNote in
+                    saveNote(for: annot, note: newNote)
+                    editingAnnotation = nil
+                },
+                onCancel: { editingAnnotation = nil }
+            )
         }
     }
 
     /// Persist a note edit and trigger the visual passage-
     /// marker update on the wrap span. Promotion / demotion
     /// between highlight ↔ passage happens inside
-    /// `vm.updateAnnotationNote`; we just need to look at the
+    /// `vm.updateNote`; we just need to look at the
     /// updated kind to decide whether the wrap should carry
     /// the data-passage attribute.
-    private func saveNote(forAnnotationID id: UUID, note: String?) {
-        vm.updateAnnotationNote(id: id, note: note)
+    private func saveNote(for annotation: Annotation, note: String?) {
+        let id = annotation.id
+        vm.updateNote(on: annotation, note: note)
         guard let updated = vm.annotations.first(where: { $0.id == id })
         else { return }
         // Bookmarks don't have a wrap span — visual update only
@@ -369,7 +364,7 @@ struct ReaderView: View {
                         .contextMenu {
                             Button("Jump to") { jumpToAnnotation(annot) }
                             Button(annot.note == nil ? "Add Note…" : "Edit Note…") {
-                                editingAnnotationId = annot.id
+                                editingAnnotation = annot
                             }
                             Divider()
                             Button("Delete", role: .destructive) {
@@ -380,7 +375,7 @@ struct ReaderView: View {
                                 highlightRemovalRequest = HighlightRemovalRequest(
                                     annotationId: annot.id, nonce: UUID()
                                 )
-                                vm.removeAnnotation(id: annot.id)
+                                vm.removeAnnotation(annot)
                             }
                         }
                         .onTapGesture {
@@ -564,6 +559,7 @@ struct ReaderView: View {
                     },
                     passageMarkerRequest: passageMarkerRequest,
                     highlightRemovalRequest: highlightRemovalRequest,
+                    syncedMarks: vm.syncedMarks,
                     isPaginated: vm.isPaginated,
                     pageNavRequest: vm.pageNavRequest,
                     onPaginationUpdate: { current, count in
@@ -1143,7 +1139,7 @@ struct ReaderView: View {
             showCopyToast("Couldn't highlight the selection.")
             return
         }
-        var firstAnnotationId: UUID?
+        var firstAnnotation: Annotation?
         for capture in captures {
             let range: Annotation.TextRange?
             if let s = capture.startOffset, let e = capture.endOffset,
@@ -1160,16 +1156,16 @@ struct ReaderView: View {
                 selectionRange: range,
                 paragraphFingerprint: capture.paragraphFingerprint
             )
-            if firstAnnotationId == nil { firstAnnotationId = annot?.id }
+            if firstAnnotation == nil { firstAnnotation = annot }
         }
         let plural = captures.count > 1
-        if openNoteEditorAfterNextHighlight, let firstAnnotationId {
+        if openNoteEditorAfterNextHighlight, let firstAnnotation {
             // Consume the flag and open the note sheet on the first
             // freshly-minted annotation. Saving a non-empty note
             // promotes it from .highlight to .passage via the
-            // existing vm.updateAnnotationNote path.
+            // existing vm.updateNote path.
             openNoteEditorAfterNextHighlight = false
-            editingAnnotationId = firstAnnotationId
+            editingAnnotation = firstAnnotation
             showCopyToast(plural
                 ? "Highlighted \(captures.count) paragraphs — add a note."
                 : "Highlighted — add a note.")
@@ -1430,6 +1426,8 @@ private struct WebReaderPane: NSViewRepresentable {
     /// Coordinator unwraps the span by id so deletion is visible
     /// without a chapter reload. Same nonce pattern as the others.
     var highlightRemovalRequest: ReaderView.HighlightRemovalRequest? = nil
+    /// Marks that were loaded or synced after the chapter was shown.
+    var syncedMarks: ReaderViewModel.SyncedMarks? = nil
 
     /// Paginated-mode flag. Coordinator applies CSS columns
     /// when this flips on, removes them when off. Initial
@@ -1884,6 +1882,13 @@ private struct WebReaderPane: NSViewRepresentable {
                 annotationId: req.annotationId, view: nsView
             )
         }
+        if let synced = syncedMarks,
+           context.coordinator.lastFlushedSyncedMarksNonce != synced.nonce {
+            context.coordinator.lastFlushedSyncedMarksNonce = synced.nonce
+            context.coordinator.repaintHighlights(
+                removed: synced.removed, view: nsView
+            )
+        }
         context.coordinator.onPaginationUpdate = onPaginationUpdate
         // Push appearance to the JS variable-setter on every
         // pass. The setter is a cheap no-op when values match,
@@ -2065,6 +2070,7 @@ private struct WebReaderPane: NSViewRepresentable {
         /// Nonce of the most recently applied highlight-removal
         /// (live span unwrap) request.
         var lastFlushedHighlightRemovalNonce: UUID?
+        var lastFlushedSyncedMarksNonce: UUID?
         /// Current pagination state — true means the JS bridge
         /// has applied the column layout. Used to short-circuit
         /// redundant enter() / exit() calls on
@@ -2626,6 +2632,20 @@ private struct WebReaderPane: NSViewRepresentable {
             })();
             """
             view.evaluateJavaScript(js, completionHandler: nil)
+        }
+
+        /// Bring the chapter on screen in line with
+        /// `pendingChapterHighlights`.
+        func repaintHighlights(removed: [UUID], view: WKWebView) {
+            for id in removed {
+                removeHighlightSpan(annotationId: id, view: view)
+            }
+            restoreHighlights(view: view)
+            for mark in pendingChapterHighlights {
+                updatePassageMarker(
+                    annotationId: mark.id, isPassage: mark.kind == .passage, view: view
+                )
+            }
         }
 
         /// Unwrap a deleted highlight's `.hu-highlight` span(s),

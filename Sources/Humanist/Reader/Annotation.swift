@@ -84,7 +84,7 @@ public struct Annotation: Codable, Equatable, Identifiable, Sendable {
     /// highlight; non-empty → annotation kind = `.passage`.
     public var note: String?
     public var kind: Kind
-    public let createdAt: Date
+    public internal(set) var createdAt: Date
     public var updatedAt: Date
     /// Where a highlight sits in a PDF. nil in EPUBs, and for
     /// bookmarks.
@@ -131,117 +131,64 @@ public struct AnnotationsBundle: Codable, Equatable, Sendable {
     }
 }
 
-/// Reads and writes `AnnotationsBundle` records to a per-content-
-/// hash sidecar in Application Support. Mirrors
-/// `ReadingPositionStore` — same directory layout, same atomic-
-/// write posture, same decode-corrupt-as-empty fallback.
+/// The marks in each book, as the readers use them. Changes are saved at
+/// once and sent to the user's other Macs if the library is shared. See
+/// `ReadingStore` and `ReadingSync`.
+///
+/// Each change returns the book's marks afterwards, or nil if they
+/// couldn't be saved.
 public enum AnnotationStore {
 
-    public static func fileURL(forContentHash contentHash: String) -> URL? {
-        guard let dir = ensureDirectory() else { return nil }
-        return dir
-            .appendingPathComponent(contentHash)
-            .appendingPathExtension("json")
+    static func fileURL(forContentHash contentHash: String) -> URL? {
+        ReadingStore.shared.fileURL(.marks, contentHash)
     }
 
-    /// Load the bundle for `contentHash`. Returns an empty
-    /// bundle (not nil) when no file exists — callers can append
-    /// to whatever they get back without an extra
-    /// initialize-if-missing dance. Corrupt files log via NSLog
-    /// and return empty so a damaged sidecar can't break reader
-    /// open.
+    /// Empty when the book has no marks.
     public static func load(forContentHash contentHash: String) -> AnnotationsBundle {
-        guard let url = fileURL(forContentHash: contentHash) else {
-            return AnnotationsBundle(contentHash: contentHash)
-        }
-        guard let data = try? Data(contentsOf: url) else {
-            return AnnotationsBundle(contentHash: contentHash)
-        }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        do {
-            return try decoder.decode(AnnotationsBundle.self, from: data)
-        } catch {
-            NSLog(
-                "Humanist: AnnotationStore decode failed for %@: %@",
-                contentHash, error.localizedDescription
-            )
-            return AnnotationsBundle(contentHash: contentHash)
-        }
-    }
-
-    /// Write the bundle. Atomic write to a temp file then
-    /// rename, so a process kill mid-write can't corrupt the
-    /// sidecar. Failure logs via NSLog without surfacing to the
-    /// user (annotation loss is local; reading still works).
-    public static func save(_ bundle: AnnotationsBundle) {
-        guard let url = fileURL(forContentHash: bundle.contentHash) else {
-            return
-        }
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        do {
-            let data = try encoder.encode(bundle)
-            try data.write(to: url, options: .atomic)
-        } catch {
-            NSLog(
-                "Humanist: AnnotationStore save failed for %@: %@",
-                bundle.contentHash, error.localizedDescription
-            )
-        }
-    }
-
-    /// Append `annotation` to the existing bundle and save. The
-    /// most common path — user adds a bookmark / highlight /
-    /// passage; this routes that one event to disk without
-    /// callers having to load + mutate + save themselves.
-    public static func add(
-        _ annotation: Annotation, forContentHash contentHash: String
-    ) {
-        var bundle = load(forContentHash: contentHash)
-        bundle.annotations.append(annotation)
-        save(bundle)
-    }
-
-    /// Replace an existing annotation by id (matches via
-    /// `Annotation.id`). No-op when not found. Used by the
-    /// note-editing flow; an updatedAt timestamp bump is the
-    /// caller's responsibility.
-    public static func update(
-        _ annotation: Annotation, forContentHash contentHash: String
-    ) {
-        var bundle = load(forContentHash: contentHash)
-        guard let idx = bundle.annotations.firstIndex(
-            where: { $0.id == annotation.id }
-        ) else { return }
-        bundle.annotations[idx] = annotation
-        save(bundle)
-    }
-
-    /// Remove an annotation by id. No-op when not found.
-    public static func remove(
-        id: UUID, forContentHash contentHash: String
-    ) {
-        var bundle = load(forContentHash: contentHash)
-        bundle.annotations.removeAll { $0.id == id }
-        save(bundle)
-    }
-
-    private static func ensureDirectory() -> URL? {
-        let fm = FileManager.default
-        guard let appSupport = try? fm.url(
-            for: .applicationSupportDirectory,
-            in: .userDomainMask,
-            appropriateFor: nil,
-            create: true
-        ) else { return nil }
-        let dir = appSupport
-            .appendingPathComponent("Humanist", isDirectory: true)
-            .appendingPathComponent("Annotations", isDirectory: true)
-        try? fm.createDirectory(
-            at: dir, withIntermediateDirectories: true
+        AnnotationsBundle(
+            contentHash: contentHash,
+            annotations: ReadingStore.shared.marks(for: contentHash)
         )
-        return dir
+    }
+
+    /// Add or change every mark in `bundle`. Marks that aren't in it stay.
+    @discardableResult
+    static func save(_ bundle: AnnotationsBundle) -> [Annotation]? {
+        change(bundle.contentHash) { history in
+            bundle.annotations.forEach { history.add($0) }
+        }
+    }
+
+    @discardableResult
+    static func add(
+        _ annotation: Annotation, forContentHash contentHash: String
+    ) -> [Annotation]? {
+        change(contentHash) { $0.add(annotation) }
+    }
+
+    /// Replace the mark with the same id, if there is one. `shown` is the
+    /// mark as the user saw it when they began: if another Mac has changed
+    /// it since, both changes are kept.
+    @discardableResult
+    static func update(
+        _ annotation: Annotation, shown: Annotation? = nil,
+        forContentHash contentHash: String
+    ) -> [Annotation]? {
+        change(contentHash) { $0.update(annotation, shown: shown) }
+    }
+
+    @discardableResult
+    static func remove(
+        id: UUID, shown: Annotation? = nil, forContentHash contentHash: String
+    ) -> [Annotation]? {
+        change(contentHash) { $0.remove(id: id, shown: shown) }
+    }
+
+    private static func change(
+        _ key: String, _ body: (inout MarkHistory) -> Void
+    ) -> [Annotation]? {
+        let marks = ReadingStore.shared.changeMarks(for: key, body)
+        ReadingSync.shared.changed(key)
+        return marks
     }
 }

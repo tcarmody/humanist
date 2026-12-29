@@ -43,84 +43,22 @@ public struct ReadingPosition: Codable, Equatable, Sendable {
     }
 }
 
-/// Reads and writes `ReadingPosition` records to disk. Operates
-/// on a dedicated subdirectory of Application Support so the
-/// store survives Library purges and works for ad-hoc EPUBs the
-/// user never imported.
+/// Where the user is in each book. Saved positions are sent to the user's
+/// other Macs if the library is shared. See `ReadingStore` and
+/// `ReadingSync`.
 public enum ReadingPositionStore {
 
-    /// Compute the on-disk URL for `contentHash`. Creates the
-    /// parent directory lazily on first call so callers don't
-    /// have to. Returns nil only when Application Support is
-    /// itself unreachable (catastrophic — never seen in
-    /// practice).
-    public static func fileURL(forContentHash contentHash: String) -> URL? {
-        guard let dir = ensureDirectory() else { return nil }
-        return dir
-            .appendingPathComponent(contentHash)
-            .appendingPathExtension("json")
+    static func fileURL(forContentHash contentHash: String) -> URL? {
+        ReadingStore.shared.fileURL(.positions, contentHash)
     }
 
-    /// Load a position for `contentHash`, or nil when no record
-    /// exists / decode fails. Decode failure logs once via NSLog
-    /// + treats as a cache miss so a corrupt sidecar can't break
-    /// reader open.
+    /// nil when the book has no position.
     public static func load(forContentHash contentHash: String) -> ReadingPosition? {
-        guard let url = fileURL(forContentHash: contentHash) else { return nil }
-        guard let data = try? Data(contentsOf: url) else { return nil }
-        do {
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .iso8601
-            return try decoder.decode(ReadingPosition.self, from: data)
-        } catch {
-            NSLog(
-                "Humanist: ReadingPositionStore decode failed for %@: %@",
-                contentHash, error.localizedDescription
-            )
-            return nil
-        }
+        ReadingStore.shared.position(for: contentHash)
     }
 
-    /// Write a position record. Atomic — the encoder writes to a
-    /// temp file and renames, so a process kill mid-write can't
-    /// corrupt the sidecar. Failures log via NSLog without
-    /// surfacing to the user (worst case: position is lost for
-    /// this session; reading still works).
     public static func save(_ position: ReadingPosition) {
-        guard let url = fileURL(forContentHash: position.contentHash) else {
-            return
-        }
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        do {
-            let data = try encoder.encode(position)
-            try data.write(to: url, options: .atomic)
-        } catch {
-            NSLog(
-                "Humanist: ReadingPositionStore save failed for %@: %@",
-                position.contentHash, error.localizedDescription
-            )
-        }
-    }
-
-    /// Resolve the `Application Support/Humanist/ReadingPositions`
-    /// directory and create it (with parents) on first call.
-    /// Returns nil if Application Support is unreachable.
-    private static func ensureDirectory() -> URL? {
-        let fm = FileManager.default
-        guard let appSupport = try? fm.url(
-            for: .applicationSupportDirectory,
-            in: .userDomainMask,
-            appropriateFor: nil,
-            create: true
-        ) else { return nil }
-        let dir = appSupport
-            .appendingPathComponent("Humanist", isDirectory: true)
-            .appendingPathComponent("ReadingPositions", isDirectory: true)
-        try? fm.createDirectory(
-            at: dir, withIntermediateDirectories: true
-        )
-        return dir
+        ReadingStore.shared.savePosition(position)
+        ReadingSync.shared.changed(position.contentHash)
     }
 }

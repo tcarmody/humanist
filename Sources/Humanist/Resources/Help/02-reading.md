@@ -24,7 +24,7 @@ Toolbar popover or ⌃⌘A. Changes apply live without a chapter reload.
 
 ## Annotations
 
-All annotations are keyed by the EPUB's content hash and stored at `Application Support/Humanist/Annotations/<sha256>.json`. They survive Library purges and non-Library opens.
+All annotations are keyed by the EPUB's content hash and stored at `Application Support/Humanist/Annotations/<sha256>.json`. They survive Library purges and non-Library opens. To see them on your other Macs, turn on *Share library across machines*; see *Multi-Mac sync* in the library help.
 
 - **Bookmarks** (⌘D) — chapter + nearest paragraph anchor; no selection required.
 - **Highlights** (⌃⌘H) — yellow span wrapped around the selection. Restored on chapter reload via persisted text + char-offsets (text match first, offsets second — minor edits to the book don't strand the highlight).
