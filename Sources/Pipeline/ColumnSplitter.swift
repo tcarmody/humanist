@@ -25,6 +25,11 @@ import OCR
 /// looks for a line that almost no text crosses and that the columns'
 /// edges line up against.
 ///
+/// **Crossed gutters**: a title too short to count as spanning still
+/// hides a wide gap on a page with only a few lines. When neither rule
+/// above fits, `splitAtCrossedGutter` looks for the gap among the lines
+/// that have another line beside them, which a title doesn't.
+///
 /// Heuristic, not a layout model. Handles the dominant case (two-column
 /// prose). Three+ columns degrade gracefully to two; pages with figures
 /// that create false gutters are guarded against by requiring both
@@ -64,11 +69,12 @@ struct ColumnSplitter {
     ///   * `[left, right, spans]`    — 2 columns with spanning content
     ///                                  below the columns.
     ///   * `[above, left, right, below]` — both above- and below-spans.
-    ///   * For narrow gutters, the last shape repeated down the page,
+    ///   * For narrow and crossed gutters, the last shape repeated down the page,
     ///     once for each stretch between full-width headings.
     func split(_ observations: [TextObservation]) -> [[TextObservation]] {
         splitAtWideGutter(observations)
             ?? splitAtNarrowGutter(observations)
+            ?? splitAtCrossedGutter(observations)
             ?? [observations]
     }
 
@@ -234,10 +240,14 @@ struct ColumnSplitter {
         _ observations: [TextObservation]
     ) -> [[TextObservation]]? {
         guard let gutter = narrowGutter(in: observations) else { return nil }
+        return columns(at: gutter, breaks: sectionBreaks(at: gutter))
+    }
 
-        // Full-width headings and notes cut the page into stretches,
-        // each read down the left column and then the right one.
-        let breaks = sectionBreaks(at: gutter)
+    /// Full-width headings and notes cut the page into stretches, each
+    /// read down the left column and then the right one.
+    private func columns(
+        at gutter: NarrowGutter, breaks: [TextObservation]
+    ) -> [[TextObservation]] {
         var groups: [[TextObservation]] = []
         var heading: [TextObservation] = []
         var top = CGFloat.infinity
@@ -336,5 +346,84 @@ struct ColumnSplitter {
                         < 2 * max(clear[j].box.height, line.box.height)
             }
         }.map(\.element)
+    }
+
+    // MARK: - Crossed gutters
+
+    /// Fewest lines on each side of a crossed gutter. Three could be a
+    /// letterhead, or a pair of signatures.
+    private static let minLinesBesideCrossedGutter = 4
+    /// Largest share of the page's lines that may cross it.
+    private static let maxHeadingShare: CGFloat = 0.25
+    /// How closely the lines of a column must start together.
+    private static let sharedEdge: CGFloat = 0.015
+
+    /// Nil unless both sides hold lines of prose and everything that
+    /// crosses the gap stands alone on its line.
+    private func splitAtCrossedGutter(
+        _ observations: [TextObservation]
+    ) -> [[TextObservation]]? {
+        let minLines = Self.minLinesBesideCrossedGutter
+        guard observations.count >= 2 * minLines else { return nil }
+        let paired = observations.indices.filter { i in
+            observations.indices.contains { j in
+                i != j && Self.isBeside(observations[i], observations[j])
+            }
+        }.map { observations[$0] }
+        guard paired.count >= 2 * minLines,
+              let x = widestGap(in: paired) else { return nil }
+
+        let gutter = NarrowGutter(x: x, observations: observations)
+        guard gutter.left.count >= minLines, gutter.right.count >= minLines,
+              CGFloat(gutter.crossing.count)
+                <= Self.maxHeadingShare * CGFloat(observations.count)
+        else { return nil }
+        let columnLines = gutter.left + gutter.right
+        guard !gutter.crossing.contains(where: { heading in
+            columnLines.contains { Self.isBeside(heading, $0) }
+        }) else { return nil }
+
+        // Rows of a table also leave a gap, but their cells are short,
+        // or don't start together.
+        func isProse(_ lines: [TextObservation]) -> Bool {
+            let widths = lines.map(\.box.width).sorted()
+            let starts = lines.map(\.box.minX).sorted()
+            let start = starts[starts.count / 2]
+            let together = starts.filter { abs($0 - start) < Self.sharedEdge }
+            return widths[widths.count / 2] >= Self.minColumnLineWidth
+                && CGFloat(together.count) >= Self.minAlignedShare * CGFloat(lines.count)
+        }
+        func height(_ lines: [TextObservation]) -> CGFloat {
+            (lines.map(\.box.maxY).max() ?? 0) - (lines.map(\.box.minY).min() ?? 0)
+        }
+        let minHeight = minColumnVerticalSpan * height(columnLines)
+        guard isProse(gutter.left), isProse(gutter.right),
+              height(gutter.left) >= minHeight,
+              height(gutter.right) >= minHeight
+        else { return nil }
+        return columns(
+            at: gutter, breaks: gutter.crossing.sorted { $0.box.midY > $1.box.midY }
+        )
+    }
+
+    private static func isBeside(_ a: TextObservation, _ b: TextObservation) -> Bool {
+        abs(a.box.midY - b.box.midY) < min(a.box.height, b.box.height) / 2
+    }
+
+    /// The middle of the widest band that no line enters, if it is wide
+    /// enough to be a gutter.
+    private func widestGap(in lines: [TextObservation]) -> CGFloat? {
+        var best: (width: CGFloat, middle: CGFloat)?
+        var end = CGFloat.infinity
+        for line in lines.sorted(by: { $0.box.minX < $1.box.minX }) {
+            let width = line.box.minX - end
+            let middle = end + width / 2
+            if width >= minGutterFraction, width > (best?.width ?? 0),
+               middle > 0.3, middle < 0.7 {
+                best = (width, middle)
+            }
+            end = end == .infinity ? line.box.maxX : max(end, line.box.maxX)
+        }
+        return best?.middle
     }
 }
