@@ -270,14 +270,20 @@ struct ColumnSplitter {
     private func narrowGutter(in observations: [TextObservation]) -> NarrowGutter? {
         let minLines = Self.minLinesBesideNarrowGutter
         guard observations.count >= 2 * minLines else { return nil }
-        let best = stride(from: CGFloat(0.3), through: 0.7, by: 0.002)
-            .map { NarrowGutter(x: $0, observations: observations) }
-            .filter { $0.left.count >= minLines && $0.right.count >= minLines }
-            .min { a, b in
-                a.crossing.count != b.crossing.count
-                    ? a.crossing.count < b.crossing.count
-                    : a.leftAligned + a.rightAligned > b.leftAligned + b.rightAligned
+        var best: NarrowGutter?
+        for x in stride(from: CGFloat(0.3), through: 0.7, by: 0.002) {
+            let candidate = NarrowGutter(x: x, observations: observations)
+            guard candidate.left.count >= minLines,
+                  candidate.right.count >= minLines else { continue }
+            guard let current = best else { best = candidate; continue }
+            let crossing = candidate.crossing.count
+            let aligned = candidate.leftAligned + candidate.rightAligned
+            let currentAligned = current.leftAligned + current.rightAligned
+            if crossing < current.crossing.count
+                || (crossing == current.crossing.count && aligned > currentAligned) {
+                best = candidate
             }
+        }
         guard let best else { return nil }
 
         func share(_ count: Int, of lines: [TextObservation]) -> CGFloat {
