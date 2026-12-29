@@ -650,14 +650,19 @@ public struct ClaudePageResult: Sendable {
     /// EPUB shape is documented future work in
     /// `C-Multi-Stream-EPUB` in PLANS.md.
     public let detectedStreams: [String]
+    /// Normalized boxes of the page's pictures, from engines that find
+    /// them (`PageOCREngine.findsPictures`).
+    public let pictures: [CGRect]
 
     public init(
         blocks: [Block],
         footnotes: [Footnote],
-        detectedStreams: [String] = []
+        detectedStreams: [String] = [],
+        pictures: [CGRect] = []
     ) {
         self.blocks = blocks
         self.footnotes = footnotes
         self.detectedStreams = detectedStreams
+        self.pictures = pictures
     }
 }

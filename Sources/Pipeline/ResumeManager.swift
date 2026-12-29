@@ -115,6 +115,7 @@ public struct StagingManifest: Sendable, Codable {
     public enum Mode {
         public static let cascade = "cascade"
         public static let pageOCR = "page-ocr"
+        public static let surya2 = "surya-2.5"
     }
 
     /// Effective mode, defaulting to `cascade` for old manifests

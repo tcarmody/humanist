@@ -8385,7 +8385,14 @@ field name. The naming-lie family is fully cleaned up.
 
 ## S-Surya2-Migration — Upgrade the layout/OCR sidecar to Surya 2
 
-**Status**: deferred — spike says NO-GO for now (the Apple-Silicon
+**Status (2026-12-29)**: Surya 2.5 (`surya-ocr` 0.24.1) ships as a
+separate, optional whole-page engine: `Sidecars/surya2`,
+`Surya2Connection`, `Surya2PageOCREngine`. It runs correctly with
+llama.cpp b13792, which the setup command pins. Surya 1 stays for
+layout, so the full migration below is still open. Results:
+`Tools/spike-results/surya2.5-2026-12-29.md`.
+
+**Status in June 2026**: deferred — spike says NO-GO for now (the Apple-Silicon
 backend isn't production-ready). Phase 0 shipped; full migration
 gated on the llama.cpp backend stabilizing. See the spike writeup:
 `Tools/spike-results/surya2-2026-06-25.md`.

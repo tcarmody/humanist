@@ -51,6 +51,9 @@ final class QueueViewModel: ObservableObject {
     /// — renamed to make the engine explicit now that there's also
     /// a Cloud-enhanced toggle.
     @Published var useSuryaOCR: Bool = false
+    /// Read whole pages with Surya 2.5. Per session, like the cloud
+    /// engines. The OCR Engine menu keeps it apart from them.
+    @Published var useSurya2: Bool = false
     /// "Claude OCR ($$$)" toggle. Drives the end-to-end page-OCR
     /// path: one Sonnet call per page in, structured XHTML →
     /// `[Block]` out. Bypasses the Vision / Surya / Tesseract
@@ -337,6 +340,7 @@ final class QueueViewModel: ObservableObject {
             options: ConversionOptions(
                 languages: selectedLanguages.map { $0.rawValue },
                 useSuryaOCR: useSuryaOCR,
+                useSurya2: useSurya2,
                 useWholePageOCR: useWholePageOCR,
                 useManuscriptMode: useManuscriptMode,
                 manuscriptHand: manuscriptHand,
@@ -358,12 +362,12 @@ final class QueueViewModel: ObservableObject {
             status: .profiling
         )
         store.add(job)
-        let suryaOn = useSuryaOCR
+        let suryaOn = useSuryaOCR || useSurya2
         let privateOn = privateMode
         // Phase 4c: surface the page-OCR pricing in the pre-flight
         // estimate. Same gates the runner applies — the user toggle
         // OR the hidden UserDefault dev knob.
-        let pageOCROn = !privateOn && (
+        let pageOCROn = !privateOn && !useSurya2 && (
             useWholePageOCR
             || UserDefaults.standard.bool(forKey: "humanist.useWholePageOCR")
         )

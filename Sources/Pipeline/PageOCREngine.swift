@@ -33,9 +33,20 @@ public protocol PageOCREngine: Sendable {
     /// active engine to bucket it. Default impl returns
     /// `.apiError` for anything unrecognized.
     func classify(error: any Error) -> ProviderStatus
+
+    /// Pages to read at once, when the engine and not the user's cloud
+    /// setting decides it. Nil by default.
+    var concurrentPages: Int? { get }
+
+    /// True when results say where the page's pictures are, so no
+    /// separate layout pass is needed. False by default.
+    var findsPictures: Bool { get }
 }
 
 public extension PageOCREngine {
+    var concurrentPages: Int? { nil }
+    var findsPictures: Bool { false }
+
     func classify(error: any Error) -> ProviderStatus {
         if error is CancellationError { return .canceled }
         return .apiError

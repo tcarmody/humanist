@@ -80,6 +80,9 @@ humanist-cli convert paper.docx -f md
 # Force OCR on a specific page range
 humanist-cli convert mixed.pdf --force-ocr-pages "1-20,150-160"
 
+# Read whole pages with Surya 2.5, the best local choice for columns and tables
+humanist-cli convert scan.pdf --surya-2.5 --private
+
 # Use Surya for high-accuracy local OCR
 humanist-cli convert greek.pdf --surya -l grc
 
@@ -152,7 +155,7 @@ humanist-cli compare-corpus --dir ~/corpus --mode claude,gemini-flash-lite --sam
 | `order` | Share of matching passages in the reference's order |
 | `fallbk` | Pages the chosen engine failed on, which were read on-device instead |
 
-Modes: `local`, `vision`, `apple-document`, `surya`, `cascade`, `claude`, `gemini-flash-lite`, `gemini-3-flash`, `gemini-helium`, `landingai`, `early-print`, `manuscript`. Each reads the pages as images and skips the cleanup and math passes, so scores compare the OCR engines rather than a finished conversion. `vision` and `apple-document` run one Apple engine with nothing behind it; `local` is what a Private conversion uses, including its on-device tables. Without `--mode`, books are converted once with your saved app settings, which use a PDF's text layer when it is good.
+Modes: `local`, `vision`, `apple-document`, `surya`, `surya-2.5`, `cascade`, `claude`, `gemini-flash-lite`, `gemini-3-flash`, `gemini-helium`, `landingai`, `early-print`, `manuscript`. Each reads the pages as images and skips the cleanup and math passes, so scores compare the OCR engines rather than a finished conversion. `vision` and `apple-document` run one Apple engine with nothing behind it; `local` is what a Private conversion uses, including its on-device tables. Without `--mode`, books are converted once with your saved app settings, which use a PDF's text layer when it is good.
 
 Whole-book scores also include real differences between the PDF and the reference, such as an index that only one of them has. Page samples avoid most of that. A PDF exported by the publisher is cleaner than a scan, so expect higher error rates on scans.
 
@@ -189,6 +192,7 @@ Capitals and accents are ignored. Each run first indexes books that are new or c
 The CLI inherits the same external dependencies as the SwiftUI app, with the same setup model — install when you need them, skip when you don't:
 
 - **Surya** (optional) — `uv tool install 'surya-ocr>=0.17,<0.20'` (pinned below the Surya 2 rewrite). Without it, the cascade falls back to Vision-only.
+- **Surya 2.5** (optional) — for `--surya-2.5`. Separate from the Surya above. The app shows the install command: OCR Engine → Surya 2.5. `--surya-2.5` works from the source folder or the copy inside the app; the lone file that `install-cli.sh` installs cannot find its helper script yet.
 - **Tesseract** (optional) — `brew install tesseract tesseract-lang`. Without it, the classical-script tier of the cascade is unavailable.
 - **epubcheck** (optional) — `brew install epubcheck`. Required for `humanist-cli validate`.
 - **Anthropic API key** (optional) — set `ANTHROPIC_API_KEY` for Cloud features.

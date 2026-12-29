@@ -18,6 +18,7 @@ struct ContentView: View {
     @State private var isTargeted = false
     @State private var showingWelcome = false
     @State private var showingSuryaSetup = false
+    @State private var showingSurya2Setup = false
     @State private var showingTesseractSetup = false
     @StateObject private var twoUpProcessor = TwoUpProcessor()
 
@@ -119,6 +120,11 @@ struct ContentView: View {
         }
         .sheet(isPresented: $showingSuryaSetup) {
             SuryaSetupSheet(isPresented: $showingSuryaSetup)
+        }
+        .sheet(isPresented: $showingSurya2Setup) {
+            Surya2SetupSheet(isPresented: $showingSurya2Setup) {
+                ocrEngineBinding.wrappedValue = .surya2
+            }
         }
         .sheet(isPresented: $showingTesseractSetup) {
             TesseractSetupSheet(isPresented: $showingTesseractSetup)
@@ -317,6 +323,8 @@ struct ContentView: View {
                     .tag(LauncherOCREngine.auto)
                 Text("Surya OCR (local, force)")
                     .tag(LauncherOCREngine.surya)
+                Text("Surya 2.5 (local, whole pages)")
+                    .tag(LauncherOCREngine.surya2)
                 if queue.hasGeminiKey {
                     Text("Gemini OCR — Typeset ($)")
                         .tag(LauncherOCREngine.geminiTypeset)
@@ -428,6 +436,8 @@ struct ContentView: View {
     enum LauncherOCREngine: Hashable {
         case auto
         case surya
+        /// Surya 2.5, whole pages, on this Mac.
+        case surya2
         case claudeTypeset
         /// Same mode as `.claudeTypeset` (whole-page OCR) but routes
         /// to Gemini 3.5 Flash-Lite via a per-conversion override on
@@ -449,6 +459,7 @@ struct ContentView: View {
     private var ocrEngineBinding: Binding<LauncherOCREngine> {
         Binding(
             get: {
+                if queue.useSurya2 { return .surya2 }
                 if queue.useManuscriptMode { return .manuscript }
                 if queue.useEarlyPrintMode { return .earlyPrint }
                 if queue.useWholePageOCR {
@@ -469,6 +480,12 @@ struct ContentView: View {
                 return .auto
             },
             set: { newValue in
+                // Keep the current engine until this one can run.
+                if newValue == .surya2, Surya2Installation.detect() == nil {
+                    showingSurya2Setup = true
+                    return
+                }
+                queue.useSurya2 = false
                 queue.useWholePageOCR = false
                 queue.useEarlyPrintMode = false
                 queue.useManuscriptMode = false
@@ -477,6 +494,7 @@ struct ContentView: View {
                 switch newValue {
                 case .auto: break
                 case .surya: queue.useSuryaOCR = true
+                case .surya2: queue.useSurya2 = true
                 case .claudeTypeset: queue.useWholePageOCR = true
                 case .geminiTypeset:
                     queue.useWholePageOCR = true
@@ -498,6 +516,7 @@ struct ContentView: View {
         switch ocrEngineBinding.wrappedValue {
         case .auto: return "Auto OCR"
         case .surya: return "Surya OCR"
+        case .surya2: return "Surya 2.5"
         case .claudeTypeset: return "Claude — Typeset"
         case .geminiTypeset: return "Gemini — Typeset"
         case .landingAITypeset: return "LandingAI — Typeset"
@@ -514,6 +533,8 @@ struct ContentView: View {
             return "Standard cascade: Vision → Tesseract → optional Cloud Sonnet on hard regions (when Cloud features are enabled in Settings)."
         case .surya:
             return "Force Surya for every region. Local-only; works without an API key. Slower than the standard cascade — use when offline."
+        case .surya2:
+            return "Surya 2.5 reads each page end-to-end on this Mac. Best local choice for scans with columns or tables. Free, works in Private mode; around 10 to 20 seconds a page. Check important figures, because it can write a wrong digit."
         case .claudeTypeset:
             return "Sonnet OCRs each page end-to-end. Best for modern printed material with hard scripts or dense academic prose. Requires Cloud mode + API key. ≈ $15–25 per book."
         case .geminiTypeset:

@@ -168,6 +168,7 @@ extension PDFToEPUBPipeline {
 
         // Surya layout in parallel with the Sonnet call.
         let layoutTask = Task<[LayoutRegion]?, Never> {
+            guard !pageEngine.findsPictures else { return nil }
             let outcome = await self.analyzeLayoutWithRetry(
                 pdf: pdf,
                 pageIndex: i,
@@ -184,6 +185,7 @@ extension PDFToEPUBPipeline {
         var pageOCRStatus: ProviderStatus = .empty
         var usedLocalFallback = false
         var localFallbackEngineId = ""
+        var pictures: [LayoutRegion]?
         do {
             let result = try await pageEngine.recognize(
                 pageImage: image, pageIndex: i,
@@ -192,6 +194,13 @@ extension PDFToEPUBPipeline {
             sonnetBlocks = result.blocks
             sonnetFootnotes = result.footnotes
             pageOCRStatus = .succeeded
+            if pageEngine.findsPictures {
+                pictures = result.pictures.enumerated().map { order, box in
+                    LayoutRegion(
+                        kind: .picture, box: box, readingOrder: order, confidence: 1
+                    )
+                }
+            }
         } catch is CancellationError {
             // Cancel the layout task too before propagating.
             layoutTask.cancel()
@@ -237,7 +246,8 @@ extension PDFToEPUBPipeline {
             }
         }
 
-        let layoutRegions = await layoutTask.value
+        let detectedLayout = await layoutTask.value
+        let layoutRegions = pictures ?? detectedLayout
         var figures: [FigureExtractor.ExtractedFigure] = []
         if let regions = layoutRegions, !regions.isEmpty {
             figures = figureExtractor.extract(

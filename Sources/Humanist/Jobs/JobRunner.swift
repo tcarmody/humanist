@@ -411,6 +411,7 @@ final class JobRunner: ObservableObject {
             pageOCRProvider: job.options.pageOCRProvider
                 ?? aiSettings.pageOCRProvider,
             useWholePageOCR: claudePageOCR,
+            useSurya2: job.options.useSurya2,
             useManuscriptMode: !job.options.privateMode
                 && job.options.useManuscriptMode,
             manuscriptHand: job.options.manuscriptHand,
