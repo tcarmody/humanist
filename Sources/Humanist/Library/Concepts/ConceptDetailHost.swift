@@ -34,7 +34,7 @@ struct ConceptDetailHost: View {
         Group {
             if let canonical = selectedCanonical,
                let graph,
-               let stats = graph.concepts[canonical] {
+               let stats = graph.stats(for: canonical) {
                 ConceptDetailView(
                     stats: stats,
                     graph: graph,

@@ -3,52 +3,23 @@ import LibraryIndexing
 import AI
 import EPUB
 
-/// Federated embedding index over every cataloged book whose
-/// per-book sidecar matches the current embedding backend. Built in
-/// memory at chat-with-library time; not persisted (the per-book
-/// sidecars are the source of truth — this just aggregates them).
+/// Every cataloged book whose sidecar matches the current embedding backend,
+/// searched together. The passages stay on disk in `BookDigest`s, so a large
+/// library costs little memory and a new or changed book only needs its own
+/// digest made again.
 ///
-/// Cosine search runs in-memory across all sources at once. For the
-/// expected library size (10–500 books × ~1500 paragraphs each) the
-/// total paragraph count is 15K–750K — a brute-force scan is well
-/// within reach (~ms for 100K paragraphs on a modern CPU; tens of ms
-/// for 750K). When libraries get larger the simple scan can be
-/// replaced with a coarse-then-fine pass without changing the
-/// retriever surface.
-///
-/// Why no on-disk persistence: the underlying per-book sidecars are
-/// already on disk and easy to load. Building this in-memory each
-/// time the user enters library scope is fast (~100 ms for a 100-book
-/// library) and avoids a second cache layer to invalidate.
+/// Search compares the question with every passage, on all cores.
 struct LibraryEmbeddingIndex: Sendable {
 
-    /// One book's contribution to the federated index. Vectors come
-    /// from the sidecar; `epubURL` is the book on disk so the
-    /// retriever can open it lazily for paragraph text on a hit.
-    /// `bookAuthor` carries the catalog entry's author when known;
-    /// rendered alongside the title in the chat context so the
-    /// `PRIMARY SOURCES FIRST` clause has a signal to act on
-    /// (otherwise the model has to guess authorship from titles).
+    /// One book's contribution. `bookAuthor` carries the catalog entry's
+    /// author when known; rendered alongside the title in the chat context so
+    /// the `PRIMARY SOURCES FIRST` clause has a signal to act on (otherwise
+    /// the model has to guess authorship from titles).
     struct Source: Sendable {
         let epubURL: URL
         let bookTitle: String
         let bookAuthor: String?
-        let paragraphs: [ParagraphEntry]
-    }
-
-    /// In-memory federated paragraph. Distinct from `EmbeddingsSidecar
-    /// .Entry` (which sidecars use) because the federated cache stores
-    /// half-precision vectors to halve the resident memory footprint
-    /// AND omits the per-paragraph text (resolved from the per-book
-    /// sidecar lazily on hit instead). Sampled chat send on a 48 GB
-    /// Gemini-3072 cache: dropping text cut another ~50% off the
-    /// resident index size by removing redundant prose storage that
-    /// already lives in the per-book sidecars.
-    struct ParagraphEntry: Sendable {
-        let chapterIdx: Int
-        let paragraphIdx: Int
-        let textHash: String
-        let vector: [Float16]
+        let digest: BookDigest
     }
 
     /// One paragraph hit. Carries the book identity so the chat
@@ -62,7 +33,6 @@ struct LibraryEmbeddingIndex: Sendable {
         let bookAuthor: String?
         let chapterIdx: Int
         let paragraphIdx: Int
-        let textHash: String
         let text: String?
         let score: Double
     }
@@ -89,7 +59,7 @@ struct LibraryEmbeddingIndex: Sendable {
     /// Total paragraph count across every source — useful for the
     /// chat pane's "searching X paragraphs across Y books" display.
     var totalParagraphCount: Int {
-        sources.reduce(0) { $0 + $1.paragraphs.count }
+        sources.reduce(0) { $0 + $1.digest.passageCount }
     }
 
     init(sources: [Source], backend: any EmbeddingBackend, stats: Stats) {
@@ -100,60 +70,46 @@ struct LibraryEmbeddingIndex: Sendable {
 
     // MARK: - Building
 
-    /// Walk the catalog, load each book's sidecar, keep the ones
-    /// whose backend identifier + dimension match `backend`. Books
-    /// with missing or mismatched sidecars contribute to `stats`
-    /// but not to retrieval.
+    /// Open each book's digest and keep the ones whose backend and dimension
+    /// match `backend`. Books with missing or mismatched sidecars contribute
+    /// to `stats` but not to retrieval. `makesMissing` makes digests for
+    /// books that have a sidecar only, which takes a moment for each.
     static func build(
         libraryEntries: [LibraryEntry],
         backend: any EmbeddingBackend,
-        store: EmbeddingsSidecarStore = EmbeddingsSidecarStore()
+        store: EmbeddingsSidecarStore = EmbeddingsSidecarStore(),
+        makesMissing: Bool = true
     ) -> LibraryEmbeddingIndex {
+        // Chat doesn't cover PDFs yet.
+        let entries = libraryEntries.filter { !$0.isPDF }
+        let digests = store.digests(
+            for: entries.map { ($0.epubURL, $0.id) }, makesMissing: makesMissing
+        )
         var sources: [Source] = []
-        var indexed = 0
         var unindexed = 0
         var mismatch = 0
-        // Chat doesn't cover PDFs yet.
-        for entry in libraryEntries where !entry.isPDF {
-            guard let sidecar = store.read(
-                for: entry.epubURL, libraryID: entry.id
-            ) else {
+        for (entry, digest) in zip(entries, digests) {
+            guard let digest else {
                 unindexed += 1
                 continue
             }
-            guard sidecar.backendIdentifier == backend.identifier,
-                  sidecar.dimension == backend.dimension else {
+            guard digest.backendIdentifier == backend.identifier,
+                  digest.dimension == backend.dimension else {
                 mismatch += 1
                 continue
-            }
-            // Convert sidecar entries (Float32 vectors + text) to
-            // the federated `ParagraphEntry` (Float16 vectors, no
-            // text). Sidecar stays the source of truth; the
-            // federated cache is a compressed derivative — text is
-            // resolved per-hit from the sidecar at render time
-            // (see `BookChatViewModel.resolveLibraryHits` / its
-            // sibling in `LibraryChatViewModel`).
-            let paragraphs: [ParagraphEntry] = sidecar.paragraphs.map { e in
-                ParagraphEntry(
-                    chapterIdx: e.chapterIdx,
-                    paragraphIdx: e.paragraphIdx,
-                    textHash: e.textHash,
-                    vector: e.vector.map { Float16($0) }
-                )
             }
             sources.append(Source(
                 epubURL: entry.epubURL,
                 bookTitle: entry.title,
                 bookAuthor: entry.author,
-                paragraphs: paragraphs
+                digest: digest
             ))
-            indexed += 1
         }
         return LibraryEmbeddingIndex(
             sources: sources,
             backend: backend,
             stats: Stats(
-                indexed: indexed,
+                indexed: sources.count,
                 unindexed: unindexed,
                 backendMismatch: mismatch
             )
@@ -181,212 +137,147 @@ struct LibraryEmbeddingIndex: Sendable {
 
     // MARK: - Search
 
-    /// Score every paragraph across every source against
-    /// `queryVector` and return the top-K hits in descending
-    /// similarity order. Optionally fuses with library-wide entity
-    /// matches via RRF — when `entityMatches` is non-empty, every
-    /// matched (book, chapter, paragraph) anchor receives a
-    /// rank-1 boost on top of its cosine rank, lifting paragraphs
-    /// that both score well on similarity *and* mention the named
-    /// entity the user asked about.
+    /// Names and topics in the question that some book mentions, as
+    /// `BookEntityIndex` writes them.
+    func names(in question: String) -> [String] {
+        Set(EntityExtractor.extract(from: question).map(\.0)).sorted().filter { name in
+            sources.contains { $0.digest.index(ofName: name) != nil }
+        }
+    }
+
+    /// The passages that answer best, best first. Several rankings are
+    /// combined with reciprocal rank fusion, in which each adds
+    /// `1 / (rrfK + place)`:
     ///
-    /// `exactHits` are passages with the very words of the question, best
-    /// first. Each counts by its own rank, and one that isn't close in
-    /// meaning still gets a place.
-    ///
-    /// Brute-force per-source loop; faster than flattening the
-    /// parallel arrays into one giant Float[] thanks to better
-    /// cache locality on the per-source pass.
+    ///  * by meaning, over every passage;
+    ///  * by meaning, over the passages that mention one of `names`. A name
+    ///    can have thousands of mentions in a large library, so a mention
+    ///    alone doesn't put a passage first;
+    ///  * `keywordHits`, books whose title, author or headings match. Counts
+    ///    for all their passages in the other rankings;
+    ///  * `exactHits`, passages with the very words of the question. They may
+    ///    come from books without embeddings.
     func search(
         queryVector: [Float],
         topK: Int = 12,
-        entityMatches: [LibraryEntityIndex.LibraryAnchor] = [],
+        names: [String] = [],
         keywordHits: [LibraryKeywordIndex.BookHit] = [],
         exactHits: [Hit] = [],
         rrfK: Double = 60,
         restrictTo: Set<URL>? = nil,
         excluding: Set<URL> = []
     ) -> [Hit] {
-        guard !queryVector.isEmpty else { return [] }
-        // Pre-canonicalize both filter sets once so the per-source
-        // check is constant-time path lookups. URL hashing can be
-        // inconsistent across resolved/standardized forms, so we
-        // key by canonical path string instead.
-        let restrictPaths: Set<String>? = restrictTo.map { urls in
-            Set(urls.map {
-                $0.canonicalForFile.standardizedFileURL.path
-            })
-        }
-        let excludePaths: Set<String> = Set(excluding.map {
-            $0.canonicalForFile.standardizedFileURL.path
-        })
-        let entitySet: Set<EntityKey> = Set(entityMatches.map {
-            EntityKey($0.epubURL, $0.chapterIdx, $0.paragraphIdx)
-        })
-        // Per-book BM25 rank keyed by canonical path so the lookup
-        // matches sources regardless of URL form variation. Every
-        // paragraph of a ranked book inherits the same per-book
-        // rank — exactly the "BM25 picks the book, embedding picks
-        // the paragraph inside" pattern.
-        let keywordRankByPath: [String: Int] = Dictionary(
-            uniqueKeysWithValues: keywordHits.map {
-                ($0.epubURL.canonicalForFile.standardizedFileURL.path, $0.rank)
+        guard !queryVector.isEmpty, topK > 0 else { return [] }
+        // URL hashing can be inconsistent across resolved and standardized
+        // forms, so books are compared by canonical path.
+        func path(_ url: URL) -> String { url.canonicalForFile.standardizedFileURL.path }
+        let allowed = restrictTo.map { Set($0.map(path)) }
+        let excluded = Set(excluding.map(path))
+        let paths = sources.map { path($0.epubURL) }
+
+        // Each book gives its best passages, of all and of those with a name.
+        let depth = max(topK * 4, 96)
+        let query = BookDigest.Query(queryVector)
+        let found = Slots<(all: [Scored], named: [Scored])>(count: sources.count)
+        DispatchQueue.concurrentPerform(iterations: sources.count) { book in
+            guard allowed?.contains(paths[book]) ?? true, !excluded.contains(paths[book])
+            else { return }
+            let digest = sources[book].digest
+            let scores = digest.scores(for: query)
+            var all = Best(depth), named = Best(depth)
+            for (passage, score) in scores.enumerated() {
+                all.add(Scored(score: score, book: book, passage: passage))
             }
-        )
-        // Score every paragraph by cosine; track its position so
-        // RRF rank can be added later without a second sort.
-        struct Candidate {
-            let hit: Hit
-            let cosineScore: Double
-        }
-        var candidates: [Candidate] = []
-        candidates.reserveCapacity(totalParagraphCount)
-        for source in sources {
-            // Skip sources outside the restriction set entirely
-            // — saves the per-paragraph cosine work for books
-            // the user explicitly excluded.
-            let sourcePath = source.epubURL
-                .canonicalForFile.standardizedFileURL.path
-            if let restrictPaths, !restrictPaths.contains(sourcePath) {
-                continue
+            var mentions: Set<Int> = []
+            for name in names {
+                guard let index = digest.index(ofName: name) else { continue }
+                mentions.formUnion(digest.places(ofName: index).compactMap(digest.passage(at:)))
             }
-            // Exclusions are a deny-list — applied after the
-            // (optional) restriction allow-list. A user can both
-            // scope to selected books and then exclude one of
-            // them mid-conversation; the deny check wins.
-            if excludePaths.contains(sourcePath) { continue }
-            for entry in source.paragraphs {
-                let score = Self.cosine(
-                    entry.vector, queryVector
+            for passage in mentions {
+                named.add(Scored(score: scores[passage], book: book, passage: passage))
+            }
+            found[book] = (all.items, named.items)
+        }
+        var all = Best(depth), named = Best(depth)
+        for book in found.values {
+            book?.all.forEach { all.add($0) }
+            book?.named.forEach { named.add($0) }
+        }
+
+        struct Place: Hashable { let path: String, place: UInt64 }
+        var fused: [Place: (hit: Hit, score: Double)] = [:]
+        for ranking in [all.items, named.items] {
+            for (rank, item) in ranking.enumerated() {
+                let source = sources[item.book]
+                let position = source.digest.position(of: item.passage)
+                let place = Place(
+                    path: paths[item.book],
+                    place: BookDigest.place(position.chapterIdx, position.paragraphIdx)
                 )
-                candidates.append(Candidate(
-                    hit: Hit(
-                        epubURL: source.epubURL,
-                        bookTitle: source.bookTitle,
-                        bookAuthor: source.bookAuthor,
-                        chapterIdx: entry.chapterIdx,
-                        paragraphIdx: entry.paragraphIdx,
-                        textHash: entry.textHash,
-                        text: nil,  // resolved per-hit from sidecar
-                        score: score
-                    ),
-                    cosineScore: score
-                ))
+                fused[place, default: (Hit(
+                    epubURL: source.epubURL,
+                    bookTitle: source.bookTitle,
+                    bookAuthor: source.bookAuthor,
+                    chapterIdx: position.chapterIdx,
+                    paragraphIdx: position.paragraphIdx,
+                    text: source.digest.text(of: item.passage),
+                    score: Double(item.score)
+                ), 0)].score += 1 / (rrfK + Double(rank + 1))
             }
         }
-        // Sort by cosine to assign cosine ranks for RRF fusion.
-        candidates.sort { $0.cosineScore > $1.cosineScore }
-        // Build the union of paragraphs that scored well on cosine
-        // *and* every entity-matched paragraph (so a paragraph
-        // mentioning a matched entity but with weak cosine still
-        // has a shot at the top-K). Take a generous cosine top-N
-        // since the RRF fusion is cheap.
-        let cosineTopN = min(candidates.count, max(topK * 4, 96))
-        let exactRanks = Dictionary(
-            exactHits.enumerated().map {
-                (EntityKey($1.epubURL, $1.chapterIdx, $1.paragraphIdx), $0 + 1)
-            },
-            uniquingKeysWith: { first, _ in first }
-        )
-        var inUnion: Set<EntityKey> = []
-        var fused: [(hit: Hit, score: Double)] = []
-        for (rank, candidate) in candidates.prefix(cosineTopN).enumerated() {
-            let key = EntityKey(
-                candidate.hit.epubURL,
-                candidate.hit.chapterIdx,
-                candidate.hit.paragraphIdx
+        for (rank, hit) in exactHits.enumerated() {
+            let place = Place(
+                path: path(hit.epubURL),
+                place: BookDigest.place(hit.chapterIdx, hit.paragraphIdx)
             )
-            inUnion.insert(key)
-            var score = 1.0 / (rrfK + Double(rank + 1))
-            if entitySet.contains(key) {
-                score += 1.0 / (rrfK + 1.0)
-            }
-            // Per-book BM25 rank projected onto every paragraph of
-            // its book — same trick `HybridRetriever` uses for
-            // per-book BM25 chapter→paragraph projection.
-            let bookPath = candidate.hit.epubURL
-                .canonicalForFile.standardizedFileURL.path
-            if let bookRank = keywordRankByPath[bookPath] {
-                score += 1.0 / (rrfK + Double(bookRank))
-            }
-            if let exactRank = exactRanks[key] {
-                score += 1.0 / (rrfK + Double(exactRank))
-            }
-            fused.append((candidate.hit, score))
+            fused[place, default: (hit, 0)].score += 1 / (rrfK + Double(rank + 1))
         }
-        for (index, hit) in exactHits.enumerated() {
-            let key = EntityKey(hit.epubURL, hit.chapterIdx, hit.paragraphIdx)
-            guard !inUnion.contains(key) else { continue }
-            inUnion.insert(key)
-            var score = 1.0 / (rrfK + Double(index + 1))
-            if entitySet.contains(key) { score += 1.0 / (rrfK + 1.0) }
-            let bookPath = hit.epubURL.canonicalForFile.standardizedFileURL.path
-            if let bookRank = keywordRankByPath[bookPath] {
-                score += 1.0 / (rrfK + Double(bookRank))
-            }
-            fused.append((hit, score))
-        }
-        // Add entity-matched anchors that didn't make the cosine
-        // top-N — their boost is enough to surface them.
-        if !entitySet.isEmpty {
-            for candidate in candidates {
-                let key = EntityKey(
-                    candidate.hit.epubURL,
-                    candidate.hit.chapterIdx,
-                    candidate.hit.paragraphIdx
-                )
-                guard entitySet.contains(key), !inUnion.contains(key) else { continue }
-                inUnion.insert(key)
-                var score = 1.0 / (rrfK + 1.0)
-                let bookPath = candidate.hit.epubURL
-                    .canonicalForFile.standardizedFileURL.path
-                if let bookRank = keywordRankByPath[bookPath] {
-                    score += 1.0 / (rrfK + Double(bookRank))
-                }
-                fused.append((candidate.hit, score))
+        let bookRanks = Dictionary(
+            keywordHits.map { (path($0.epubURL), $0.rank) }, uniquingKeysWith: min
+        )
+        for (place, _) in fused {
+            if let rank = bookRanks[place.path] {
+                fused[place]?.score += 1 / (rrfK + Double(rank))
             }
         }
-        return fused
-            .sorted { $0.score > $1.score }
-            .prefix(topK)
-            .map { $0.hit }
+        // Equal places go to the closer passage, and are otherwise steady.
+        return fused.sorted {
+            ($0.value.score, $0.value.hit.score, $1.key.path, $1.key.place)
+                > ($1.value.score, $1.value.hit.score, $0.key.path, $0.key.place)
+        }
+        .prefix(topK)
+        .map(\.value.hit)
     }
 
-    /// Hashable identity key used by the RRF fusion to dedupe
-    /// entity-matched paragraphs against cosine-matched ones.
-    /// Cosine between a stored half-precision paragraph vector and
-    /// the query (Float32 from the embedding backend). Each Float16
-    /// is widened to Float on the fly; accumulators stay in Double
-    /// so the per-paragraph dot / norm aggregations don't lose
-    /// precision on long high-dim vectors. Sampled accuracy delta
-    /// vs `BookEmbeddingIndex.cosine` on Gemini-3072 across
-    /// 1000 paragraphs: max abs diff ~5e-5, mean ~1e-6 — well below
-    /// retrieval ranking sensitivity.
-    static func cosine(_ a: [Float16], _ b: [Float]) -> Double {
-        guard a.count == b.count else { return 0 }
-        var dot: Double = 0
-        var na: Double = 0
-        var nb: Double = 0
-        for i in 0..<a.count {
-            let ax = Double(Float(a[i]))
-            let bx = Double(b[i])
-            dot += ax * bx
-            na += ax * ax
-            nb += bx * bx
+    private struct Scored {
+        let score: Float
+        let book: Int
+        let passage: Int
+
+        /// Whether this one ranks above `other`.
+        func beats(_ other: Scored) -> Bool {
+            (score, -book, -passage) > (other.score, -other.book, -other.passage)
         }
-        let denom = (na * nb).squareRoot()
-        guard denom > 0 else { return 0 }
-        return dot / denom
     }
 
-    private struct EntityKey: Hashable {
-        let urlPath: String
-        let chapterIdx: Int
-        let paragraphIdx: Int
-        init(_ url: URL, _ c: Int, _ p: Int) {
-            self.urlPath = url.canonicalForFile.standardizedFileURL.path
-            self.chapterIdx = c
-            self.paragraphIdx = p
+    /// The highest scores seen, best first.
+    private struct Best {
+        private(set) var items: [Scored] = []
+        private let limit: Int
+
+        init(_ limit: Int) { self.limit = limit }
+
+        mutating func add(_ item: Scored) {
+            if items.count == limit {
+                guard let last = items.last, item.beats(last) else { return }
+                items.removeLast()
+            }
+            var low = 0, high = items.count
+            while low < high {
+                let middle = (low + high) / 2
+                if items[middle].beats(item) { low = middle + 1 } else { high = middle }
+            }
+            items.insert(item, at: low)
         }
     }
 }

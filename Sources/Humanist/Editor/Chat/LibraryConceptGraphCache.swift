@@ -3,7 +3,7 @@ import LibraryIndexing
 import CryptoKit
 
 /// Process-lifetime in-memory cache for `LibraryConceptGraph`.
-/// The full rollup takes ~40s on a 2k-book library; rebuilding it
+/// The full rollup takes seconds on a large library; rebuilding it
 /// every time the user opens the Concepts sidebar would be a UX
 /// disaster. The cache holds the most recently built graph alongside
 /// its fingerprint and returns it directly on a fingerprint hit.
@@ -14,7 +14,7 @@ import CryptoKit
 /// before we know the in-memory size / shape is stable.
 ///
 /// Thread model: `actor` so the build (which is synchronous sidecar
-/// IO + map manipulation; ~40s on a 2k-book library) runs off the
+/// IO + map manipulation) runs off the
 /// main actor. The Concepts sidebar awaits the cache call and stays
 /// responsive while the build runs in the background.
 actor LibraryConceptGraphCache {
@@ -102,11 +102,8 @@ actor LibraryConceptGraphCache {
     // MARK: - Fingerprint
 
     /// SHA-256 over (backendIdentifier, sorted (libraryID,
-    /// sidecar-mtime, sidecar-size) tuples). Same shape as
-    /// `FederatedIndexCache.fingerprint` so a backend change or a
-    /// sidecar rewrite invalidates both caches consistently. We
-    /// compute it independently rather than reusing the federated
-    /// helper to avoid coupling the two cache lifecycles.
+    /// sidecar-mtime, sidecar-size) tuples), so a backend change or a
+    /// sidecar rewrite invalidates the cache.
     private func fingerprint(
         libraryEntries: [LibraryEntry],
         backendIdentifier: String,

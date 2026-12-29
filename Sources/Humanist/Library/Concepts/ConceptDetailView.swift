@@ -12,9 +12,8 @@ import LibraryIndexing
 ///    a chip. Clicking a chip navigates to that concept's detail
 ///    pane.
 ///
-/// Stateless apart from "show all books vs top 20" toggle —
-/// everything else is derived from the `ConceptStats` + the
-/// containing graph (passed in for related-concept lookup).
+/// The books and related topics are looked up in the graph when the
+/// concept changes.
 @MainActor
 struct ConceptDetailView: View {
 
@@ -28,18 +27,21 @@ struct ConceptDetailView: View {
     var onSelectRelated: (String) -> Void
 
     @State private var showAllBooks: Bool = false
+    @State private var coverage: [LibraryConceptGraph.BookCoverage] = []
+    @State private var related: [Related] = []
+
+    private struct Related: Sendable {
+        let concept: String
+        let count: Int
+    }
 
     /// Below this count we don't bother with the "Top 20 / Show all"
     /// toggle — the chart is already short enough.
     private static let defaultTopN: Int = 20
 
     private var visibleCoverage: [LibraryConceptGraph.BookCoverage] {
-        if showAllBooks { return stats.coverage }
-        return Array(stats.coverage.prefix(Self.defaultTopN))
-    }
-
-    private var related: [(concept: String, count: Int)] {
-        graph.related(to: stats.canonical, limit: 8)
+        if showAllBooks { return coverage }
+        return Array(coverage.prefix(Self.defaultTopN))
     }
 
     var body: some View {
@@ -54,6 +56,17 @@ struct ConceptDetailView: View {
                 }
             }
             .padding(20)
+        }
+        .task(id: stats.canonical) {
+            let graph = graph, canonical = stats.canonical
+            coverage = []
+            related = []
+            coverage = await Task.detached { graph.coverage(of: canonical) }.value
+            let found = await Task.detached {
+                graph.related(to: canonical, limit: 8)
+                    .map { Related(concept: $0.concept, count: $0.count) }
+            }.value
+            if !Task.isCancelled { related = found }
         }
     }
 
@@ -82,10 +95,10 @@ struct ConceptDetailView: View {
                 Text("Books mentioning \(stats.displayName)")
                     .font(.callout.weight(.semibold))
                 Spacer()
-                if stats.coverage.count > Self.defaultTopN {
+                if coverage.count > Self.defaultTopN {
                     Button(showAllBooks
                            ? "Show top \(Self.defaultTopN)"
-                           : "Show all \(stats.coverage.count)") {
+                           : "Show all \(coverage.count)") {
                         showAllBooks.toggle()
                     }
                     .controlSize(.small)

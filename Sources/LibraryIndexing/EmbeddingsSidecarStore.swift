@@ -194,7 +194,7 @@ public struct EmbeddingsSidecar: Codable, Sendable {
 /// for uncataloged books; auto-catalog on editor open keeps this
 /// rare.
 public struct EmbeddingsSidecarStore: Sendable {
-    private let baseDirectory: URL
+    let baseDirectory: URL
 
     public init(baseDirectory: URL? = nil) {
         if let baseDirectory {
@@ -303,8 +303,8 @@ public struct EmbeddingsSidecarStore: Sendable {
         } else {
             data = try? Self.encoder.encode(sidecar)
         }
-        guard let data else { return }
-        try? data.write(to: url, options: .atomic)
+        guard let data, (try? data.write(to: url, options: .atomic)) != nil else { return }
+        writeDigest(of: sidecar, for: epubURL, libraryID: libraryID)
     }
 
     /// Drop every known location for this book's sidecar (UUID +
@@ -313,6 +313,7 @@ public struct EmbeddingsSidecarStore: Sendable {
     public func clear(for epubURL: URL, libraryID: UUID? = nil) {
         for url in readCandidateURLs(for: epubURL, libraryID: libraryID) {
             try? FileManager.default.removeItem(at: url)
+            removeDigest(forSidecar: url)
         }
     }
 
@@ -365,10 +366,11 @@ public struct EmbeddingsSidecarStore: Sendable {
     /// 2k-book library that's ~seconds.
     @discardableResult
     public func clearMismatched(primaryPrefix: String) -> Int {
-        walkSidecarFiles { sidecar in
-            !sidecar.backendIdentifier.hasPrefix(primaryPrefix)
+        walkSidecarFiles { backend in
+            !backend.hasPrefix(primaryPrefix)
         } action: { url in
             try? FileManager.default.removeItem(at: url)
+            removeDigest(forSidecar: url)
         }
     }
 
@@ -377,16 +379,16 @@ public struct EmbeddingsSidecarStore: Sendable {
     /// user sees how many books would be retried before they
     /// click.
     public func countMismatched(primaryPrefix: String) -> Int {
-        walkSidecarFiles { sidecar in
-            !sidecar.backendIdentifier.hasPrefix(primaryPrefix)
+        walkSidecarFiles { backend in
+            !backend.hasPrefix(primaryPrefix)
         } action: { _ in }
     }
 
-    /// Walk every sidecar file under the store, decoding each one
-    /// just enough to evaluate `matches`. For matches, invoke
+    /// Walk every sidecar file under the store and evaluate `matches` on its
+    /// backend, taken from its digest where that is up to date. For matches, invoke
     /// `action`. Returns the number of files that matched.
     private func walkSidecarFiles(
-        matches: (EmbeddingsSidecar) -> Bool,
+        matches: (String) -> Bool,
         action: (URL) -> Void
     ) -> Int {
         guard let enumerator = FileManager.default.enumerator(
@@ -397,18 +399,20 @@ public struct EmbeddingsSidecarStore: Sendable {
         var matched = 0
         for case let url as URL in enumerator {
             let ext = url.pathExtension.lowercased()
-            guard ext == "emb" || ext == "json",
-                  let data = try? Data(contentsOf: url)
-            else { continue }
-            let sidecar: EmbeddingsSidecar?
-            if ext == "emb" {
-                sidecar = try? EmbeddingsSidecarBinaryFormat.decode(data)
+            guard ext == "emb" || ext == "json" else { continue }
+            let backend: String?
+            if let digest = currentDigest(ofSidecar: url) {
+                backend = digest.backendIdentifier
             } else {
-                sidecar = try? Self.decoder.decode(
-                    EmbeddingsSidecar.self, from: data
-                )
+                backend = autoreleasepool {
+                    guard let data = try? Data(contentsOf: url) else { return nil }
+                    let sidecar = ext == "emb"
+                        ? try? EmbeddingsSidecarBinaryFormat.decode(data)
+                        : try? Self.decoder.decode(EmbeddingsSidecar.self, from: data)
+                    return sidecar?.backendIdentifier
+                }
             }
-            guard let sidecar, matches(sidecar) else { continue }
+            guard let backend, matches(backend) else { continue }
             matched += 1
             action(url)
         }

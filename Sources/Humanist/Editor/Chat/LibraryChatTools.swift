@@ -254,7 +254,7 @@ enum LibraryChatTools {
         // also catches partial matches like "phenomenolog" → the
         // "phenomenology" row.
         let stats: LibraryConceptGraph.ConceptStats?
-        if let exact = graph.concepts[canonical] {
+        if let exact = graph.stats(for: canonical) {
             stats = exact
         } else {
             stats = graph.conceptsByBreadth().first { row in
@@ -272,7 +272,7 @@ enum LibraryChatTools {
             """
         }
 
-        let limited = Array(stats.coverage.prefix(bookLimit))
+        let limited = Array(graph.coverage(of: stats.canonical).prefix(bookLimit))
         var newBooks: [(idx: Int, title: String, author: String?)] = []
         var bookLines: [String] = []
         for row in limited {

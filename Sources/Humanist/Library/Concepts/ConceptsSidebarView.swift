@@ -11,7 +11,7 @@ import AI
 ///
 /// Build path: kicks off `LibraryConceptGraphCache.shared.graph(...)`
 /// in a detached task on first appear. The cache hit on subsequent
-/// reopens is ~0.15s; the cold build is ~40s on a 2k-book library
+/// reopens is ~0.15s; the cold build takes longer
 /// and shows a progress UI until it lands.
 @MainActor
 struct ConceptsSidebarView: View {
@@ -114,7 +114,7 @@ struct ConceptsSidebarView: View {
                      : "Preparing…")
                     .font(.callout)
                     .foregroundStyle(.secondary)
-                Text("First build on a large library can take ~40s. Subsequent opens are instant.")
+                Text("The first time on a large library can take a minute. After that it opens at once.")
                     .font(.caption)
                     .foregroundStyle(.tertiary)
                     .multilineTextAlignment(.center)

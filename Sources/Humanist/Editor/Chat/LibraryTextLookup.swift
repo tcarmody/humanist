@@ -159,7 +159,7 @@ extension LibraryChatTools {
             return LibraryEmbeddingIndex.Hit(
                 epubURL: entry.epubURL, bookTitle: entry.title, bookAuthor: entry.author,
                 chapterIdx: match.passage.chapterIdx, paragraphIdx: match.passage.paragraphIdx,
-                textHash: "", text: match.passage.text, score: 0
+                text: match.passage.text, score: 0
             )
         }
     }
@@ -220,7 +220,6 @@ extension LibraryChatTools {
                     bookAuthor: entry.author,
                     chapterIdx: passage.chapterIdx,
                     paragraphIdx: passage.paragraphIdx,
-                    textHash: "",
                     text: text,
                     score: 0
                 ))

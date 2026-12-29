@@ -265,6 +265,14 @@ struct ReindexCommand: AsyncParsableCommand {
             }
         }
 
+        // Books indexed by older versions have no digest, which library chat
+        // reads instead of the sidecar. Make them now rather than on the
+        // first question.
+        print("Preparing library chat…")
+        let ready = store.digests(for: entries.map { ($0.epubURL, $0.id) })
+            .count { $0?.backendIdentifier == backendInstance.identifier }
+        print("Ready for library chat: \(ready) of \(totalCount) books")
+
         let elapsed = Date().timeIntervalSince(started)
         print("")
         print("=== Reindex complete in \(Int(elapsed))s ===")

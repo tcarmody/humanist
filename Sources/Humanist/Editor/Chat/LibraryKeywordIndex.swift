@@ -51,8 +51,10 @@ struct LibraryKeywordIndex: Sendable {
         var df: [String: Int] = [:]
         var totalLen = 0
         // Chat doesn't cover PDFs yet.
-        for entry in libraryEntries where !entry.isPDF {
-            // Build the per-book "document" text. Sidecar's hierarchy
+        let entries = libraryEntries.filter { !$0.isPDF }
+        let digests = store.digests(for: entries.map { ($0.epubURL, $0.id) })
+        for (entry, digest) in zip(entries, digests) {
+            // Build the per-book "document" text. The book's digest
             // contributes chapter / section titles when present;
             // unindexed books contribute just title + author so they
             // still match an author query even before the embedding
@@ -61,12 +63,7 @@ struct LibraryKeywordIndex: Sendable {
             if let author = entry.author, !author.isEmpty {
                 parts.append(author)
             }
-            if let sidecar = store.read(for: entry.epubURL, libraryID: entry.id),
-               let hierarchy = sidecar.hierarchy {
-                for node in hierarchy.flatNodes {
-                    parts.append(node.title)
-                }
-            }
+            parts += digest?.headings ?? []
             let blob = parts.joined(separator: " ")
             var tf: [String: Int] = [:]
             for token in Self.tokenize(blob) {
