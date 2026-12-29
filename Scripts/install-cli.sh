@@ -22,6 +22,8 @@ source "$SCRIPT_DIR_RAW/_lib.sh"
 # resolves $REPO_ROOT relative to its own location.
 cd "$REPO_ROOT"
 
+check_build_requirements
+
 INSTALL_DIR="${1:-${HUMANIST_CLI_INSTALL_DIR:-$HOME/.local/bin}}"
 mkdir -p "$INSTALL_DIR"
 mkdir -p "$BUILD_DIR"

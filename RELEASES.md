@@ -8,16 +8,15 @@ auto-updates at the end.
 The Surya and Tesseract setup wizards (`SuryaSetupSheet` /
 `TesseractSetupSheet`) mean we ship a small bundle (~14 MB) and let
 users install the heavy dependencies themselves on first launch.
-Notarization is straightforward in this configuration because there
-are essentially no inner Mach-O binaries — just the Swift executable
-and the bundled CodeMirror assets.
+The app also carries `humanist-cli` and 15 Tesseract-related dylibs;
+`Scripts/build-app.sh` signs each of them.
 
 This document covers two distribution stages:
 
 - **Pre-flight** (the section right below) — share the current build
   with a small group of testers without an Apple Developer Program
   membership. Works today; testers see one Gatekeeper warning that
-  they dismiss with right-click → Open.
+  they get past in System Settings.
 - **Public release** (sections 1–11) — Developer ID + notarization +
   DMG + GitHub Releases for distribution to people you can't talk to.
 
@@ -33,7 +32,7 @@ DMG track.
 ### What testers will see
 
 The build today is signed with your Apple Development certificate
-(pinned hash in `Scripts/build-app.sh`). For another machine, this
+(when the keychain has one). For another machine, this
 is functionally equivalent to ad-hoc signing — Apple Development
 isn't a distribution cert, so Gatekeeper treats it the same way it
 treats unsigned binaries:
@@ -41,15 +40,15 @@ treats unsigned binaries:
 1. Tester downloads the .zip and unzips (Finder does this on
    double-click).
 2. They drag `Humanist.app` to `/Applications` (or wherever).
-3. **First double-click** triggers Gatekeeper:
-   *"\"Humanist\" cannot be opened because Apple cannot check it
-   for malicious software."*
-4. They dismiss, then **right-click the app → Open** → click
-   **Open** in the resulting confirmation alert.
+3. **First double-click** is blocked, because Apple hasn't checked the
+   app. They dismiss the alert.
+4. They open **System Settings → Privacy & Security**, scroll to
+   **Security**, click **Open Anyway**, and enter their password. The
+   button is there for about an hour after the blocked attempt.
 5. macOS remembers the override. Subsequent launches are silent.
 
-The right-click bypass is the only friction. Testers who can follow
-"right-click → Open → Open" can run the app indefinitely.
+Right-click → Open no longer gets past this: Apple removed that in
+macOS 15, and Humanist needs macOS 26.
 
 ### Build and zip the .app
 
@@ -105,9 +104,9 @@ Security → "Allow Anyway" if Gatekeeper escalates.
 
 1. Download `Humanist.zip`, double-click to unzip.
 2. Drag **Humanist.app** to your `/Applications` folder.
-3. **First launch only:** right-click the app → choose **Open** →
-   click **Open** in the dialog. macOS remembers the override
-   afterwards; you can double-click normally from then on.
+3. **First launch only:** double-click the app; macOS blocks it. Go to
+   System Settings → Privacy & Security, scroll to Security, and click
+   **Open Anyway**. You can double-click normally from then on.
 4. Walk through the welcome sheet. Optional setup wizards for
    **Surya** (~1 GB, layout analysis) and **Tesseract** (~150 MB,
    classical-script OCR) appear if those engines aren't installed —
@@ -139,7 +138,7 @@ Three failures show up most often. None require rebuilding.
   xattr -d com.apple.quarantine /Applications/Humanist.app
   ```
 
-  Then double-click. This bypasses the right-click dance entirely.
+  Then double-click. This skips the System Settings step.
 
 - **App moves itself to Trash on launch.** OCSP-revoked-cert
   symptom (per the project memory). Build with
@@ -163,8 +162,7 @@ Three failures show up most often. None require rebuilding.
 Move on to sections 1–11 below when:
 
 - You're sending builds to more than ~10 people.
-- Testers without "right-click → Open" instinct start asking what
-  to do.
+- Testers start asking how to get past the macOS warning.
 - You want updates to install automatically (Sparkle).
 - You're listing the app somewhere public.
 
@@ -185,6 +183,11 @@ fine indefinitely.
 - **An app-specific password for your Apple ID.** Generate at
   appleid.apple.com → Sign-In and Security → App-Specific Passwords.
   Store it once via `xcrun notarytool store-credentials` (see step 4).
+- **A Mac on the oldest macOS you support (26).** Homebrew's Tesseract
+  libraries are built for the macOS they were installed on, and
+  `build-app.sh` copies them into the app. A build made on macOS 27
+  carries libraries marked for 27, and OCR with them is untested on 26.
+  Check with `vtool -show-build` on `Contents/Frameworks/*.dylib`.
 - **GitHub CLI (`gh`)** if you're using GitHub Releases for hosting.
 
 ---
@@ -207,86 +210,54 @@ You should see something like:
 1) ABCDEF1234567890... "Developer ID Application: Your Name (TEAMID)"
 ```
 
-Copy the full identity string (`Developer ID Application: ...`). You'll
-paste this into `build-app.sh` next.
+Copy the full identity string (`Developer ID Application: ...`). The DMG and
+CLI steps read it from `HUMANIST_SIGNING_IDENTITY`; the app build doesn't
+need it.
 
 The `TEAMID` in parentheses is your 10-character Team ID. Note it down
 separately — you'll need it for notarization.
 
 ---
 
-## 2. Update `Scripts/build-app.sh` to use the Developer ID cert
+## 2. Sign with the Developer ID cert
 
-The script currently uses ad-hoc signing (`codesign -s -`). Change it
-to use your Developer ID identity, with the hardened-runtime flag that
-notarization requires.
-
-Find the `codesign` call in `Scripts/build-app.sh` and replace it with
-something like:
-
-```sh
-SIGNING_IDENTITY="${HUMANIST_SIGNING_IDENTITY:-Developer ID Application: Your Name (TEAMID)}"
-
-codesign --force --deep \
-    --options runtime \
-    --timestamp \
-    --sign "$SIGNING_IDENTITY" \
-    "$APP_BUNDLE"
-```
-
-Key flags:
-- `--options runtime` — enables the **hardened runtime**. Required for
-  notarization. Without it, notarization rejects the submission.
-- `--timestamp` — embeds an Apple timestamp signature. Required for
-  notarization.
-- `--deep` — recursively signs nested bundles. Belt-and-suspenders
-  here since we don't have nested bundles, but harmless.
-
-The `HUMANIST_SIGNING_IDENTITY` env var lets you keep the script
-generic; pass the identity at build time:
-
-```sh
-HUMANIST_SIGNING_IDENTITY="Developer ID Application: ..." Scripts/build-app.sh
-```
+Nothing to edit. `Scripts/build-app.sh` picks a "Developer ID
+Application" certificate by itself when the keychain has one, and
+otherwise falls back to Apple Development and then ad-hoc signing. It
+already signs the bundled dylibs, `humanist-cli` and the app with the
+hardened runtime (`--options runtime`) and a secure timestamp
+(`--timestamp`), which notarization requires. Don't set
+`HUMANIST_ADHOC_SIGN` for a release build.
 
 Verify the signature is real (not ad-hoc):
 
 ```sh
-codesign -dvv build/Humanist.app 2>&1 | grep -E "Authority|TeamIdentifier"
+codesign -dvv build/Humanist.app 2>&1 | grep -E "Authority|TeamIdentifier|Timestamp"
 ```
 
-Should show your name as the authority and your TEAMID. Ad-hoc would
-show `Authority=(unknown)`.
+Should show "Developer ID Application" with your name, your TEAMID and a
+timestamp.
 
 ### Entitlements
 
-`BundleAssets/Humanist.entitlements` is already in place. Open it and
-verify it contains the entitlements your app actually uses. For
-Humanist that means:
+`BundleAssets/Humanist.entitlements` holds one entitlement,
+`com.apple.security.cs.disable-library-validation`. It lets an ad-hoc
+or Apple Development build load the bundled Tesseract dylibs. In a
+Developer ID build everything carries the same team, so it may no longer
+be needed; test Tesseract before removing it, because the app can also
+load Homebrew's copy.
 
-```xml
-<key>com.apple.security.network.client</key>      <!-- Anthropic API -->
-<true/>
-<key>com.apple.security.files.user-selected.read-write</key>  <!-- file picker -->
-<true/>
-```
-
-App Sandbox is currently *off*. That's intentional: the editor needs
-to spawn `Process` for `uv` and `brew` from the setup wizards, write
-to `~/Library/Application Support`, and read PDFs from anywhere on
-disk. Sandboxing all of that is a meaningful project on its own and
-not required for non-App-Store distribution.
-
-Don't add `com.apple.security.cs.allow-unsigned-executable-memory` or
-`com.apple.security.cs.disable-library-validation` unless you actually
-need them. Both raise notarization-review flags.
+App Sandbox is *off*. That's intentional: the setup wizards spawn
+`uv` and `brew`, and the app writes to `~/Library/Application Support`
+and reads files from anywhere on disk. Distribution outside the App
+Store doesn't require it.
 
 ---
 
 ## 3. Test the signed build locally before submitting
 
 ```sh
-HUMANIST_SIGNING_IDENTITY="..." Scripts/build-app.sh
+Scripts/build-app.sh
 codesign --verify --strict --verbose=2 build/Humanist.app
 spctl --assess --type execute --verbose=4 build/Humanist.app
 ```
@@ -799,7 +770,7 @@ For each version, in order:
 - [ ] `PLANS.md` and `README.md` reflect the current state.
 - [ ] Bump version number wherever it lives (`Info.plist`,
       `Scripts/build-app.sh`, etc.).
-- [ ] `HUMANIST_SIGNING_IDENTITY="..." Scripts/build-app.sh`
+- [ ] `Scripts/build-app.sh`
 - [ ] Local `codesign --verify` and `spctl --assess` pass with the
       Developer ID identity.
 - [ ] Notarize the .app: `notarytool submit ... --wait` returns

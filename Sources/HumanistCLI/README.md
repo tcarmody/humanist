@@ -7,6 +7,8 @@ can run in scripts, CI, and shell pipelines.
 
 ## Build
 
+This needs the full Xcode 26 or later and Homebrew's Tesseract; see [Build and run](../../README.md#build-and-run). `Scripts/install-cli.sh` builds it and copies it to `~/.local/bin`. By hand:
+
 ```sh
 swift build --product humanist-cli -c release
 ```

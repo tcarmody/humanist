@@ -2,6 +2,16 @@
 
 Native macOS app (macOS 26+) for turning PDFs and other documents into well-formatted EPUBs you can read, edit, search, and ask questions about. Built for academic content — mathematical formulas, polytonic Greek, mixed-script footnotes, printed tables of contents, figures with captions — but works just as well on contemporary trade books or technical articles.
 
+## Install
+
+Humanist needs **macOS 26 or later on a Mac with Apple silicon**.
+
+**Download.** The [releases page](https://github.com/tcarmody/humanist/releases) has a beta from May 2026, which is well behind this README. Unzip it and drag `Humanist.app` to Applications. It isn't notarized by Apple, so macOS blocks it the first time: try to open it, then go to System Settings → Privacy & Security, scroll to Security, and click *Open Anyway*.
+
+**Build it yourself** to get everything described here. See [Build and run](#build-and-run).
+
+To open an EPUB from Finder, right-click it and choose *Open With → Humanist*. Books stays your default EPUB app unless you change it: select an EPUB, choose File → Get Info, pick Humanist under *Open with*, and click *Change All*.
+
 ## What it does
 
 - **Converts almost anything into clean EPUB 3.** Drop PDFs, Word documents, RTF, HTML, ODT, plain text, or Markdown onto the launcher and you get a properly-structured EPUB out the other end — real chapter navigation, table of contents, EPUB 3 popup footnotes, figures with captions, italic / bold preservation, semantic `epub:type` labels for front-matter and back-matter sections.
@@ -225,8 +235,7 @@ Four file-system utilities that work without opening any editor window:
 A second executable target — `humanist-cli` (currently 1.2.0) — exposes the same Pipeline and EPUB modules as a scriptable shell tool. Same engines, same conversion quality, no GUI surface.
 
 ```sh
-swift build --product humanist-cli -c release
-cp "$(swift build --show-bin-path -c release)/humanist-cli" ~/.local/bin/
+Scripts/install-cli.sh        # build and copy to ~/.local/bin; needs the same tools as the app
 
 humanist-cli convert paper.pdf                                # default → paper.epub
 humanist-cli convert paper.pdf -f md                          # markdown only
@@ -264,9 +273,28 @@ Cloud features only run when you flip Settings → AI → Processing Mode to Clo
 
 ## Build and run
 
+You need:
+
+- A Mac with Apple silicon and macOS 26 or later.
+- **The full Xcode, version 26 or later**, from the App Store. Open it once so it can finish installing. The Command Line Tools alone aren't enough: they stop with `FoundationModelsMacros not found`.
+- [Homebrew](https://brew.sh) and its Tesseract. Without it the build stops with `tesseract/capi.h file not found`. The second package adds Greek, Latin and Hebrew:
+
 ```sh
-Scripts/run-app.sh          # release build + assemble .app + sign + open
-swift test                  # 1600+ unit tests across 151 test files
+brew install tesseract tesseract-lang
+```
+
+Then, from the repository folder:
+
+```sh
+Scripts/run-app.sh          # build, sign for this Mac, and open build/Humanist.app
+```
+
+You don't need an Apple developer account. To keep the app, drag `build/Humanist.app` to Applications.
+
+To run the tests:
+
+```sh
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test
 ```
 
 `Scripts/run-app.sh` is the only supported launch path. `swift run` / `swift build` produce a bare binary without the bundled `Resources/` directory — the editor's CodeMirror source pane and the Surya layout sidecar won't load.

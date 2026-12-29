@@ -5,6 +5,8 @@
 
 source "$(dirname "$0")/_lib.sh"
 
+check_build_requirements
+
 log "Cleaning old bundle"
 rm -rf "$APP_BUNDLE"
 
