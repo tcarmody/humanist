@@ -584,4 +584,29 @@ final class BookHierarchyIndexTests: XCTestCase {
         let titled = index.nodesMatching(query: "what about heterotopias?")
         XCTAssertEqual(titled.first?.chapterIdx, 0)
     }
+
+    /// When a chapter and the sections nested in it all match, the
+    /// deepest node comes first.
+    func test_nodes_matching_orders_deepest_first() {
+        func node(
+            _ id: String,
+            _ kind: BookHierarchyIndex.Node.Kind,
+            _ title: String,
+            _ children: [BookHierarchyIndex.Node] = []
+        ) -> BookHierarchyIndex.Node {
+            BookHierarchyIndex.Node(
+                id: id, kind: kind, title: title,
+                chapterIdx: 0, fragment: nil, children: children
+            )
+        }
+        let index = BookHierarchyIndex(nodes: [
+            node("ch-0", .chapter, "Discipline", [
+                node("ch-0-0", .section, "Discipline and Bodies", [
+                    node("ch-0-0-0", .section, "Discipline in Schools"),
+                ]),
+            ]),
+        ])
+        let matches = index.nodesMatching(query: "what about discipline?")
+        XCTAssertEqual(matches.map(\.id), ["ch-0-0-0", "ch-0-0", "ch-0"])
+    }
 }
