@@ -62,8 +62,8 @@ final class LibraryStore: ObservableObject {
     /// `library.json` is a dataless placeholder (evicted by iCloud's
     /// Optimize Mac Storage, or any File Provider) being fetched in
     /// the background; `.unreadable` when it exists but couldn't be
-    /// read. Saves are refused in both states so an empty in-memory
-    /// catalog can never overwrite the real one.
+    /// read or decoded. Nothing is written in either state, so an
+    /// empty in-memory catalog can never overwrite the real one.
     enum LoadState: Equatable {
         case loaded
         case waitingForCloud
@@ -71,6 +71,18 @@ final class LibraryStore: ObservableObject {
     }
 
     @Published private(set) var loadState: LoadState = .loaded
+
+    /// Books whose `.epub` isn't reachable right now: an unmounted
+    /// drive, a cloud folder that hasn't synced, or a deleted file.
+    /// They stay in the catalog; the Library window labels them.
+    @Published private(set) var unavailableIDs: Set<UUID> = []
+
+    /// The catalog as last read from or written to disk — the common
+    /// ancestor when another Mac has changed the file since.
+    private var baseline = LibraryCatalog()
+    /// Bytes behind `baseline`; differing bytes on disk mean someone
+    /// else wrote the file.
+    private var syncedData: Data?
 
     /// Background read of a dataless catalog, kept so tests and a
     /// later `reload()` can wait on / supersede it.
@@ -192,8 +204,13 @@ final class LibraryStore: ObservableObject {
             beginDeferredLoad()
             return
         }
-        guard let data = readDataHook(storeURL) else { return }
-        apply(data)
+        guard let data = readDataHook(storeURL) else {
+            if FileManager.default.fileExists(atPath: storeURL.path) {
+                loadState = .unreadable
+            }
+            return
+        }
+        absorb(data)
     }
 
     /// True when `url` is a dataless placeholder — its metadata is
@@ -233,105 +250,121 @@ final class LibraryStore: ObservableObject {
         }
     }
 
-    /// Apply a catalog that arrived after launch, keeping anything
-    /// added while we waited (a finished conversion, a new
-    /// collection, a claim). Removals made during the wait are not
-    /// replayed — the Library window shows a loading state then, so
-    /// there's nothing visible to remove.
+    /// Take in a catalog that arrived late, keeping anything changed
+    /// while we waited.
     private func finishDeferredLoad(_ data: Data?) {
-        guard let data else {
+        if let data {
+            absorb(data)
+        } else if FileManager.default.fileExists(atPath: storeURL.path) {
             // The file is there but couldn't be read: stay read-only
             // rather than risk writing an empty catalog over it.
-            loadState = FileManager.default.fileExists(atPath: storeURL.path)
-                ? .unreadable : .loaded
-            return
+            loadState = .unreadable
+        } else {
+            loadState = .loaded
+            let ours = currentCatalog()
+            if ours != baseline { write(ours) }
         }
-        let addedEntries = entries
-        let addedCollections = collections
-        let addedRejected = rejectedSourceHashes
-        let addedClaims = claims
-        loadState = .loaded
-        apply(data)
-
-        let knownEntries = Set(entries.map(\.id))
-        let newEntries = addedEntries.filter { !knownEntries.contains($0.id) }
-        let knownCollections = Set(collections.map(\.id))
-        let newCollections = addedCollections.filter { !knownCollections.contains($0.id) }
-        let newRejected = addedRejected.subtracting(rejectedSourceHashes)
-        let newClaims = addedClaims.filter { !claims.contains($0) }
-        guard !newEntries.isEmpty || !newCollections.isEmpty
-            || !newRejected.isEmpty || !newClaims.isEmpty else { return }
-        entries += newEntries
-        collections += newCollections
-        rejectedSourceHashes.formUnion(newRejected)
-        claims += newClaims
-        save()
     }
 
-    private func apply(_ data: Data) {
-        let decoder = JSONDecoder()
-        var loadedEntries: [LibraryEntry] = []
-        var loadedCollections: [BookCollection] = []
-        if let payload = try? decoder.decode(StoredPayload.self, from: data) {
-            loadedEntries = payload.entries
-            loadedCollections = payload.collections
-            rejectedSourceHashes = Set(payload.rejectedSourceHashes ?? [])
-            claims = payload.claims ?? []
-        } else if let legacy = try? decoder.decode([LibraryEntry].self, from: data) {
-            // Pre-BookCollections file shape: a bare array of entries.
-            loadedEntries = legacy
-        } else {
+    /// Merge the catalog on disk into memory, writing the result back
+    /// only when we hold changes the file lacks. At launch memory is
+    /// empty, so this is a plain load.
+    private func absorb(_ data: Data) {
+        guard let decoded = LibraryCatalog.decode(data) else {
+            loadState = .unreadable
             return
         }
-        // R-Auto-Collections Phase 1: backfill conversionType on
-        // legacy entries that pre-date the stamping. Cheap
-        // heuristic: an EPUB with a .pdf sibling at the same
-        // basename was almost certainly produced via the OCR
-        // pipeline (.print is the dominant case; manuscript +
-        // early-print are rare enough that the user can re-
-        // convert + restamp if they care). No sibling PDF →
-        // .digital (imported or document-ingest). Re-stamping
-        // happens automatically as soon as the user re-converts
-        // / re-imports the book.
-        loadedEntries = loadedEntries.map { entry in
-            guard entry.conversionType == nil else { return entry }
-            var copy = entry
-            copy.conversionType = Self.inferConversionType(for: entry.epubURL)
-            return copy
+        let theirs = normalize(decoded)
+        // The output root can change at runtime; without this every
+        // entry's new relative path would look like an edit of ours.
+        var base = baseline
+        base.entries = base.entries.map(Self.populateRelativePath)
+        let merged = LibraryCatalog.merge(
+            base: base, ours: currentCatalog(), theirs: theirs
+        )
+        // An open bulk window holds its own working copy; bring that
+        // forward too, or its commit would read as removing whatever
+        // the other side just added.
+        if pendingEntries != nil || pendingCollections != nil {
+            var staged = currentCatalog()
+            if let pendingEntries {
+                staged.entries = pendingEntries.map(Self.populateRelativePath)
+            }
+            if let pendingCollections { staged.collections = pendingCollections }
+            let mergedStaged = LibraryCatalog.merge(
+                base: base, ours: staged, theirs: theirs
+            )
+            if pendingEntries != nil { pendingEntries = mergedStaged.entries }
+            if pendingCollections != nil {
+                pendingCollections = mergedStaged.collections
+            }
         }
-        // R-Library-Sync resolution: when sharing is on + the
-        // entry has a `relativePath`, rewrite the in-memory
-        // `epubURL` to the current machine's `<root>/<relativePath>`
-        // before the existence check. This is the load-bearing
-        // step that makes a synced catalog portable across Macs.
-        let resolved = sharingAcrossMachines
-            ? loadedEntries.map(Self.resolveAgainstOutputRoot)
-            : loadedEntries
-        // Drop entries whose .epub no longer exists on disk so the
-        // window doesn't show dead rows. Same posture as
-        // RecentsStore.urls.
-        let filtered = resolved.filter {
-            FileManager.default.fileExists(atPath: $0.epubURL.path)
+        baseline = theirs
+        syncedData = data
+        loadState = .loaded
+        entries = merged.entries
+        collections = merged.collections
+        rejectedSourceHashes = Set(merged.rejectedSourceHashes ?? [])
+        claims = merged.claims ?? []
+        unavailableIDs = Self.missingFiles(
+            in: merged.entries.map { ($0.id, $0.epubURL) }
+        )
+        if merged != theirs { write(merged) }
+    }
+
+    private func currentCatalog() -> LibraryCatalog {
+        LibraryCatalog(
+            // Recompute `relativePath` against the current root so a
+            // moved file or a freshly-configured root gets picked up.
+            entries: entries.map(Self.populateRelativePath),
+            collections: collections,
+            rejectedSourceHashes: Array(rejectedSourceHashes),
+            claims: claims
+        ).tidied()
+    }
+
+    /// Adapt a catalog read from disk to this Mac.
+    private func normalize(_ catalog: LibraryCatalog) -> LibraryCatalog {
+        var copy = catalog
+        copy.entries = catalog.entries.map { stored in
+            var entry = stored
+            // R-Auto-Collections Phase 1: backfill conversionType on
+            // legacy entries that pre-date the stamping. An EPUB with
+            // a .pdf sibling was almost certainly OCRed (.print);
+            // anything else is .digital. Re-converting re-stamps it.
+            if entry.conversionType == nil {
+                entry.conversionType = Self.inferConversionType(for: entry.epubURL)
+            }
+            // R-Library-Sync: point `epubURL` at this machine's
+            // `<root>/<relativePath>`. This is the load-bearing step
+            // that makes a synced catalog portable across Macs.
+            if sharingAcrossMachines {
+                entry = Self.resolveAgainstOutputRoot(entry)
+            }
+            return Self.populateRelativePath(entry)
         }
-        let liveIDs = Set(filtered.map(\.id))
-        // Garbage-collect collection memberships pointing at entries
-        // that vanished from disk between sessions; drop empty
-        // collections that result.
-        let prunedCollections = loadedCollections.map { collection -> BookCollection in
-            var c = collection
-            c.bookIDs = c.bookIDs.filter { liveIDs.contains($0) }
-            return c
+        return copy.tidied()
+    }
+
+    nonisolated private static func missingFiles(
+        in files: [(UUID, URL)]
+    ) -> Set<UUID> {
+        var missing = Set<UUID>()
+        for (id, url) in files
+        where !FileManager.default.fileExists(atPath: url.path) {
+            missing.insert(id)
         }
-        entries = filtered
-        collections = prunedCollections
-        let entriesPruned = filtered.count != loadedEntries.count
-        let totalMembershipBefore = loadedCollections.reduce(0) { $0 + $1.bookIDs.count }
-        let totalMembershipAfter = prunedCollections.reduce(0) { $0 + $1.bookIDs.count }
-        if entriesPruned || totalMembershipAfter != totalMembershipBefore {
-            // Persisted shape diverged from filtered — write the
-            // pruned wrapper back so the next launch starts clean.
-            save()
-        }
+        return missing
+    }
+
+    /// Re-check which books' files are reachable, off the main thread
+    /// because the catalog can point at slow or offline volumes.
+    func refreshAvailability() async {
+        let files = entries.map { ($0.id, $0.epubURL) }
+        let missing = await Task.detached(priority: .utility) {
+            LibraryStore.missingFiles(in: files)
+        }.value
+        if missing != unavailableIDs { unavailableIDs = missing }
     }
 
     /// Heuristic backfill for legacy entries without a stamped
@@ -497,47 +530,55 @@ final class LibraryStore: ObservableObject {
         return copy
     }
 
+    /// Persist the in-memory catalog, first merging in whatever another
+    /// Mac wrote since we last looked.
     private func save() {
         // Never write before the real catalog has been read — while
         // it's still in iCloud this would replace it with whatever
-        // is in memory (usually nothing).
-        guard loadState == .loaded else { return }
-        // Recompute `relativePath` against the current root on
-        // every save so a moved file or a freshly-configured root
-        // gets picked up. Stored as forward slashes regardless of
-        // platform — paths inside the JSON are filesystem-portable.
-        let withRelative = entries.map(Self.populateRelativePath)
-        // Stable order so the JSON diffs cleanly across saves —
-        // Set's hash-ordered iteration would otherwise rewrite the
-        // file even when no membership changed.
-        let rejected = rejectedSourceHashes.sorted()
-        let payload = StoredPayload(
-            entries: withRelative,
-            collections: collections,
-            rejectedSourceHashes: rejected.isEmpty ? nil : rejected,
-            claims: claims.isEmpty ? nil : claims
-        )
+        // is in memory (usually nothing). It's merged in on arrival.
+        guard loadState != .waitingForCloud else { return }
+        if FileManager.default.fileExists(atPath: storeURL.path) {
+            if isDatalessCheck(storeURL) {
+                // Replaced by a newer copy that isn't downloaded yet.
+                beginDeferredLoad()
+                return
+            }
+            guard let data = readDataHook(storeURL) else {
+                loadState = .unreadable
+                return
+            }
+            if data != syncedData {
+                absorb(data)
+                return
+            }
+            loadState = .loaded
+        } else if loadState == .unreadable {
+            return
+        }
+        write(currentCatalog())
+    }
+
+    private func write(_ catalog: LibraryCatalog) {
         // Default date strategy (number-of-seconds-since-reference-
         // date) matches the default JSONDecoder, so the persistence
         // round-trip is symmetric without further configuration.
-        guard let data = try? JSONEncoder().encode(payload) else { return }
+        guard let data = try? JSONEncoder().encode(catalog) else { return }
         // Snapshot the previous on-disk state before overwriting.
-        // Defends against three known failure modes: a buggy save
-        // that wipes fields, an iCloud sync conflict that lands a
-        // stale copy on top, and a load()-prune cycle that drops
-        // entries the user hasn't yet finished editing. The
-        // snapshot store is fire-and-forget — a failed snapshot
-        // must NEVER block the real save.
+        // Defends against a buggy save that wipes fields and an iCloud
+        // sync conflict that lands a stale copy on top. The snapshot
+        // store is fire-and-forget — a failed snapshot must NEVER
+        // block the real save.
         LibrarySnapshotStore(catalogURL: storeURL).snapshotIfPresent()
-        try? data.write(to: storeURL, options: .atomic)
+        guard (try? data.write(to: storeURL, options: .atomic)) != nil else { return }
+        baseline = catalog
+        syncedData = data
     }
 
     /// Re-read `library.json` from disk. Used by the restore-from-
     /// snapshot flow: the snapshot store overwrites `library.json`
     /// in place, then calls `reload()` to refresh in-memory state
     /// so the UI flips to the restored catalog immediately without
-    /// an app relaunch. Equivalent to running the init's load step
-    /// over the live instance.
+    /// an app relaunch. Also the way out of `.unreadable`.
     func reload() {
         load()
     }
@@ -733,6 +774,7 @@ final class LibraryStore: ObservableObject {
             }) {
                 entries[idx].title = title
                 entries[idx].languages = languages
+                unavailableIDs.remove(entries[idx].id)
                 // Only overwrite when the caller provided a value —
                 // existing stamps survive re-conversions where the
                 // caller didn't bother to re-derive provenance.
@@ -953,9 +995,15 @@ final class LibraryStore: ObservableObject {
     /// succeeds. O(N) over `entries`, but N is small (<= library
     /// size) and the call is gated by the much-more-expensive hash
     /// computation before it, so the linear scan is fine.
+    ///
+    /// Entries whose EPUB isn't on disk don't count: skipping the
+    /// conversion would leave the user pointing at a missing file.
     func findEntryBySourceHash(_ hash: String) -> LibraryEntry? {
         guard !hash.isEmpty else { return nil }
-        return entries.first { $0.sourceContentHashes.contains(hash) }
+        return entries.first {
+            $0.sourceContentHashes.contains(hash)
+                && FileManager.default.fileExists(atPath: $0.epubURL.path)
+        }
     }
 
     /// Mark `hashes` as user-rejected source PDFs — the auto-scanner
@@ -1219,20 +1267,6 @@ final class LibraryStore: ObservableObject {
             else { return }
             collections[idx].bookIDs.removeAll { drop.contains($0) }
         }
-    }
-
-    // MARK: - storage shape
-
-    /// File payload: entries + collections + rejected-source set +
-    /// in-flight claims. Reading also tolerates the legacy bare-
-    /// array shape (see `load`). The two newest fields are optional
-    /// in the wire shape so pre-feature catalogs decode cleanly with
-    /// the defaults.
-    private struct StoredPayload: Codable {
-        var entries: [LibraryEntry]
-        var collections: [BookCollection]
-        var rejectedSourceHashes: [String]?
-        var claims: [ClaimMarker]?
     }
 }
 

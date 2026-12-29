@@ -97,7 +97,7 @@ public actor PDFToEPUBPipeline {
         public var anthropicAPIKeyProvider: @Sendable () -> String?
         /// Google AI Studio key resolver (Gemini generative models).
         /// Powers `GeminiPageOCREngine` when `pageOCRProvider ==
-        /// .gemini25Flash`. Nil/empty → falls back to Claude page OCR.
+        /// .gemini35FlashLite`. Nil/empty → falls back to Claude page OCR.
         public var geminiAPIKeyProvider: @Sendable () -> String?
         /// Google Cloud Vision API key resolver (Cloud Vision API for
         /// `DOCUMENT_TEXT_DETECTION`). Powers the Stage 2.5

@@ -142,7 +142,7 @@ final class GeminiBatchAPIClientTests: XCTestCase {
             inputFileName: "files/abc-123"
         )
         let resp = try await client.submit(
-            model: "gemini-2.5-flash",
+            model: "gemini-3.5-flash-lite",
             request: req
         )
         XCTAssertEqual(resp.name, "batches/abc")
@@ -153,7 +153,7 @@ final class GeminiBatchAPIClientTests: XCTestCase {
         XCTAssertEqual(sent[0].httpMethod, "POST")
         XCTAssertTrue(
             sent[0].url?.path
-                .contains("/v1beta/models/gemini-2.5-flash:batchGenerateContent")
+                .contains("/v1beta/models/gemini-3.5-flash-lite:batchGenerateContent")
                 == true
         )
         XCTAssertEqual(

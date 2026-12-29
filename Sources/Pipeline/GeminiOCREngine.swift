@@ -8,7 +8,7 @@ import OCR
 
 /// `OCREngine` impl backed by Google Gemini Flash multimodal. Cascade-
 /// tier per-region OCR sibling of `ClaudeOCREngine`; picked by
-/// `pageOCRProvider == .gemini25Flash / .gemini3FlashPreview / .gemini35Flash`
+/// `pageOCRProvider == .gemini35FlashLite / .gemini3FlashPreview / .gemini35Flash`
 /// so the same Settings choice that controls page-OCR routing also
 /// controls which Cloud provider answers hard regions in the cascade.
 ///
@@ -30,16 +30,14 @@ public struct GeminiOCREngine: OCREngine {
     public var baseURL: URL
     public var requestTimeout: TimeInterval
     /// `generationConfig.thinkingConfig.thinkingLevel`. Pin to
-    /// `"minimal"` on reasoning-capable Flash variants (3 / 3.5) so
-    /// transcription doesn't pay for unused chain-of-thought tokens.
-    /// `nil` on 2.5 Flash (no thinking config; field would fail
-    /// validation).
+    /// `"minimal"` so transcription doesn't pay for unused
+    /// chain-of-thought tokens.
     public var thinkingLevel: String?
 
     public init(
         apiKeyProvider: @escaping @Sendable () -> String?,
         budget: CloudCallBudget,
-        model: String = "gemini-2.5-flash",
+        model: String = "gemini-3.5-flash-lite",
         maxOutputTokens: Int = 4096,
         baseURL: URL = URL(string: "https://generativelanguage.googleapis.com")!,
         requestTimeout: TimeInterval = 60,

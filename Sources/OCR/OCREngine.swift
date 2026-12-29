@@ -71,6 +71,27 @@ public struct TextObservation: Sendable, Equatable, Codable {
     }
 }
 
+extension CGRect {
+    /// True when two text boxes cover the same stretch of the same
+    /// printed line: they share at least `verticalThreshold` of the
+    /// shorter box's height *and* some width. Height alone isn't
+    /// enough — on a two-column page every line has a neighbour at the
+    /// same height in the other column.
+    public func coversSameText(
+        as other: CGRect,
+        verticalThreshold: CGFloat,
+        horizontalThreshold: CGFloat = 0.1
+    ) -> Bool {
+        let minHeight = Swift.min(height, other.height)
+        let minWidth = Swift.min(width, other.width)
+        guard minHeight > 0, minWidth > 0 else { return false }
+        let sharedHeight = Swift.min(maxY, other.maxY) - Swift.max(minY, other.minY)
+        let sharedWidth = Swift.min(maxX, other.maxX) - Swift.max(minX, other.minX)
+        return sharedHeight >= verticalThreshold * minHeight
+            && sharedWidth >= horizontalThreshold * minWidth
+    }
+}
+
 public struct OCRResult: Sendable, Equatable {
     /// Concatenation of all observations in reading order, joined by `\n`.
     public var text: String

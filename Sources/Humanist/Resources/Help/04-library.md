@@ -52,7 +52,7 @@ Alongside title / language / added / last-opened, every row carries a Reading-pr
 
 ## Find missing files
 
-File menu → **Find Missing Files…**. Companion to the silent file-exists prune at launch. Walks the catalog, runs `fileExists` and `EPUBPackage.open` against each entry, opens a review sheet listing broken ones (badge: *Missing* or *Won't open*).
+File menu → **Find Missing Files…**. A book whose file can't be found (deleted, or on a drive that isn't connected) stays in your library marked *File not available*; use this to remove the ones that are gone for good. Walks the catalog, runs `fileExists` and `EPUBPackage.open` against each entry, opens a review sheet listing broken ones (badge: *Missing* or *Won't open*).
 
 Default-checked checkbox per row so users on temporarily-offline volumes can uncheck. Apply removes via the standard `LibraryStore.remove(_:)` so collection memberships clean up alongside.
 

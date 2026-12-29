@@ -1,10 +1,9 @@
 import SwiftUI
 
 /// Library window's broken-link / missing-file review sheet.
-/// Companion to the silent launch-time prune in
-/// `LibraryStore.load`; surfaces the same kind of trouble (the
-/// `.epub` isn't openable any more) but with a manual review
-/// step so users on external volumes can keep their entries
+/// `LibraryStore` keeps books whose `.epub` it can't find and
+/// labels them; this sheet is where the user removes the ones that
+/// are gone for good (or won't open), with a manual review step so users on external volumes can keep their entries
 /// when the drive is just unmounted.
 ///
 /// Three phases:

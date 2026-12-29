@@ -2,6 +2,7 @@ import Foundation
 import CoreGraphics
 import AppKit
 import PDFKit
+import PDFIngest
 
 /// Render a sub-rectangle of a `PDFPage` as a CGImage at a target
 /// DPI. Used by the "Re-OCR Selection" feature to crop the user's
@@ -25,8 +26,12 @@ enum PDFRegionRenderer {
         dpi: CGFloat = defaultDPI
     ) -> CGImage? {
         let pageBounds = page.bounds(for: .mediaBox)
-        let clipped = region.intersection(pageBounds)
-        guard clipped.width > 1, clipped.height > 1 else { return nil }
+        let stored = region.intersection(pageBounds)
+        guard stored.width > 1, stored.height > 1 else { return nil }
+        // Selections come in stored coordinates; crop from the upright
+        // page so OCR never sees sideways text.
+        let geometry = PDFPageGeometry(page: page)
+        let clipped = stored.applying(geometry.toDisplay)
 
         // PDF is 1/72 inch per unit. dpi/72 = pixels per PDF unit.
         let scale = dpi / 72.0
@@ -54,7 +59,7 @@ enum PDFRegionRenderer {
         // bottom-left-origin coordinates that match CG.
         ctx.scaleBy(x: scale, y: scale)
         ctx.translateBy(x: -clipped.minX, y: -clipped.minY)
-        page.draw(with: .mediaBox, to: ctx)
+        geometry.drawUpright(page, in: ctx)
         return ctx.makeImage()
     }
 }

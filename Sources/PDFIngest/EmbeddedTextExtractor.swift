@@ -6,7 +6,8 @@ import PDFKit
 /// layer (the selectable/copyable text under the visible glyphs).
 ///
 /// Bounding boxes are normalized to Vision's convention: origin at
-/// bottom-left, both axes in [0,1]. That makes the output drop-in
+/// bottom-left, both axes in [0,1], relative to the page as displayed
+/// (its `/Rotate` applied). That makes the output drop-in
 /// compatible with `OCR.TextObservation.box` so a downstream gap-filler
 /// can compare embedded lines against Vision observations directly.
 ///
@@ -60,6 +61,7 @@ public struct EmbeddedTextExtractor: Sendable {
         }
         let pageRect = page.bounds(for: .mediaBox)
         guard pageRect.width > 0, pageRect.height > 0 else { return ([], diag) }
+        let geometry = PDFPageGeometry(page: page)
 
         diag.pageStringCharCount = page.string?.count ?? 0
 
@@ -73,7 +75,10 @@ public struct EmbeddedTextExtractor: Sendable {
                 let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
                 if text.isEmpty { continue }
                 let boundsInPage = lineSel.bounds(for: page)
-                guard let normalized = normalize(boundsInPage, in: pageRect) else { continue }
+                guard let normalized = normalize(
+                    boundsInPage.applying(geometry.toDisplay),
+                    in: geometry.displaySize
+                ) else { continue }
                 lines.append(Line(text: text, box: normalized))
             }
             diag.selectionByLineKept = lines.count
@@ -83,7 +88,7 @@ public struct EmbeddedTextExtractor: Sendable {
         // yielded nothing useful, even though page.string has content.
         if lines.isEmpty, diag.pageStringCharCount > 0 {
             diag.characterFallbackUsed = true
-            lines = extractViaCharacters(page: page, pageRect: pageRect)
+            lines = extractViaCharacters(page: page, geometry: geometry)
             diag.characterFallbackKept = lines.count
         }
 
@@ -92,7 +97,9 @@ public struct EmbeddedTextExtractor: Sendable {
 
     // MARK: - character fallback
 
-    private func extractViaCharacters(page: PDFPage, pageRect: CGRect) -> [Line] {
+    private func extractViaCharacters(
+        page: PDFPage, geometry: PDFPageGeometry
+    ) -> [Line] {
         let count = page.numberOfCharacters
         guard count > 0 else { return [] }
         let pageString = page.string ?? ""
@@ -107,7 +114,12 @@ public struct EmbeddedTextExtractor: Sendable {
             guard i < scalars.count else { break }
             let bounds = page.characterBounds(at: i)
             guard bounds.width > 0, bounds.height > 0 else { continue }
-            chars.append(CharInfo(scalar: scalars[i], bounds: bounds))
+            // Group in display space: on a sideways page the stored y
+            // axis runs along the line, not across lines.
+            chars.append(CharInfo(
+                scalar: scalars[i],
+                bounds: bounds.applying(geometry.toDisplay)
+            ))
         }
         guard !chars.isEmpty else { return [] }
 
@@ -147,7 +159,7 @@ public struct EmbeddedTextExtractor: Sendable {
             }
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmed.isEmpty { continue }
-            guard let normalized = normalize(bounds, in: pageRect) else { continue }
+            guard let normalized = normalize(bounds, in: geometry.displaySize) else { continue }
             lines.append(Line(text: trimmed, box: normalized))
         }
         return lines
@@ -155,11 +167,11 @@ public struct EmbeddedTextExtractor: Sendable {
 
     // MARK: - normalization
 
-    private func normalize(_ pageBounds: CGRect, in pageRect: CGRect) -> CGRect? {
-        let nx = (pageBounds.minX - pageRect.minX) / pageRect.width
-        let ny = (pageBounds.minY - pageRect.minY) / pageRect.height
-        let nw = pageBounds.width / pageRect.width
-        let nh = pageBounds.height / pageRect.height
+    private func normalize(_ displayBounds: CGRect, in size: CGSize) -> CGRect? {
+        let nx = displayBounds.minX / size.width
+        let ny = displayBounds.minY / size.height
+        let nw = displayBounds.width / size.width
+        let nh = displayBounds.height / size.height
         // Allow the normalized rect through even with tiny dimensions —
         // the gap-filler's vertical-overlap check uses min-height with
         // a guard for zero-height. We only reject NaN/inf here.

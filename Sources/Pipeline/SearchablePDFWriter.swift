@@ -3,6 +3,7 @@ import CoreGraphics
 import CoreText
 import AppKit
 import OCR
+import PDFIngest
 
 /// Write a "searchable" copy of a source PDF: every page renders the
 /// original page content unchanged, with an invisible text overlay
@@ -83,13 +84,21 @@ public struct SearchablePDFWriter {
         for i in 0..<cgDoc.numberOfPages {
             // CGPDFDocument is 1-indexed.
             guard let cgPage = cgDoc.page(at: i + 1) else { continue }
-            let mediaBox = cgPage.getBoxRect(.mediaBox)
-            ctx.beginPDFPage(pageInfo(mediaBox: mediaBox))
+            // `drawPDFPage` ignores /Rotate and the new page has none,
+            // so write the page upright: it looks the way the source
+            // does in a viewer, and the OCR boxes (measured on the
+            // upright image) land on their words.
+            let geometry = PDFPageGeometry(page: cgPage)
+            let pageRect = CGRect(origin: .zero, size: geometry.displaySize)
+            ctx.beginPDFPage(pageInfo(mediaBox: pageRect))
+            ctx.saveGState()
+            ctx.concatenate(geometry.toDisplay)
             ctx.drawPDFPage(cgPage)
+            ctx.restoreGState()
             if let obs = observationsByPage[i] {
                 drawInvisibleOverlay(
                     observations: obs,
-                    pageRect: mediaBox,
+                    pageRect: pageRect,
                     in: ctx
                 )
             }

@@ -69,6 +69,21 @@ final class EmbeddedTextGapFillerTests: XCTestCase {
         XCTAssertEqual(embeddedAdds[0].text, "Middle line Vision missed")
     }
 
+    func test_fillsGap_inOneColumn_whenTheOtherColumnWasRead() {
+        let visionObs = [
+            obs("Left column line", at: CGRect(x: 0.08, y: 0.50, width: 0.38, height: 0.020), source: .vision),
+        ]
+        let embedded = [
+            line("Left column line", at: CGRect(x: 0.08, y: 0.50, width: 0.38, height: 0.020)),
+            line("Right column line", at: CGRect(x: 0.54, y: 0.50, width: 0.38, height: 0.020)),
+        ]
+        let merged = EmbeddedTextGapFiller().fill(
+            visionObservations: visionObs,
+            embeddedLines: embedded
+        )
+        XCTAssertEqual(merged.map(\.text).sorted(), ["Left column line", "Right column line"])
+    }
+
     func test_emptyEmbedded_returnsVisionUnchanged() {
         let visionObs = [
             obs("Vision text", at: CGRect(x: 0.10, y: 0.80, width: 0.40, height: 0.020), source: .vision),

@@ -128,16 +128,16 @@ public enum CostEstimator {
                 inputTokens: 7200, outputTokens: 2600
             ))
         case .pageOCRGemini:
-            // Gemini 2.5 Flash: ~1000 input (image tiles bill at
+            // Gemini 3.5 Flash-Lite: ~1000 input (image tiles bill at
             // ~258 tokens/tile vs Claude's ~1500) + ~2000 output.
             // Per-page cost lands around $0.005 vs Sonnet 5.5 ~$0.04
             // — a 400-page book runs ~$2-3.
-            return CloudModel.gemini25Flash.pricing.cost(for: Usage(
+            return CloudModel.gemini35FlashLite.pricing.cost(for: Usage(
                 inputTokens: 1000, outputTokens: 2000
             ))
         case .pageOCRGemini3Preview:
             // Gemini 3 Flash preview: ~25-67% more expensive than
-            // 2.5 Flash at the per-token level. Same token shape on
+            // Flash-Lite at the per-token level. Same token shape on
             // input (image tiles ~258 tokens). Output token count
             // assumes `thinking_level: minimal` — without that pin
             // reasoning would inflate output significantly.
@@ -214,10 +214,10 @@ public enum CostEstimator {
         case postOCRCleanupVision
         case tableExtraction
         case pageOCR
-        /// Gemini 2.5 Flash page-OCR. ~7-10× cheaper per page than
+        /// Gemini 3.5 Flash-Lite page-OCR. ~7-10× cheaper per page than
         /// `.pageOCR` (Sonnet 5.5); same XHTML output schema.
         case pageOCRGemini
-        /// Gemini 3 Flash preview page-OCR. Pricier than 2.5 Flash
+        /// Gemini 3 Flash preview page-OCR. Pricier than Flash-Lite
         /// but with stronger reasoning; thinking pinned to minimal
         /// so output token count stays comparable.
         case pageOCRGemini3Preview
@@ -282,10 +282,10 @@ public enum CostEstimator {
                 feature = .pageOCR
                 label = "Page OCR (whole-page Sonnet)"
                 modelId = CloudModel.sonnet5_5.rawValue
-            case .gemini25Flash:
+            case .gemini35FlashLite:
                 feature = .pageOCRGemini
-                label = "Page OCR (Gemini 2.5 Flash)"
-                modelId = CloudModel.gemini25Flash.rawValue
+                label = "Page OCR (Gemini 3.5 Flash-Lite)"
+                modelId = CloudModel.gemini35FlashLite.rawValue
             case .gemini3FlashPreview:
                 feature = .pageOCRGemini3Preview
                 label = "Page OCR (Gemini 3 Flash preview)"

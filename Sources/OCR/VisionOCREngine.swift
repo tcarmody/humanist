@@ -11,7 +11,7 @@ import Vision
 /// it can't fit into a sentence and discards the whole observation. We
 /// run a second pass with language correction disabled and language
 /// auto-detection on, then merge any pass-2 observations that don't
-/// vertically overlap a pass-1 observation. Pass-1 stays authoritative
+/// cover the same text as a pass-1 observation. Pass-1 stays authoritative
 /// (it benefits from the language model on long lines); pass-2 is a
 /// gap-filler.
 public struct VisionOCREngine: OCREngine {
@@ -32,12 +32,9 @@ public struct VisionOCREngine: OCREngine {
         let primary = try await pass1
         let secondary = try await pass2
 
-        var merged = primary.observations
-        for obs in secondary.observations {
-            if !Self.overlapsAnyVertically(obs, in: merged, threshold: 0.5) {
-                merged.append(obs)
-            }
-        }
+        let merged = Self.merge(
+            primary: primary.observations, secondary: secondary.observations
+        )
 
         let mean: Double
         if merged.isEmpty {
@@ -120,21 +117,17 @@ public struct VisionOCREngine: OCREngine {
 
     // MARK: - merge helpers
 
-    /// True if `candidate` vertically overlaps any observation in
-    /// `existing` by at least `threshold × min-height`. Used to decide
-    /// whether a permissive-pass observation is "new" or already covered
-    /// by the strict pass.
-    static func overlapsAnyVertically(
-        _ candidate: TextObservation,
-        in existing: [TextObservation],
-        threshold: CGFloat
-    ) -> Bool {
-        for obs in existing {
-            let overlap = min(candidate.box.maxY, obs.box.maxY) - max(candidate.box.minY, obs.box.minY)
-            let minH = min(candidate.box.height, obs.box.height)
-            guard minH > 0 else { continue }
-            if overlap >= threshold * minH { return true }
+    /// Add the permissive pass's observations wherever the strict pass
+    /// has nothing covering the same text.
+    static func merge(
+        primary: [TextObservation], secondary: [TextObservation]
+    ) -> [TextObservation] {
+        var merged = primary
+        for candidate in secondary where !merged.contains(where: {
+            candidate.box.coversSameText(as: $0.box, verticalThreshold: 0.5)
+        }) {
+            merged.append(candidate)
         }
-        return false
+        return merged
     }
 }

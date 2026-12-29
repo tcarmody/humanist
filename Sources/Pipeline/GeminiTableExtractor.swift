@@ -28,15 +28,14 @@ public struct GeminiTableExtractor: TableExtractor {
     public var baseURL: URL
     public var requestTimeout: TimeInterval
     /// `generationConfig.thinkingConfig.thinkingLevel`. Pinned to
-    /// `"minimal"` on reasoning-capable Flash variants (3 / 3.5);
-    /// nil on 2.5 Flash. Tables benefit even less from CoT than
+    /// `"minimal"`. Tables benefit even less from CoT than
     /// pure transcription does — the schema is fixed JSON.
     public var thinkingLevel: String?
 
     public init(
         apiKeyProvider: @escaping @Sendable () -> String?,
         budget: CloudCallBudget,
-        model: String = "gemini-2.5-flash",
+        model: String = "gemini-3.5-flash-lite",
         // Tables can carry a lot of cell text; budget output
         // tokens generously. A 10×6 academic table at ~30 chars/
         // cell still fits well under 4K, but multi-paragraph

@@ -9,7 +9,7 @@ import Foundation
 /// Shape differences worth knowing when reading the code:
 ///
 ///   * **Per-model endpoint**: each model has its own URL
-///     (`gemini-2.5-flash:batchGenerateContent`,
+///     (`gemini-3.5-flash-lite:batchGenerateContent`,
 ///     `gemini-3-flash-preview:batchGenerateContent`).
 ///   * **Correlation**: each batch entry carries
 ///     `metadata.key` instead of Anthropic's `custom_id`. We use
