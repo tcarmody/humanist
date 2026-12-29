@@ -157,6 +157,28 @@ final class HighlightColorTests: XCTestCase {
         }
     }
 
+    /// The spacing of a book's source can change after it's highlighted.
+    func test_highlightIsFoundWhenOnlySpacingChanged() async throws {
+        let view = try await page("""
+        <p id='hu-p-0-0'>In the <i>Investigations</i>, and in the
+        <i>Investigations</i>, and more</p>
+        """)
+        let coordinator = WebReaderPane.Coordinator()
+        let mark = Annotation(
+            chapterIdx: 0, paragraphAnchorId: "hu-p-0-0",
+            selectedText: "Investigations\n            , and more",
+            selectionRange: .init(startOffset: 60, endOffset: 96),
+            paragraphFingerprint: "00000000", kind: .highlight
+        )
+        coordinator.pendingChapterHighlights = [mark]
+        coordinator.restoreHighlights(view: view)
+        let shown = try await view.evaluateJavaScript("""
+        Array.from(document.querySelectorAll('.hu-highlight'))
+          .map(function(el) { return el.textContent; }).join('')
+        """) as? String
+        XCTAssertEqual(shown, "Investigations, and more")
+    }
+
     private func page(_ html: String) async throws -> WKWebView {
         let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 400, height: 400))
         view.loadHTMLString(html, baseURL: nil)
