@@ -97,7 +97,7 @@ final class CodeAndCalloutWriterTests: XCTestCase {
 
     func test_metrics_count_inline_code_listings_and_callouts() {
         XCTAssertEqual(
-            CorpusMetrics.removingListings("<p><code>a</code></p><pre><code>b</code></pre>")
+            CorpusMetricsExtractor.removingListings("<p><code>a</code></p><pre><code>b</code></pre>")
                 .components(separatedBy: "<code>").count - 1,
             1
         )

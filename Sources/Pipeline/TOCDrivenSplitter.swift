@@ -503,7 +503,7 @@ public enum TOCDrivenSplitter {
     private static func hasSubstantiveContent(_ blocks: [Block]) -> Bool {
         for block in blocks {
             switch block {
-            case .heading, .paragraph, .figure, .table, .verse:
+            case .heading, .paragraph, .figure, .table, .verse, .code, .callout:
                 return true
             case .anchor:
                 continue

@@ -296,6 +296,11 @@ public struct PageXHTMLParser: Sendable {
             }
         }
 
+        private var isInFootnote: Bool {
+            if case .footnote = currentBlockKind { return true }
+            return false
+        }
+
         private var isInCodeBlock: Bool {
             if case .code = currentBlockKind { return true }
             return false
@@ -427,7 +432,13 @@ public struct PageXHTMLParser: Sendable {
                 }
                 pushInlineFrame(code: true)
             case "p":
-                if inVerseDiv {
+                if isInFootnote {
+                    // `<aside><p>…</p></aside>`: the footnote stays one
+                    // block. Keep a space between its paragraphs.
+                    if !currentRuns.isEmpty || !textBuffer.isEmpty {
+                        textBuffer += " "
+                    }
+                } else if inVerseDiv {
                     // P-Verse-Layout. <p class="line indent-N"> within
                     // a verse div. Extract the indent bucket from the
                     // class string; default to 0 when absent. Other
@@ -445,12 +456,13 @@ public struct PageXHTMLParser: Sendable {
                 startBlock(.heading(level: level))
             case "aside":
                 let cls = attributeDict["class"] ?? ""
-                if cls.contains("footnote") {
+                let epubType = attributeDict["epub:type"] ?? ""
+                if cls.contains("footnote") || epubType.contains("footnote") {
                     let rawId = attributeDict["id"] ?? "unknown"
                     openAsides.append(.footnote)
                     startBlock(.footnote(id: namespacedFootnoteId(rawId)))
                 } else if !isInCallout, let kind = CalloutKind(
-                    classTokens: cls + " " + (attributeDict["epub:type"] ?? "")
+                    classTokens: cls + " " + epubType
                 ) {
                     flushPending()
                     openAsides.append(
@@ -571,6 +583,8 @@ public struct PageXHTMLParser: Sendable {
                     pendingVerseLines = []
                     inVerseDiv = false
                 }
+            case "p" where isInFootnote:
+                break
             case "p", "pre", "h1", "h2", "h3", "h4", "h5", "h6":
                 flushTextBuffer()
                 finalizeBlock()

@@ -72,8 +72,8 @@ public struct InlineRun: Sendable, Equatable, Codable {
         text = try c.decode(String.self, forKey: .text)
         language = try c.decodeIfPresent(BCP47.self, forKey: .language)
         noterefId = try c.decodeIfPresent(String.self, forKey: .noterefId)
-        isItalic = try c.decode(Bool.self, forKey: .isItalic)
-        isBold = try c.decode(Bool.self, forKey: .isBold)
+        isItalic = try c.decodeIfPresent(Bool.self, forKey: .isItalic) ?? false
+        isBold = try c.decodeIfPresent(Bool.self, forKey: .isBold) ?? false
         isCode = try c.decodeIfPresent(Bool.self, forKey: .isCode) ?? false
         rawXHTML = try c.decodeIfPresent(String.self, forKey: .rawXHTML)
         latexFallback = try c.decodeIfPresent(String.self, forKey: .latexFallback)

@@ -234,8 +234,17 @@ struct FixedPitchDetector {
 
     private func textRange(of line: PDFSelection) -> NSRange? {
         guard line.numberOfTextRanges(on: page) == 1 else { return nil }
-        let range = line.range(at: 0, on: page)
-        return range.location == NSNotFound ? nil : range
+        var range = line.range(at: 0, on: page)
+        guard range.location != NSNotFound,
+              NSMaxRange(range) <= pageText.length else { return nil }
+        // PDFKit counts the line break as part of every line but the
+        // page's last; the line's own text leaves it out.
+        while range.length > 0,
+              let last = UnicodeScalar(pageText.character(at: NSMaxRange(range) - 1)),
+              CharacterSet.newlines.contains(last) {
+            range.length -= 1
+        }
+        return range
     }
 
     private func typeSize(of line: PDFSelection) -> CGFloat? {
