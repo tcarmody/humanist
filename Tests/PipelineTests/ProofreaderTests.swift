@@ -187,6 +187,30 @@ final class ProofreaderTests: XCTestCase {
         XCTAssertEqual(found.map(\.text), ["hip"])
     }
 
+    func test_a_paragraph_that_runs_over_a_page_is_checked_on_both() {
+        let before = "<p>Nobody knew why. The ship left port in 1006 with forty</p>"
+        let text = before + "<p>men on board and sailed home.</p>"
+        let lines = reading("left port in 1906 with forty", "men on board and sailed home.")
+        let found = Proofreader.doubts(
+            in: text,
+            ranges: [NSRange(
+                location: (before as NSString).length, length: (text as NSString).length - (before as NSString).length
+            )],
+            carriedOver: NSRange(location: 0, length: (before as NSString).length),
+            vision: lines, second: lines, isKnown: { lexicon.contains($0.lowercased()) }
+        )
+        // "Nobody knew why" is on the page before.
+        XCTAssertEqual(found.map(\.text), ["1006"])
+    }
+
+    func test_the_end_of_a_paragraph_printed_on_the_next_page_is_left_out() {
+        let lines = reading("The ship left port in May with", "12 A HISTORY")
+        XCTAssertEqual(doubts(
+            "<p>The ship left port in May with forty gallant sailormen.</p>",
+            vision: lines, second: lines
+        ).map(\.text), [])
+    }
+
     /// Scores the real thing on proofread scans. Set
     /// HUMANIST_PROOF_IMAGES to a folder of page images and
     /// HUMANIST_PROOF_OUT to a file for the result. HUMANIST_PROOF_TEXT
@@ -236,9 +260,10 @@ final class ProofreaderTests: XCTestCase {
                 }
             }
             let markup = paragraphs.map { "<p>\(XMLEscape.text($0))</p>" }.joined()
-            let found = try await Proofreader().check(
-                markup, ranges: [NSRange(location: 0, length: (markup as NSString).length)],
-                against: image, languages: [.en], isKnown: isKnown
+            let reading = try await Proofreader().read(image, languages: [.en])
+            let found = Proofreader.doubts(
+                in: markup, ranges: [NSRange(location: 0, length: (markup as NSString).length)],
+                vision: reading.vision, second: reading.second, isKnown: isKnown
             )
             let byPlace = Dictionary(found.map { ($0.range.location, $0) }, uniquingKeysWith: { a, _ in a })
             var start = 0

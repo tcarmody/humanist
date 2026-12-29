@@ -361,7 +361,7 @@ public enum PageRefresher {
         return out
     }
 
-    private static func noteAsides(
+    static func noteAsides(
         in xhtml: String
     ) -> [(range: Range<String.Index>, id: String, page: Int)] {
         xhtml.matches(of: #"<aside\b[^>]*\bid="fn-p\d+-[^"]*"[^>]*>[\s\S]*?</aside>"#)

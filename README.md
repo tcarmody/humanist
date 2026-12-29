@@ -119,6 +119,7 @@ Every produced EPUB opens in a five-pane editor:
 - Chapter Manager — spine overview with `epub:type` picker and reorder controls
 
 **Other editor tools:**
+- Proofread Against Scan — reads each page of the original again with two engines, and steps through the words they dispute with the scan enlarged beside each one. Checked pages are remembered in the EPUB
 - Re-OCR Current Page — reads one page again with Apple Vision, Tesseract or Surya 2.5. Pictures stay, notes the reader finds are linked, and paragraphs that run over a page break keep the lines on the other page
 - Re-OCR All Pages — the same for the whole book; pages you have edited are left alone
 - Correction Trail — in books converted by earlier versions, review / apply / revert the suggestions of a cleanup pass that has since been removed
@@ -364,6 +365,7 @@ Humanist writes editor-only JSON files inside `META-INF/` alongside the standard
 | `com.humanist.pagemap.json` | Per-page anchor → chapter file map. Drives PDF/source/preview alignment commands. |
 | `com.humanist.paragraph-map.json` | Per-paragraph anchor → PDF page + bbox. Drives paragraph-level Re-OCR + finer source/preview sync. |
 | `com.humanist.correction-trail.json` | Written by earlier versions only: suggestions of the removed cleanup pass, for the correction-trail review sheet. |
+| `com.humanist.proofread.json` | Pages checked with Proofread Against Scan, each with a fingerprint of its text, so a page that changes counts as unchecked again. |
 | `com.humanist.parsed-toc.json` | Haiku-parsed printed TOC + inferred page offset. Used for nav.xhtml chapter hrefs. |
 
 Standard EPUB readers ignore unknown `META-INF` files, so these round-trip through other tools cleanly.

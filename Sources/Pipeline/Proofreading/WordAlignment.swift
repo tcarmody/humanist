@@ -43,10 +43,13 @@ enum WordAlignment {
                 length: end - start, used: used
             ) {
                 for (offset, range) in fill(
-                    Array(text[start..<end]), Array(reading[gap])
+                    Array(text[start..<end]), Array(reading[gap.range]),
+                    // Words between two matches stand in the same place. At
+                    // a loose end they must also look alike.
+                    limit: gap.isClosed ? 1 : 0.6
                 ).enumerated() {
                     out[start + offset] = range.map {
-                        gap.lowerBound + $0.lowerBound..<gap.lowerBound + $0.upperBound
+                        gap.range.lowerBound + $0.lowerBound..<gap.range.lowerBound + $0.upperBound
                     }
                 }
             }
@@ -87,30 +90,33 @@ enum WordAlignment {
     /// The unused words of the reading that stand where the gap is.
     private static func gap(
         after: Int?, before: Int?, length: Int, used: [Bool]
-    ) -> Range<Int>? {
+    ) -> (range: Range<Int>, isClosed: Bool)? {
         if let after, let before, after < before,
            !used[(after + 1)..<before].contains(true),
            before - after - 1 <= length * 2 + 4 {
-            return after + 1..<before
+            return after + 1 == before ? nil : (after + 1..<before, true)
         }
         let reach = length + 2
         if let after {
             var end = after + 1
             while end < used.count, !used[end], end - after <= reach { end += 1 }
-            if end > after + 1 { return after + 1..<end }
+            if end > after + 1 { return (after + 1..<end, false) }
         }
         if let before {
             var start = before
             while start > 0, !used[start - 1], before - start < reach { start -= 1 }
-            if start < before { return start..<before }
+            if start < before { return (start..<before, false) }
         }
-        return after == nil && before == nil && used.count <= length * 2 + 4
-            && !used.contains(true) && !used.isEmpty ? 0..<used.count : nil
+        guard after == nil, before == nil, used.count <= length * 2 + 4,
+              !used.contains(true), !used.isEmpty else { return nil }
+        return (0..<used.count, false)
     }
 
     /// Compares two short stretches, cheapest pairing first. One word may
     /// stand for two on the other side ("some thing" for "something").
-    private static func fill(_ text: [String], _ reading: [String]) -> [Range<Int>?] {
+    private static func fill(
+        _ text: [String], _ reading: [String], limit: Double
+    ) -> [Range<Int>?] {
         let n = text.count, m = reading.count
         let skip = 0.6
         var cost = [[Double]](
@@ -130,13 +136,16 @@ enum WordAlignment {
                 }
                 offer(1, 0, skip)
                 offer(0, 1, skip)
-                if i < n, j < m { offer(1, 1, difference(text[i], reading[j])) }
-                if i < n, j + 1 < m {
-                    offer(1, 2, 0.2 + difference(text[i], reading[j] + reading[j + 1]))
+                func pair(_ di: Int, _ dj: Int) {
+                    guard i + di <= n, j + dj <= m else { return }
+                    let gap = difference(
+                        text[i..<i + di].joined(), reading[j..<j + dj].joined()
+                    )
+                    if gap <= limit { offer(di, dj, gap + (di + dj > 2 ? 0.2 : 0)) }
                 }
-                if i + 1 < n, j < m {
-                    offer(2, 1, 0.2 + difference(text[i] + text[i + 1], reading[j]))
-                }
+                pair(1, 1)
+                pair(1, 2)
+                pair(2, 1)
             }
         }
         var out = [Range<Int>?](repeating: nil, count: n)

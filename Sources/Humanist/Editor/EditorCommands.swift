@@ -252,9 +252,18 @@ private struct ToolsMenuValidationCommands: View {
 /// operations.
 private struct ToolsMenuReOCRCommands: View {
     var body: some View {
+        EditorProofreadCommand()
         EditorReOCRCurrentPageMenu()
         EditorReOCRPDFSelectionMenu()
         EditorReOCRAllPagesMenu()
+    }
+}
+
+private struct EditorProofreadCommand: View {
+    @FocusedObject private var vm: EditorViewModel?
+    var body: some View {
+        Button("Proofread Against Scan…") { vm?.openProofreading() }
+            .disabled(vm?.canProofread != true)
     }
 }
 

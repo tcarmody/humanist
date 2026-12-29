@@ -1,5 +1,6 @@
 import CoreGraphics
 import Document
+import EPUB
 import Foundation
 import OCR
 
@@ -61,20 +62,31 @@ public struct Proofreader: Sendable {
         self.second = second
     }
 
-    /// The doubtful words in `ranges` of a chapter's markup, in the order
-    /// they stand there.
-    public func check(
-        _ markup: String, ranges: [NSRange], against scan: CGImage,
-        languages: [BCP47], isKnown: Lexicon
-    ) async throws -> [DoubtfulWord] {
+    /// What the readers make of one scanned page. Reading takes a second or
+    /// two; comparing it with the text is quick and can be repeated after
+    /// the text has changed.
+    public struct PageReading: Sendable {
+        let vision: [[ReadWord]]
+        let second: [[ReadWord]]?
+    }
+
+    public func read(_ scan: CGImage, languages: [BCP47]) async throws -> PageReading {
         let hints = OCRHints(languages: languages)
         let first = try await vision.readWords(image: scan, hints: hints)
         try Task.checkCancellation()
         // Tesseract may lack this language. One reading still helps.
         let other = try? await second?.readWords(image: scan, hints: hints)
         try Task.checkCancellation()
-        return Self.doubts(
-            in: markup, ranges: ranges, vision: first, second: other, isKnown: isKnown
+        return PageReading(vision: first, second: other)
+    }
+
+    /// The doubtful words of a page, in the order they stand in `markup`.
+    public static func doubts(
+        in markup: String, page: PageText, reading: PageReading, isKnown: Lexicon
+    ) -> [DoubtfulWord] {
+        doubts(
+            in: markup, ranges: page.own, carriedOver: page.carriedOver,
+            vision: reading.vision, second: reading.second, isKnown: isKnown
         )
     }
 
@@ -82,14 +94,24 @@ public struct Proofreader: Sendable {
     private static let ownReading = 0.985
 
     static func doubts(
-        in markup: String, ranges: [NSRange],
+        in markup: String, ranges: [NSRange], carriedOver: NSRange? = nil,
         vision: [[ReadWord]], second: [[ReadWord]]?, isKnown: Lexicon
     ) -> [DoubtfulWord] {
-        let words = ranges.flatMap { PageWords.words(in: markup, range: $0) }
+        let before = carriedOver.map { PageWords.words(in: markup, range: $0) } ?? []
+        let own = ranges.map { PageWords.words(in: markup, range: $0) }
+        let words = before + own.joined()
         guard !words.isEmpty else { return [] }
         let keys = words.map { PageWords.key($0.text) }
         let a = Reading(vision, for: keys)
         let b = second.map { Reading($0, for: keys) }
+
+        // The start of a paragraph from the page before isn't on this scan,
+        // and neither is the end of one that runs on to the next.
+        let agrees = keys.indices.map { i in
+            !keys[i].isEmpty && (a.words[i]?.key == keys[i] || b?.words[i]?.key == keys[i])
+        }
+        let body = before.count..<(before.count + (own.first?.count ?? 0))
+        let onScan = Self.onScan(agrees, before: before.count, body: body)
 
         let seen = a.words.compactMap(\.self)
         let agreeing = zip(a.words, keys).filter { $0?.key == $1 }.count
@@ -98,7 +120,7 @@ public struct Proofreader: Sendable {
 
         return words.indices.compactMap { i in
             let word = words[i], key = keys[i]
-            guard !key.isEmpty else { return nil }
+            guard !key.isEmpty, onScan(i) else { return nil }
             let others = [a.words[i], b?.words[i]].compactMap(\.self)
             let different = others.filter { $0.key != key }
             let known = isKnown(word.text) || key.contains(where: \.isNumber)
@@ -129,6 +151,22 @@ public struct Proofreader: Sendable {
                 reason: isRead ? .readDifferently : .notInDictionary,
                 canReplace: word.isWhole
             )
+        }
+    }
+
+    /// Words count from the first sure match in the paragraph before, and
+    /// up to the last one in the page's own text. The word next to it may
+    /// be a misread one.
+    private static func onScan(
+        _ agrees: [Bool], before: Int, body: Range<Int>
+    ) -> (Int) -> Bool {
+        func isSure(_ i: Int) -> Bool { i >= 0 && i + 2 < agrees.count && agrees[i...i + 2].allSatisfy(\.self) }
+        let first = (0..<before).first { isSure($0) && $0 + 2 < before }
+        let last = body.last { isSure($0 - 2) && $0 - 2 >= body.lowerBound }
+        return { i in
+            if i < before { return first.map { i >= $0 - 1 } ?? false }
+            if body.contains(i), let last { return i <= last + 1 }
+            return true
         }
     }
 
