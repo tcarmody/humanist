@@ -151,6 +151,12 @@ extension Annotation {
         let text = pageRegions != nil
             ? PDFPageText.flowing(selectedText)
             : selectedText.replacingOccurrences(of: "\u{00AD}", with: "")
+                // An older version of the editor could put a line end
+                // between italics and the comma after them.
+                .replacingOccurrences(
+                    of: #"[ \t]*[\r\n]\s*(?=[,.;:?!)\]\u201D])"#, with: "",
+                    options: .regularExpression
+                )
                 .split(whereSeparator: \.isWhitespace).joined(separator: " ")
         return text.isEmpty ? nil : text
     }

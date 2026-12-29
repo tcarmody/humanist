@@ -36,6 +36,10 @@ final class HighlightColorTests: XCTestCase {
             passage("Call me\n      Ish\u{AD}mael.\n\n  Some years", pdf: false),
             "Call me Ishmael. Some years"
         )
+        XCTAssertEqual(
+            passage("the Investigations\n            , and\n             (which we", pdf: false),
+            "the Investigations, and (which we"
+        )
         XCTAssertNil(passage(" \n", pdf: true))
         XCTAssertNil(passage(nil, pdf: false))
     }
