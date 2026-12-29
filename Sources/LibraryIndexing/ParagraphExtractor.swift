@@ -60,6 +60,47 @@ public enum ParagraphExtractor {
     /// Plain-text paragraphs from one chapter's XHTML, in source
     /// order. Visible for unit tests.
     public static func paragraphs(in xhtml: String) -> [String] {
+        Self.chunks(in: xhtml).map(\.text)
+    }
+
+    /// Element id to scroll to for the chunk at `paragraphIdx`.
+    ///
+    /// `paragraphIdx` counts every chunk extracted here (headings and
+    /// list items too), while the `hu-p-N-M` ids in the XHTML count
+    /// only `<p>` elements, so the id has to be looked up rather than
+    /// built from the number. A chunk without an id, such as most
+    /// headings, resolves to the closest block that has one. Nil when
+    /// the chapter has no such chunk or no ids.
+    public static func anchorID(
+        in xhtml: String, paragraphIdx: Int
+    ) -> String? {
+        let chunks = Self.chunks(in: xhtml)
+        guard chunks.indices.contains(paragraphIdx) else { return nil }
+        let target = chunks[paragraphIdx].range
+        let pattern = "<(?:p|h[1-6]|blockquote|li)\\b[^>]*?\\sid\\s*=\\s*"
+            + "(?:\"([^\"]+)\"|'([^']+)')"
+        guard let regex = try? NSRegularExpression(
+            pattern: pattern, options: [.caseInsensitive]
+        ) else { return nil }
+        let nsText = xhtml as NSString
+        let tags = regex.matches(
+            in: xhtml, range: NSRange(location: 0, length: nsText.length)
+        )
+        let nearest = tags.first {
+            NSLocationInRange($0.range.location, target)
+        } ?? tags.min {
+            abs($0.range.location - target.location)
+                < abs($1.range.location - target.location)
+        }
+        guard let nearest else { return nil }
+        let quoted = nearest.range(at: 1)
+        let id = quoted.location == NSNotFound ? nearest.range(at: 2) : quoted
+        return nsText.substring(with: id)
+    }
+
+    private static func chunks(
+        in xhtml: String
+    ) -> [(text: String, range: NSRange)] {
         // Match every paragraph-bearing element. `[\\s\\S]*?` is the
         // non-greedy any-char (including newlines) match; Swift's
         // NSRegularExpression doesn't accept the inline `s` flag,
@@ -69,7 +110,7 @@ public enum ParagraphExtractor {
             pattern: pattern, options: [.caseInsensitive]
         ) else { return [] }
         let nsText = xhtml as NSString
-        var out: [String] = []
+        var out: [(text: String, range: NSRange)] = []
         let matches = regex.matches(
             in: xhtml,
             range: NSRange(location: 0, length: nsText.length)
@@ -81,7 +122,7 @@ public enum ParagraphExtractor {
             // Skip empty / single-glyph chunks. They're chapter
             // separators or ornaments, not retrieval-worthy text.
             if stripped.count >= 2 {
-                out.append(stripped)
+                out.append((stripped, match.range))
             }
         }
         return out

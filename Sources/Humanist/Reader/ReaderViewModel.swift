@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import EPUB
+import LibraryIndexing
 
 /// R-Reader. Per-window state for the EPUB reader scene.
 ///
@@ -42,11 +43,7 @@ final class ReaderViewModel: ObservableObject {
     /// `jumpToParagraph` when a chat citation chip is tapped
     /// with a paragraph index; consumed by `WebReaderPane`'s
     /// coordinator after the chapter's WKWebView finishes
-    /// loading, then cleared. Anchor IDs follow the
-    /// `hu-p-{chapterIdx}-{paragraphIdx}` convention written by
-    /// `XHTMLWriter` on Humanist-converted EPUBs; third-party
-    /// EPUBs that lack the anchors silently land at the chapter
-    /// top.
+    /// loading, then cleared.
     @Published var pendingScrollAnchor: ScrollAnchor?
 
     /// Current scroll fraction inside the active chapter
@@ -643,15 +640,29 @@ final class ReaderViewModel: ObservableObject {
     /// citation chips that carry a `paragraphIndex`. Loads the
     /// chapter if it isn't already current, then queues a
     /// scroll-to-anchor request that `WebReaderPane`'s coordinator
-    /// flushes once the page finishes loading. Anchor format
-    /// matches `XHTMLWriter`'s `hu-p-{chapterIdx}-{paragraphIdx}`
-    /// convention. Third-party EPUBs without the anchor land
-    /// silently at the chapter top.
+    /// flushes once the page finishes loading. `paragraphIdx` is
+    /// `ParagraphExtractor`'s numbering. Chapters without any
+    /// paragraph ids land at the chapter top.
     func jumpToParagraph(chapterIdx: Int, paragraphIdx: Int) {
         guard let book, !book.spine.isEmpty else { return }
         let clamped = max(0, min(chapterIdx, book.spine.count - 1))
+        guard let xhtml = book.resourcesByID[book.spine[clamped]]?.text,
+              let anchorID = ParagraphExtractor.anchorID(
+                  in: xhtml, paragraphIdx: paragraphIdx
+              )
+        else {
+            jump(toSpineIndex: clamped)
+            return
+        }
+        jumpToAnchor(anchorID, chapterIdx: clamped)
+    }
+
+    /// Jump to an element id in a chapter, such as an annotation's
+    /// stored anchor.
+    func jumpToAnchor(_ anchorID: String, chapterIdx: Int) {
+        guard let book, !book.spine.isEmpty else { return }
+        let clamped = max(0, min(chapterIdx, book.spine.count - 1))
         userHasNavigated = true
-        let anchorID = "hu-p-\(clamped)-\(paragraphIdx)"
         if spineIndex != clamped {
             spineIndex = clamped
             reloadTrigger += 1

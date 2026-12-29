@@ -477,20 +477,11 @@ struct ReaderView: View {
     /// paragraph anchor when present; falls back to chapter
     /// top.
     private func jumpToAnnotation(_ annot: Annotation) {
-        if let anchor = annot.paragraphAnchorId,
-           let paraIdx = parseParagraphIdx(from: anchor) {
-            vm.jumpToParagraph(
-                chapterIdx: annot.chapterIdx, paragraphIdx: paraIdx
-            )
+        if let anchor = annot.paragraphAnchorId {
+            vm.jumpToAnchor(anchor, chapterIdx: annot.chapterIdx)
         } else {
             vm.jump(toSpineIndex: annot.chapterIdx)
         }
-    }
-
-    private func parseParagraphIdx(from anchor: String) -> Int? {
-        let parts = anchor.split(separator: "-")
-        guard parts.count >= 4 else { return nil }
-        return Int(parts[3])
     }
 
     @ViewBuilder
