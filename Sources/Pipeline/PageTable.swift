@@ -91,6 +91,26 @@ public struct PageTable: Sendable, Equatable, Codable {
             .contains(CGPoint(x: line.box.midX, y: line.box.midY))
     }
 
+    // MARK: - Notes
+
+    /// The text of every cell.
+    var texts: [String] {
+        rows.flatMap { $0.map { $0.runs.map(\.text).joined() } }
+    }
+
+    /// Whether the line comes right after the table, and a cell ends with
+    /// the mark. The notes of a table can stand under it, high on a page.
+    func isRightAbove(_ line: TextObservation, mark: String) -> Bool {
+        let gap = box.minY - line.box.midY
+        guard gap > -line.box.height, gap < 3 * line.box.height,
+              min(box.maxX, line.box.maxX) > max(box.minX, line.box.minX)
+        else { return false }
+        let ending = Int(mark).map(PageNotes.raised) ?? mark
+        return texts.contains {
+            PageNotes.withoutClosing($0.trimmingCharacters(in: .whitespaces)).hasSuffix(ending)
+        }
+    }
+
     // MARK: - Reflow
 
     /// The lines outside every table.

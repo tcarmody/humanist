@@ -106,6 +106,56 @@ final class PageNotesTests: XCTestCase {
         XCTAssertEqual(out.footnotes.map(\.marker), ["*"])
     }
 
+    // MARK: - Numbers
+
+    func test_numberedNoteWithARaisedMark_isLinked() {
+        let out = reflow([[
+            line("The price of iron,¹ and of 64¹ others, rose.", y: 0.6),
+            line("1 See the report of 1862.", y: 0.12),
+        ]])
+        XCTAssertEqual(out.footnotes.map(\.marker), ["1"])
+        XCTAssertEqual(text(out.blocks), ["The price of iron,1 and of 641 others, rose."])
+        XCTAssertEqual(out.blocks.flatMap(\.inlineRuns).compactMap(\.noterefId),
+                       ["fn-p0-1", "fn-p0-1"])
+    }
+
+    func test_nextNumber_opensItsOwnNote_evenWithoutAMark() {
+        let out = reflow([[
+            line("The price of iron,¹ and of coal, rose.", y: 0.6),
+            line("1 See the report of 1862.", y: 0.12),
+            line("2 See below.", y: 0.09),
+        ]])
+        XCTAssertEqual(out.footnotes.map(\.marker), ["1"])
+        XCTAssertEqual(text(out.blocks), ["The price of iron,1 and of coal, rose.", "2 See below."])
+    }
+
+    func test_numberedListAtTheFoot_staysInTheText() {
+        let lines = ["We read chapter.1 again.", "1. Iron rose.", "2. Copper fell."]
+        let out = reflow([[
+            line(lines[0], y: 0.6), line(lines[1], y: 0.15), line(lines[2], y: 0.12),
+        ]])
+        XCTAssertTrue(out.footnotes.isEmpty)
+        XCTAssertTrue(text(out.blocks).joined(separator: " ").contains("1. Iron rose."))
+    }
+
+    func test_marksInATable_areLinkedToTheNotesUnderIt() {
+        func cell(_ text: String) -> TableCell { TableCell(runs: [InlineRun(text)]) }
+        let table = PageTable(
+            box: CGRect(x: 0.1, y: 0.6, width: 0.7, height: 0.2),
+            rows: [[cell("Liverpool *"), cell("1,552*")], [cell("London"), cell("64")]]
+        )
+        let out = PDFToEPUBPipeline.reflow(pageResults: [PageObservations(
+            pageIndex: 0, pageBounds: CGSize(width: 612, height: 792),
+            observations: [
+                line("* Estimated.", y: 0.57), line("The trade grew.", y: 0.4),
+            ],
+            tables: [table]
+        )])
+        XCTAssertEqual(out.footnotes.map(\.marker), ["*"])
+        XCTAssertEqual(out.blocks.flatMap(\.inlineRuns).filter { $0.noterefId != nil }.map(\.text),
+                       ["*", "*"])
+    }
+
     // MARK: - Helpers
 
     private func reflow(_ pages: [[TextObservation]]) -> PDFToEPUBPipeline.ReflowOutput {

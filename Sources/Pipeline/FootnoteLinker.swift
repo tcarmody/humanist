@@ -20,6 +20,15 @@ enum FootnoteLinker {
         let marker: String
         let body: String
         let id: String           // "fn-p{page}-{marker}"
+        /// What stands in the text: the marker, or its superscript form.
+        let sign: String
+
+        init(marker: String, body: String, id: String, sign: String? = nil) {
+            self.marker = marker
+            self.body = body
+            self.id = id
+            self.sign = sign ?? marker
+        }
     }
 
     /// Splice noteref runs into a paragraph string. Returns the original
@@ -46,7 +55,7 @@ enum FootnoteLinker {
         while cursor < text.endIndex {
             var nextMatch: (range: Range<String.Index>, fn: Parsed)? = nil
             for fn in sortedMarkers {
-                guard let r = nextInlineMatch(of: fn.marker, in: text, from: cursor) else {
+                guard let r = nextInlineMatch(of: fn.sign, in: text, from: cursor) else {
                     continue
                 }
                 if let cur = nextMatch {
@@ -67,8 +76,10 @@ enum FootnoteLinker {
             // The noteref marker itself doesn't inherit emphasis —
             // the marker is structural, not part of the surrounding
             // body's typographic style.
+            // The link is raised by the style sheet, so a superscript
+            // goes back to an ordinary number.
             runs.append(InlineRun(
-                String(text[m.range]),
+                String(text[m.range].map { PageNotes.plain($0) }),
                 noterefId: m.fn.id
             ))
             cursor = m.range.upperBound
@@ -84,8 +95,8 @@ enum FootnoteLinker {
             : runs
     }
 
-    /// Link the marks in a paragraph or heading to `notes`, and add the
-    /// ids of the notes that were found to `linked`.
+    /// Link the marks in a paragraph, heading, table or caption to `notes`,
+    /// and add the ids of the notes that were found to `linked`.
     static func link(
         _ block: Block, to notes: [Parsed], linked: inout Set<String>
     ) -> Block {
@@ -108,6 +119,16 @@ enum FootnoteLinker {
         case .heading(let level, let old):
             runs = linkRuns(old)
             out = .heading(level: level, runs: runs)
+        case .table(let rows, let caption):
+            let rows = rows.map { row in
+                row.map { cell -> TableCell in
+                    var cell = cell
+                    cell.runs = linkRuns(cell.runs)
+                    return cell
+                }
+            }
+            out = .table(rows: rows, caption: linkRuns(caption))
+            runs = out.inlineRuns
         default:
             return block
         }
@@ -200,16 +221,21 @@ enum FootnoteLinker {
     ///   * The character immediately *after* the marker must be
     ///     whitespace, punctuation, or end-of-string — not a digit
     ///     (so "12" doesn't match marker "1").
-    ///   * Symbolic markers (*, †, …) skip the "preceded by letter"
-    ///     requirement when at the start of a word, since they often
-    ///     appear with a space before — but still require the right-
-    ///     side terminator.
+    ///   * Symbolic markers (*, †, …) may also follow a figure, or a
+    ///     space after a word ("Liverpool *"), but still require the
+    ///     right-side terminator.
+    ///   * A superscript is a marker wherever it follows something, so
+    ///     only a longer number rules it out.
     static func nextInlineMatch(
         of marker: String,
         in text: String,
         from lower: String.Index
     ) -> Range<String.Index>? {
         guard !marker.isEmpty, lower < text.endIndex else { return nil }
+        func isRaisedDigit(_ character: Character) -> Bool {
+            PageNotes.plain(character) != character
+        }
+        let isRaised = marker.allSatisfy(isRaisedDigit)
         var search = lower
         while search < text.endIndex {
             guard let r = text.range(of: marker, options: .literal, range: search..<text.endIndex)
@@ -220,8 +246,11 @@ enum FootnoteLinker {
                 // always a footnote body, not an inline reference.
                 leftOK = false
             } else {
-                let prev = text[text.index(before: r.lowerBound)]
-                if marker.first?.isNumber == true {
+                let before = text.index(before: r.lowerBound)
+                let prev = text[before]
+                if isRaised {
+                    leftOK = !prev.isWhitespace && !isRaisedDigit(prev)
+                } else if marker.first?.isNumber == true {
                     leftOK = prev.isLetter
                         || prev == "."
                         || prev == ","
@@ -236,10 +265,13 @@ enum FootnoteLinker {
                         || prev == "\u{201D}"  // right double quote
                         || prev == "\u{2019}"  // right single quote
                 } else {
-                    // Symbolic marker — may appear after a word with no
-                    // intervening space, OR immediately after a space
-                    // following a word.
-                    leftOK = prev.isLetter || prev == "." || prev == "," || prev == ";"
+                    // Symbolic marker — may appear after a word or figure
+                    // with no intervening space, OR immediately after a
+                    // space following one.
+                    let isSpaced = prev.isWhitespace && before > text.startIndex
+                        && (text[text.index(before: before)].isLetter
+                            || text[text.index(before: before)].isNumber)
+                    leftOK = isSpaced || prev.isLetter || prev.isNumber || prev == "." || prev == "," || prev == ";"
                         || prev == ":" || prev == "!" || prev == "?"
                         || prev == ")" || prev == "]" || prev == "\""
                         || prev == "'" || prev == "\u{201D}" || prev == "\u{2019}"
@@ -250,7 +282,8 @@ enum FootnoteLinker {
                 rightOK = true
             } else {
                 let next = text[r.upperBound]
-                rightOK = next.isWhitespace
+                rightOK = isRaised && !isRaisedDigit(next)
+                    || next.isWhitespace
                     || next == "."
                     || next == ","
                     || next == ";"
