@@ -60,7 +60,23 @@ public enum HTMLWriter {
         if let title = chapter.title, !title.isEmpty {
             out.append("  <h2 class=\"chapter-title\">\(esc(title))</h2>\n")
         }
-        for block in chapter.blocks {
+        renderBlocks(chapter.blocks, into: &out)
+        if !chapter.footnotes.isEmpty {
+            out.append("  <section class=\"notes\">\n")
+            out.append("    <h3>Notes</h3>\n")
+            out.append("    <ol>\n")
+            for fn in chapter.footnotes {
+                let text = renderRuns(fn.runs)
+                out.append("      <li id=\"fn-\(escAttr(fn.id))\">\(text)</li>\n")
+            }
+            out.append("    </ol>\n")
+            out.append("  </section>\n")
+        }
+        out.append("</section>\n")
+    }
+
+    private static func renderBlocks(_ blocks: [Block], into out: inout String) {
+        for block in blocks {
             switch block {
             case .heading(let level, let runs):
                 // Mirror MarkdownWriter: chapter title is h2, in-
@@ -100,20 +116,14 @@ public enum HTMLWriter {
                     out.append("    <p class=\"\(cls)\">\(body)</p>\n")
                 }
                 out.append("  </div>\n")
+            case .code(let text, _):
+                out.append("  <pre><code>\(esc(text))</code></pre>\n")
+            case .callout(let kind, let inner):
+                out.append("  <aside class=\"callout callout-\(kind.rawValue)\">\n")
+                renderBlocks(inner, into: &out)
+                out.append("  </aside>\n")
             }
         }
-        if !chapter.footnotes.isEmpty {
-            out.append("  <section class=\"notes\">\n")
-            out.append("    <h3>Notes</h3>\n")
-            out.append("    <ol>\n")
-            for fn in chapter.footnotes {
-                let text = renderRuns(fn.runs)
-                out.append("      <li id=\"fn-\(escAttr(fn.id))\">\(text)</li>\n")
-            }
-            out.append("    </ol>\n")
-            out.append("  </section>\n")
-        }
-        out.append("</section>\n")
     }
 
     private static func renderTable(rows: [[TableCell]], caption: [InlineRun], into out: inout String) {
@@ -171,7 +181,8 @@ public enum HTMLWriter {
                 out.append("<sup><a href=\"#fn-\(escAttr(id))\">[\(esc(run.text))]</a></sup>")
                 continue
             }
-            let text = esc(run.text)
+            var text = esc(run.text)
+            if run.isCode { text = "<code>\(text)</code>" }
             switch (run.isBold, run.isItalic) {
             case (true, true):   out.append("<strong><em>\(text)</em></strong>")
             case (true, false):  out.append("<strong>\(text)</strong>")
@@ -259,6 +270,14 @@ public enum HTMLWriter {
         em { font-style: italic; }
         strong { font-weight: 600; }
         sup { font-size: 0.75em; }
+        code, pre { font-family: Menlo, Consolas, monospace; hyphens: none; }
+        code { font-size: 0.9em; }
+        pre { margin: 1.5rem 0; padding: 0.8rem 1rem; font-size: 0.85rem; line-height: 1.4; white-space: pre-wrap; overflow-wrap: break-word; background: rgba(127,127,127,0.12); }
+        pre code { font-size: inherit; }
+        aside.callout { margin: 1.5rem 0; padding: 0.8rem 1rem; border-left: 4px solid #4a78b5; background: rgba(127,127,127,0.1); }
+        aside.callout-tip { border-left-color: #2e8b57; }
+        aside.callout-warning { border-left-color: #c0562b; }
+        aside.callout-sidebar { border-left-color: var(--muted); }
         figure { margin: 1.5rem 0; text-align: center; }
         .figure-placeholder {
           padding: 1rem; border: 1px dashed var(--border);

@@ -43,94 +43,108 @@ struct XHTMLWriter {
 
         var body = ""
         var paraIdx = 0
-        for (blockIndex, block) in chapter.blocks.enumerated() {
-            switch block {
-            case .heading(let level, let runs):
-                let n = max(1, min(level, 6))
-                let idAttr: String
-                if let anchorId = subsectionAnchors[blockIndex], !anchorId.isEmpty {
-                    idAttr = " id=\"\(XMLEscape.attribute(anchorId))\""
-                } else {
-                    idAttr = ""
-                }
-                body += "<h\(n)\(idAttr)>\(renderRuns(runs, parentLanguage: defaultLanguage))</h\(n)>\n"
-            case .paragraph(let runs):
-                let pid = "hu-p-\(chapterIndex)-\(paraIdx)"
-                paraIdx += 1
-                body += "<p id=\"\(XMLEscape.attribute(pid))\">\(renderRuns(runs, parentLanguage: defaultLanguage))</p>\n"
-            case .anchor(let id, let label):
-                // Empty span — invisible in normal rendering. The
-                // editor's IntersectionObserver targets `[id^="hu-page-"]`
-                // for back-sync; readers honor epub:type="pagebreak"
-                // for "skip to page N" navigation.
-                let idAttr = XMLEscape.attribute(id)
-                let labelAttr = XMLEscape.attribute(label)
-                var extra = ""
-                if let partner = facingPageMap[id] {
-                    extra = " data-facing-page=\"\(XMLEscape.attribute(partner))\""
-                }
-                body += "<span id=\"\(idAttr)\" epub:type=\"pagebreak\" role=\"doc-pagebreak\" aria-label=\"\(labelAttr)\"\(extra)></span>\n"
-            case .figure(let assetId, let alt, let caption):
-                // Skip silently when the asset is missing — chapter
-                // splitting filters assets to only those referenced,
-                // but a stale block can outlive its asset (e.g. tests
-                // that build chapters by hand). Better an empty body
-                // than a broken `<img>` tag with a dead src.
-                guard let asset = assetIndex[assetId] else { continue }
-                let href = "../images/\(asset.id).\(asset.fileExtension)"
-                let hrefAttr = XMLEscape.attribute(href)
-                let altAttr = XMLEscape.attribute(alt)
-                var imgAttrs = "src=\"\(hrefAttr)\" alt=\"\(altAttr)\""
-                if let size = asset.intrinsicSize {
-                    imgAttrs += " width=\"\(Int(size.width))\""
-                    imgAttrs += " height=\"\(Int(size.height))\""
-                }
-                body += "<figure>"
-                body += "<img \(imgAttrs)/>"
-                if !caption.isEmpty {
-                    body += "<figcaption>"
-                    body += renderRuns(caption, parentLanguage: defaultLanguage)
-                    body += "</figcaption>"
-                }
-                // P-Diagram-Description Tier 2/3. When the Cloud
-                // diagram extractor produced a description and/or
-                // labels for this figure, emit them inside a
-                // `<aside hidden epub:type="aside">` so the
-                // chat / search indexer (which chunks paragraph-
-                // shaped XHTML) picks them up automatically, but
-                // EPUB readers don't render them. The `hidden`
-                // attribute + book.css `aside.hu-figure-metadata
-                // { display: none }` rule both contribute (defense
-                // in depth — old readers respect one but not the
-                // other).
-                if let metadata = chapter.figureMetadata[assetId],
-                   metadata.hasIndexableContent {
-                    body += renderFigureMetadataAside(metadata)
-                }
-                body += "</figure>\n"
-            case .table(let rows, let caption):
-                body += renderTable(
-                    rows: rows, caption: caption,
-                    defaultLanguage: defaultLanguage
-                )
-            case .verse(let lines):
-                // P-Verse-Layout. Emit <div class="verse"> with one
-                // <p class="line indent-N"> per visual line. CSS in
-                // book.css maps each indent bucket to a padding-left
-                // that scales with the reader's font size.
-                body += "<div class=\"verse\">\n"
-                for line in lines {
-                    let cls = line.indent > 0
-                        ? "line indent-\(line.indent)"
-                        : "line"
-                    let runs = renderRuns(
-                        line.runs, parentLanguage: defaultLanguage
+        var codeIdx = 0
+        func append(_ blocks: [Block], subsectionAnchors: [Int: String]) {
+            for (blockIndex, block) in blocks.enumerated() {
+                switch block {
+                case .heading(let level, let runs):
+                    let n = max(1, min(level, 6))
+                    let idAttr: String
+                    if let anchorId = subsectionAnchors[blockIndex], !anchorId.isEmpty {
+                        idAttr = " id=\"\(XMLEscape.attribute(anchorId))\""
+                    } else {
+                        idAttr = ""
+                    }
+                    body += "<h\(n)\(idAttr)>\(renderRuns(runs, parentLanguage: defaultLanguage))</h\(n)>\n"
+                case .paragraph(let runs):
+                    let pid = "hu-p-\(chapterIndex)-\(paraIdx)"
+                    paraIdx += 1
+                    body += "<p id=\"\(XMLEscape.attribute(pid))\">\(renderRuns(runs, parentLanguage: defaultLanguage))</p>\n"
+                case .anchor(let id, let label):
+                    // Empty span — invisible in normal rendering. The
+                    // editor's IntersectionObserver targets `[id^="hu-page-"]`
+                    // for back-sync; readers honor epub:type="pagebreak"
+                    // for "skip to page N" navigation.
+                    let idAttr = XMLEscape.attribute(id)
+                    let labelAttr = XMLEscape.attribute(label)
+                    var extra = ""
+                    if let partner = facingPageMap[id] {
+                        extra = " data-facing-page=\"\(XMLEscape.attribute(partner))\""
+                    }
+                    body += "<span id=\"\(idAttr)\" epub:type=\"pagebreak\" role=\"doc-pagebreak\" aria-label=\"\(labelAttr)\"\(extra)></span>\n"
+                case .figure(let assetId, let alt, let caption):
+                    // Skip silently when the asset is missing — chapter
+                    // splitting filters assets to only those referenced,
+                    // but a stale block can outlive its asset (e.g. tests
+                    // that build chapters by hand). Better an empty body
+                    // than a broken `<img>` tag with a dead src.
+                    guard let asset = assetIndex[assetId] else { continue }
+                    let href = "../images/\(asset.id).\(asset.fileExtension)"
+                    let hrefAttr = XMLEscape.attribute(href)
+                    let altAttr = XMLEscape.attribute(alt)
+                    var imgAttrs = "src=\"\(hrefAttr)\" alt=\"\(altAttr)\""
+                    if let size = asset.intrinsicSize {
+                        imgAttrs += " width=\"\(Int(size.width))\""
+                        imgAttrs += " height=\"\(Int(size.height))\""
+                    }
+                    body += "<figure>"
+                    body += "<img \(imgAttrs)/>"
+                    if !caption.isEmpty {
+                        body += "<figcaption>"
+                        body += renderRuns(caption, parentLanguage: defaultLanguage)
+                        body += "</figcaption>"
+                    }
+                    // P-Diagram-Description Tier 2/3. When the Cloud
+                    // diagram extractor produced a description and/or
+                    // labels for this figure, emit them inside a
+                    // `<aside hidden epub:type="aside">` so the
+                    // chat / search indexer (which chunks paragraph-
+                    // shaped XHTML) picks them up automatically, but
+                    // EPUB readers don't render them. The `hidden`
+                    // attribute + book.css `aside.hu-figure-metadata
+                    // { display: none }` rule both contribute (defense
+                    // in depth — old readers respect one but not the
+                    // other).
+                    if let metadata = chapter.figureMetadata[assetId],
+                       metadata.hasIndexableContent {
+                        body += renderFigureMetadataAside(metadata)
+                    }
+                    body += "</figure>\n"
+                case .table(let rows, let caption):
+                    body += renderTable(
+                        rows: rows, caption: caption,
+                        defaultLanguage: defaultLanguage
                     )
-                    body += "<p class=\"\(cls)\">\(runs)</p>\n"
+                case .verse(let lines):
+                    // P-Verse-Layout. Emit <div class="verse"> with one
+                    // <p class="line indent-N"> per visual line. CSS in
+                    // book.css maps each indent bucket to a padding-left
+                    // that scales with the reader's font size.
+                    body += "<div class=\"verse\">\n"
+                    for line in lines {
+                        let cls = line.indent > 0
+                            ? "line indent-\(line.indent)"
+                            : "line"
+                        let runs = renderRuns(
+                            line.runs, parentLanguage: defaultLanguage
+                        )
+                        body += "<p class=\"\(cls)\">\(runs)</p>\n"
+                    }
+                    body += "</div>\n"
+                case .code(let text, let language):
+                    body += CodeMarkup.block(
+                        text, language: language,
+                        id: "hu-code-\(chapterIndex)-\(codeIdx)"
+                    )
+                    codeIdx += 1
+                case .callout(let kind, let inner):
+                    body += CodeMarkup.calloutOpen(kind)
+                    append(inner, subsectionAnchors: [:])
+                    body += CodeMarkup.calloutClose
                 }
-                body += "</div>\n"
             }
         }
+        append(chapter.blocks, subsectionAnchors: subsectionAnchors)
 
         // Footnote popups. Asides are display:none in book.css; readers
         // (Apple Books, Thorium) hoist them into a popover when the
@@ -300,6 +314,7 @@ struct XHTMLWriter {
     /// nesting matches what most authoring tools emit.
     private func wrapEmphasis(_ inner: String, run: InlineRun) -> String {
         var s = inner
+        if run.isCode { s = "<code>\(s)</code>" }
         if run.isItalic { s = "<em>\(s)</em>" }
         if run.isBold { s = "<strong>\(s)</strong>" }
         return s

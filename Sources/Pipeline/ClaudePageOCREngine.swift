@@ -367,7 +367,9 @@ public struct ClaudePageOCREngine: PageOCREngine, Sendable {
         - Return ONLY the XHTML fragment. No <html>, <head>, <body>, no doctype, \
         no preface, no quoting, no commentary.
         - Use plain Unicode characters everywhere. Do NOT use HTML entities like \
-        &nbsp;, &mdash;, &amp;quot;, etc. — output the actual character.
+        &nbsp;, &mdash;, &amp;quot;, etc. — output the actual character. The only \
+        exceptions are the three characters XML reserves: write a literal & as \
+        &amp;, < as &lt; and > as &gt;. This matters most inside code.
 
         ELEMENTS YOU MAY USE:
         - <p> for body paragraphs.
@@ -423,6 +425,31 @@ public struct ClaudePageOCREngine: PageOCREngine, Sendable {
         - Never emit LaTeX delimiters (`$`, `$$`, `\\(`, `\\[`). They render \
         as plain text in EPUB readers and produce visibly broken output.
 
+        CODE (programming books; set in a fixed-width font):
+        - A listing, or a terminal session on its own lines: \
+        <pre><code>…</code></pre>. Keep every line break and the exact leading \
+        spaces of every line. Never join lines, drop hyphens or straighten \
+        anything. When the language is obvious, name it: \
+        <pre><code class="language-python">.
+        - Code inside a sentence (function names, commands, paths, literals): \
+        <code>…</code>.
+        - In both, transcribe character for character, with straight quotes \
+        and plain hyphens unless the page clearly shows others.
+        - Leave out line numbers printed beside a listing.
+        - Ordinary prose that merely looks typewritten (typescripts, letters, \
+        screenplays) is NOT code.
+
+        CALLOUT BOXES (a note, tip, warning or short sidebar set apart from \
+        the text by a frame, a tinted background or an icon):
+        - Wrap the contents in <aside class="callout KIND">…</aside>, where KIND \
+        is note, tip, warning or sidebar. Go by the box's label or icon; use \
+        note when unsure. Cautions count as warning.
+        - Inside, use <p>, <pre> and the inline elements as usual. A printed \
+        title goes first as <p><strong>…</strong></p>, never as a heading.
+        - Place the box where it falls in reading order, between whole \
+        paragraphs. Do not describe an icon.
+        - Block quotations and epigraphs are NOT callouts.
+
         COMPLEX-LAYOUT RULES (apply ONLY when a page has clearly parallel \
         text streams running side by side — books like Derrida's *Glas*, \
         bilingual editions with verso/recto streams, Talmud-style commentaries \
@@ -440,7 +467,8 @@ public struct ClaudePageOCREngine: PageOCREngine, Sendable {
         - Do NOT split into streams on these (they are intra-stream structure, \
         not parallel streams): a horizontal rule separating body text from \
         footnotes, the footnote section itself at the bottom of a page, \
-        block quotations, indented passages, or a single-column page where \
+        block quotations, indented passages, callout boxes (see above), or a \
+        single-column page where \
         text simply wraps. Single-column pages produce no <section data-stream> \
         wrappers — emit paragraphs at the top level as usual.
 

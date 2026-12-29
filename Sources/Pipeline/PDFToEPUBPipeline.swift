@@ -636,7 +636,12 @@ public actor PDFToEPUBPipeline {
             // garblings. Same posture as the italic-skip guard
             // for prose: don't "correct" what isn't broken.
             return block
-        case .anchor, .figure, .table:
+        case .callout(let kind, let inner):
+            return .callout(
+                kind: kind,
+                blocks: applyDictionaryToBlocks(inner, corrector: corrector)
+            )
+        case .anchor, .figure, .table, .code:
             return block
         }
     }
@@ -663,7 +668,7 @@ public actor PDFToEPUBPipeline {
         corrector: DictionaryCorrector
     ) -> InlineRun? {
         guard runs.count == 1 else { return nil }
-        if runs[0].isItalic { return nil }
+        if runs[0].isItalic || runs[0].isCode { return nil }
         let original = runs[0].text
         let corrected = corrector.correct(original)
         guard corrected != original else { return nil }
@@ -2554,6 +2559,11 @@ public actor PDFToEPUBPipeline {
                     let text = line.runs.map(\.text).joined()
                     out += "      [\(j)] indent=\(line.indent): \(text)\n"
                 }
+            case .code(let text, _):
+                out += "[\(i)] CODE\n\(text)\n"
+            case .callout(let kind, let inner):
+                out += "[\(i)] CALLOUT \(kind.rawValue) blocks=\(inner.count): "
+                    + block.plainText + "\n"
             }
             out += "\n"
         }
@@ -2615,6 +2625,23 @@ public actor PDFToEPUBPipeline {
                 continue
             }
 
+            // Joining runs of different styles would drop one of the
+            // styles, so keep them as neighbours instead.
+            if let last = prevRuns.last, let first = runs.first,
+               !last.hasSameStyle(as: first) {
+                var tail = last
+                if bridgeKind == .softHyphen {
+                    tail.text = String(
+                        lastPrevText.trimmingCharacters(in: .whitespaces).dropLast()
+                    )
+                } else if lastPrevText.last?.isWhitespace != true,
+                          firstNewText.first?.isWhitespace != true {
+                    tail.text += " "
+                }
+                out[prevIndex] = .paragraph(runs: Array(prevRuns.dropLast()) + [tail] + runs)
+                continue
+            }
+
             let mergedTail: String
             switch bridgeKind {
             case .softHyphen:
@@ -2631,7 +2658,8 @@ public actor PDFToEPUBPipeline {
                 language: lastRun?.language,
                 noterefId: lastRun?.noterefId,
                 isItalic: lastRun?.isItalic ?? false,
-                isBold: lastRun?.isBold ?? false
+                isBold: lastRun?.isBold ?? false,
+                isCode: lastRun?.isCode ?? false
             )
             combinedRuns.append(contentsOf: runs.dropFirst())
 
@@ -2661,6 +2689,9 @@ public actor PDFToEPUBPipeline {
         // *across* a stanza. Return false so the verse block
         // becomes a hard boundary.
         case .verse: return false
+        // Same for a listing or a box: "…as follows" and the text after
+        // the listing are separate paragraphs.
+        case .code, .callout: return false
         }
     }
 

@@ -235,6 +235,8 @@ final class RegionAwareReflowTableTests: XCTestCase {
             case .figure:    return "f"
             case .table:     return "t"
             case .verse:     return "v"
+            case .code: return "c"
+            case .callout: return "b"
             }
         }
         XCTAssertFalse(kinds.contains("t"),

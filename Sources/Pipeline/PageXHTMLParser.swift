@@ -28,6 +28,10 @@ import Document
 ///     inside these elements still serialize as plain text. Future
 ///     work to add `InlineRun.style`.
 ///   * `<span lang="XX">` / `<span xml:lang="XX">` → `InlineRun.language`
+///   * `<code>` → `InlineRun.isCode`; `<pre>` → `Block.code`, with
+///     `language-x` read from the class of either element
+///   * `<aside class="callout note|tip|warning|sidebar">` →
+///     `Block.callout`
 ///   * Anything else: passes through as plain text with surrounding
 ///     siblings.
 ///
@@ -101,7 +105,7 @@ public struct PageXHTMLParser: Sendable {
     /// tells the model to use Unicode directly, but Sonnet and
     /// Gemini both occasionally slip and emit HTML entities anyway.
     static func preprocess(_ s: String) -> String {
-        var out = s
+        var out = escapeCodeMarkup(s)
         let replacements: [(String, String)] = [
             ("&nbsp;",   "\u{00A0}"),
             ("&mdash;",  "\u{2014}"),
@@ -132,7 +136,48 @@ public struct PageXHTMLParser: Sendable {
         // xmlns attribute from any `<math …>` open tag; the writer
         // re-adds the canonical MathML namespace when it emits.
         out = stripMathXmlns(out)
+        return escapeBareAmpersands(out)
+    }
+
+    /// Escape a `<` that a model copied into `<pre>` or `<code>` as is.
+    /// One `a < b` or `vector<int>` would otherwise make the page
+    /// invalid and cost it all of its structure. Tags the output format
+    /// allows inside code are left alone.
+    static func escapeCodeMarkup(_ s: String) -> String {
+        guard s.contains("<code") || s.contains("<pre"),
+              let elements = try? NSRegularExpression(
+                pattern: #"<(pre|code)\b[^>]*>([\s\S]*?)</\1>"#
+              ) else { return s }
+        let bareBracket =
+            #"<(?!/?(?:code|pre|em|strong|b|i|br|span)(?:\s[^<>]*)?/?>)"#
+        var out = s
+        let whole = NSRange(s.startIndex..., in: s)
+        // Back to front, so earlier ranges stay valid.
+        for match in elements.matches(in: s, range: whole).reversed() {
+            guard let range = Range(match.range(at: 2), in: out) else { continue }
+            let escaped = out[range].replacingOccurrences(
+                of: bareBracket, with: "&lt;", options: .regularExpression
+            )
+            out.replaceSubrange(range, with: escaped)
+        }
         return out
+    }
+
+    /// Escape every `&` that doesn't start an entity XML knows.
+    static func escapeBareAmpersands(_ s: String) -> String {
+        s.replacingOccurrences(
+            of: "&(?!(?:amp|lt|gt|quot|apos|#[0-9]+|#x[0-9A-Fa-f]+);)",
+            with: "&amp;", options: .regularExpression
+        )
+    }
+
+    /// `python` from `class="language-python"`.
+    static func codeLanguage(from cls: String) -> String? {
+        for token in cls.split(separator: " ") where token.hasPrefix("language-") {
+            let name = token.dropFirst("language-".count)
+            if !name.isEmpty { return String(name) }
+        }
+        return nil
     }
 
     /// Remove `xmlns="…"` attributes on `<math>` open tags. Other
@@ -205,6 +250,8 @@ public struct PageXHTMLParser: Sendable {
             /// verse-div's pending-lines buffer instead of becoming
             /// its own `Block` immediately.
             case verseLine(indent: Int)
+            /// Everything inside `<pre>`, whitespace included.
+            case code
         }
 
         struct InlineFrame {
@@ -212,6 +259,7 @@ public struct PageXHTMLParser: Sendable {
             var noterefId: String?
             var isItalic: Bool = false
             var isBold: Bool = false
+            var isCode: Bool = false
         }
 
         var currentBlockKind: BlockKind?
@@ -227,6 +275,36 @@ public struct PageXHTMLParser: Sendable {
         /// `Block.verse(lines:)`.
         var inVerseDiv: Bool = false
         var pendingVerseLines: [VerseLine] = []
+
+        /// Language named on the open `<pre>` or its `<code>`.
+        var pendingCodeLanguage: String?
+
+        /// Open `<aside>` elements, so each close tag ends the right one.
+        /// A callout remembers how many blocks came before it; those that
+        /// follow become its contents.
+        enum OpenAside {
+            case footnote
+            case callout(kind: CalloutKind, firstBlock: Int)
+            case unknown
+        }
+        var openAsides: [OpenAside] = []
+
+        var isInCallout: Bool {
+            openAsides.contains {
+                if case .callout = $0 { return true }
+                return false
+            }
+        }
+
+        private var isInFootnote: Bool {
+            if case .footnote = currentBlockKind { return true }
+            return false
+        }
+
+        private var isInCodeBlock: Bool {
+            if case .code = currentBlockKind { return true }
+            return false
+        }
 
         /// Stream-id stack for `<section data-stream="…">`. Empty
         /// stack = top level (primary content). When a non-`main`
@@ -343,8 +421,24 @@ public struct PageXHTMLParser: Sendable {
                 // contained block-level elements parse normally.
                 // No inline frame because <div> wraps block content,
                 // not inline.
+            case "pre":
+                startBlock(.code)
+                pendingCodeLanguage = PageXHTMLParser
+                    .codeLanguage(from: attributeDict["class"] ?? "")
+            case "code":
+                if isInCodeBlock, pendingCodeLanguage == nil {
+                    pendingCodeLanguage = PageXHTMLParser
+                        .codeLanguage(from: attributeDict["class"] ?? "")
+                }
+                pushInlineFrame(code: true)
             case "p":
-                if inVerseDiv {
+                if isInFootnote {
+                    // `<aside><p>…</p></aside>`: the footnote stays one
+                    // block. Keep a space between its paragraphs.
+                    if !currentRuns.isEmpty || !textBuffer.isEmpty {
+                        textBuffer += " "
+                    }
+                } else if inVerseDiv {
                     // P-Verse-Layout. <p class="line indent-N"> within
                     // a verse div. Extract the indent bucket from the
                     // class string; default to 0 when absent. Other
@@ -362,10 +456,20 @@ public struct PageXHTMLParser: Sendable {
                 startBlock(.heading(level: level))
             case "aside":
                 let cls = attributeDict["class"] ?? ""
-                if cls.contains("footnote") {
+                let epubType = attributeDict["epub:type"] ?? ""
+                if cls.contains("footnote") || epubType.contains("footnote") {
                     let rawId = attributeDict["id"] ?? "unknown"
+                    openAsides.append(.footnote)
                     startBlock(.footnote(id: namespacedFootnoteId(rawId)))
+                } else if !isInCallout, let kind = CalloutKind(
+                    classTokens: cls + " " + epubType
+                ) {
+                    flushPending()
+                    openAsides.append(
+                        .callout(kind: kind, firstBlock: blocks.count)
+                    )
                 } else {
+                    openAsides.append(.unknown)
                     // Unknown aside — push an inline frame so the
                     // closing tag balances; treat content as inline.
                     pushInlineFrame()
@@ -479,18 +583,29 @@ public struct PageXHTMLParser: Sendable {
                     pendingVerseLines = []
                     inVerseDiv = false
                 }
-            case "p", "h1", "h2", "h3", "h4", "h5", "h6":
+            case "p" where isInFootnote:
+                break
+            case "p", "pre", "h1", "h2", "h3", "h4", "h5", "h6":
                 flushTextBuffer()
                 finalizeBlock()
             case "aside":
-                if case .footnote = currentBlockKind {
+                switch openAsides.popLast() {
+                case .callout(let kind, let firstBlock):
+                    flushPending()
+                    let inner = Array(blocks[firstBlock...])
+                    blocks.removeSubrange(firstBlock...)
+                    if !inner.isEmpty {
+                        blocks.append(.callout(kind: kind, blocks: inner))
+                    }
+                case .footnote, .unknown, nil:
                     flushTextBuffer()
-                    finalizeBlock()
-                } else if !inlineStack.isEmpty {
-                    flushTextBuffer()
-                    inlineStack.removeLast()
+                    if case .footnote = currentBlockKind {
+                        finalizeBlock()
+                    } else if !inlineStack.isEmpty {
+                        inlineStack.removeLast()
+                    }
                 }
-            case "em", "i", "strong", "b", "span", "a":
+            case "em", "i", "strong", "b", "span", "a", "code":
                 flushTextBuffer()
                 if !inlineStack.isEmpty { inlineStack.removeLast() }
             case "br":
@@ -526,7 +641,13 @@ public struct PageXHTMLParser: Sendable {
             }
             // Drop characters that fall outside any block context —
             // those are usually whitespace between block elements.
-            guard currentBlockKind != nil else { return }
+            if currentBlockKind == nil {
+                // Text placed straight inside a callout, with no <p>.
+                guard isInCallout,
+                      string.contains(where: { !$0.isWhitespace })
+                else { return }
+                currentBlockKind = .paragraph
+            }
             textBuffer += string
         }
 
@@ -536,7 +657,8 @@ public struct PageXHTMLParser: Sendable {
             language: BCP47? = nil,
             noterefId: String? = nil,
             italic: Bool = false,
-            bold: Bool = false
+            bold: Bool = false,
+            code: Bool = false
         ) {
             // Flush any pending text under the *previous* frame
             // before switching, so a `<span>` partway through a
@@ -550,7 +672,8 @@ public struct PageXHTMLParser: Sendable {
                 // `<em>` produces both italic + bold on the inner
                 // run, matching how readers render bold-italic.
                 isItalic: parent.isItalic || italic,
-                isBold: parent.isBold || bold
+                isBold: parent.isBold || bold,
+                isCode: parent.isCode || code
             ))
         }
 
@@ -576,7 +699,8 @@ public struct PageXHTMLParser: Sendable {
                 language: frame.language,
                 noterefId: frame.noterefId,
                 isItalic: frame.isItalic,
-                isBold: frame.isBold
+                isBold: frame.isBold,
+                isCode: frame.isCode
             ))
             textBuffer = ""
         }
@@ -587,6 +711,7 @@ public struct PageXHTMLParser: Sendable {
                 currentRuns = []
                 inlineStack = []
                 textBuffer = ""
+                pendingCodeLanguage = nil
             }
             guard let kind = currentBlockKind else { return }
             // Drop blocks with only whitespace content.
@@ -610,7 +735,21 @@ public struct PageXHTMLParser: Sendable {
             case .paragraph:
                 blocks.append(.paragraph(runs: runs))
             case .heading(let level):
-                blocks.append(.heading(level: level, runs: runs))
+                if isInCallout {
+                    // A box title. As a heading it could start a chapter.
+                    blocks.append(.paragraph(runs: runs.map { run in
+                        var bold = run
+                        bold.isBold = true
+                        return bold
+                    }))
+                } else {
+                    blocks.append(.heading(level: level, runs: runs))
+                }
+            case .code:
+                blocks.append(.code(
+                    text: joined.trimmingBlankEdges(),
+                    language: pendingCodeLanguage
+                ))
             case .footnote(let id):
                 let (marker, body) = splitMarker(from: runs)
                 footnotes.append(Footnote(
@@ -667,19 +806,8 @@ public struct PageXHTMLParser: Sendable {
                    // rawXHTML runs are opaque — never merge them
                    // with neighbours (the merge would drop the
                    // markup) and never merge anything into them.
-                   last.rawXHTML == nil,
-                   run.rawXHTML == nil,
-                   last.language == run.language,
-                   last.noterefId == run.noterefId,
-                   last.isItalic == run.isItalic,
-                   last.isBold == run.isBold {
-                    out[out.count - 1] = InlineRun(
-                        last.text + run.text,
-                        language: last.language,
-                        noterefId: last.noterefId,
-                        isItalic: last.isItalic,
-                        isBold: last.isBold
-                    )
+                   last.hasSameStyle(as: run) {
+                    out[out.count - 1].text += run.text
                 } else {
                     out.append(run)
                 }
@@ -712,13 +840,24 @@ public struct PageXHTMLParser: Sendable {
             if bodyTextInFirstRun.isEmpty {
                 body.removeFirst()
             } else {
-                body[0] = InlineRun(
-                    bodyTextInFirstRun,
-                    language: firstRun.language,
-                    noterefId: firstRun.noterefId
-                )
+                body[0].text = bodyTextInFirstRun
             }
             return (marker, body)
         }
+    }
+}
+
+extension String {
+    /// Drop blank lines at both ends and spaces after the last line.
+    /// The first line's indentation stays: in a listing it matters.
+    func trimmingBlankEdges() -> String {
+        var lines = components(separatedBy: "\n")
+        let isBlank: (String) -> Bool = { $0.allSatisfy(\.isWhitespace) }
+        while let first = lines.first, isBlank(first) { lines.removeFirst() }
+        while let last = lines.last, isBlank(last) { lines.removeLast() }
+        while lines.last?.last?.isWhitespace == true {
+            lines[lines.count - 1].removeLast()
+        }
+        return lines.joined(separator: "\n")
     }
 }

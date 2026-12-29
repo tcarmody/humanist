@@ -79,6 +79,12 @@ public enum XHTMLFragmentRenderer {
                     out += "</p>"
                 }
                 out += "</div>\n"
+            case .code(let text, let codeLanguage):
+                out += CodeMarkup.block(text, language: codeLanguage)
+            case .callout(let kind, let inner):
+                out += CodeMarkup.calloutOpen(kind)
+                out += render(blocks: inner, language: language)
+                out += CodeMarkup.calloutClose
             }
         }
         return out
@@ -88,7 +94,11 @@ public enum XHTMLFragmentRenderer {
     /// container element. Matches `XHTMLWriter.renderRuns`.
     static func renderRuns(_ runs: [InlineRun], parentLanguage: BCP47) -> String {
         runs.map { run in
-            let escaped = XMLEscape.text(run.text)
+            if let raw = run.rawXHTML, !raw.isEmpty { return raw }
+            var escaped = XMLEscape.text(run.text)
+            if run.isCode { escaped = "<code>\(escaped)</code>" }
+            if run.isItalic { escaped = "<em>\(escaped)</em>" }
+            if run.isBold { escaped = "<strong>\(escaped)</strong>" }
             if let id = run.noterefId {
                 let href = XMLEscape.attribute("#" + id)
                 let inner: String

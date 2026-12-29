@@ -47,7 +47,19 @@ public enum MarkdownWriter {
             out.append(escapeForLine(title))
             out.append("\n\n")
         }
-        for block in chapter.blocks {
+        renderBlocks(chapter.blocks, into: &out)
+        if !chapter.footnotes.isEmpty {
+            for fn in chapter.footnotes {
+                let text = fn.runs.map(\.text).joined()
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                out.append("[^\(fn.marker)]: \(escapeForLine(text))\n")
+            }
+            out.append("\n")
+        }
+    }
+
+    private static func renderBlocks(_ blocks: [Block], into out: inout String) {
+        for block in blocks {
             switch block {
             case .heading(let level, let runs):
                 // Chapter title rendered as H2 above; in-chapter
@@ -103,16 +115,50 @@ public enum MarkdownWriter {
                     out.append("  \n")
                 }
                 out.append("\n")
+            case .code(let text, let language):
+                let fence = String(
+                    repeating: "`",
+                    count: max(3, longestBacktickRun(in: text) + 1)
+                )
+                out.append("\(fence)\(language ?? "")\n\(text)\n\(fence)\n\n")
+            case .callout(let kind, let inner):
+                var body = ""
+                renderBlocks(inner, into: &body)
+                while body.last?.isNewline == true { body.removeLast() }
+                guard !body.isEmpty else { continue }
+                // GitHub and Obsidian draw `[!NOTE]` as a labelled box.
+                // Neither has a sidebar, so that one is a plain quote.
+                if kind != .sidebar {
+                    out.append("> [!\(kind.rawValue.uppercased())]\n")
+                }
+                for line in body.components(separatedBy: "\n") {
+                    out.append(line.isEmpty ? ">\n" : "> \(line)\n")
+                }
+                out.append("\n")
             }
         }
-        if !chapter.footnotes.isEmpty {
-            for fn in chapter.footnotes {
-                let text = fn.runs.map(\.text).joined()
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                out.append("[^\(fn.marker)]: \(escapeForLine(text))\n")
-            }
-            out.append("\n")
+    }
+
+    private static func longestBacktickRun(in text: String) -> Int {
+        var longest = 0
+        var current = 0
+        for character in text {
+            current = character == "`" ? current + 1 : 0
+            longest = max(longest, current)
         }
+        return longest
+    }
+
+    /// Inline code, fenced so backticks inside it survive.
+    private static func inlineCode(_ text: String) -> String {
+        let inner = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !inner.isEmpty else { return text }
+        let fence = String(repeating: "`", count: longestBacktickRun(in: inner) + 1)
+        let pad = inner.hasPrefix("`") || inner.hasSuffix("`") ? " " : ""
+        // Spaces at the edges belong to the sentence, not the code.
+        let lead = String(text.prefix(while: \.isWhitespace))
+        let trail = String(text.reversed().prefix(while: \.isWhitespace).reversed())
+        return lead + fence + pad + inner + pad + fence + trail
     }
 
     /// Render a table as a Markdown table. First row → header
@@ -192,7 +238,10 @@ public enum MarkdownWriter {
                 out.append(isDisplay ? "$$\(latex)$$" : "$\(latex)$")
                 continue
             }
-            out.append(applyEmphasis(run.text, italic: run.isItalic, bold: run.isBold))
+            out.append(applyEmphasis(
+                run.isCode ? inlineCode(run.text) : run.text,
+                italic: run.isItalic, bold: run.isBold
+            ))
         }
         return out
     }

@@ -9310,6 +9310,12 @@ invariant.
 
 #### Q-Code-Preservation (Tier 1, newly elevated 2026-05-12)
 
+**Built 2026-12-29.** IR, all writers, both page-OCR prompts and
+Markdown/HTML/Word import, plus detection the plan below didn't
+foresee: in PDFs with a text layer, `FixedPitchDetector` measures
+character spacing, since PDFKit loses font names. Still open: scans
+read by Vision, Tesseract or Surya. The corpus has not been re-run.
+
 Surfaced by the corpus harness's first mini-run + full 17-book
 run: we emit **0% of the `<code>` and `<pre>` tags** the
 publisher EPUBs have. Inline code (function names, file paths,
@@ -9400,6 +9406,10 @@ indentation-based split heuristic with corpus regression
 testing.
 
 #### Q-Callout-Boxes (Tier 2, surfaced 2026-05-12)
+
+**Built 2026-12-29** for page OCR (Claude and Gemini) and Markdown
+import. Still open: PDFs read without page OCR, where a box shows
+only as narrower, smaller text.
 
 O'Reilly tech books emit ~10-30 `<aside epub:type="note">`
 callout boxes per book — tip / note / warning / example

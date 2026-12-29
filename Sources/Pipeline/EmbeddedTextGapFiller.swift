@@ -3,6 +3,16 @@ import CoreGraphics
 import OCR
 import PDFIngest
 
+extension TextObservation {
+    /// A line of the PDF's own text layer.
+    init(_ line: EmbeddedTextExtractor.Line, confidence: Double) {
+        self.init(
+            text: line.text, confidence: confidence, box: line.box,
+            source: .embedded, fixedPitch: line.fixedPitch
+        )
+    }
+}
+
 /// Compare-don't-replace merge of Vision OCR observations and the PDF's
 /// embedded text layer.
 ///
@@ -35,12 +45,9 @@ struct EmbeddedTextGapFiller {
                               threshold: verticalOverlapThreshold) {
                 continue
             }
-            merged.append(TextObservation(
-                text: line.text,
-                confidence: 0.5,  // synthetic — neither Vision-confident nor obviously wrong
-                box: line.box,
-                source: .embedded
-            ))
+            // Synthetic confidence: neither Vision-confident nor obviously
+            // wrong.
+            merged.append(TextObservation(line, confidence: 0.5))
         }
         return merged
     }

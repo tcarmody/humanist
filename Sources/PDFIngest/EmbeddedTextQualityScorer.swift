@@ -87,6 +87,46 @@ public struct EmbeddedTextQualityScorer: Sendable {
         score(text: text, expectedLanguages: [])
     }
 
+    /// Score a page's lines. Code is judged only for broken characters:
+    /// `for (i = 0; ...)` is full of one-letter words and isn't in any
+    /// language, yet the text is exactly right.
+    public func score(
+        lines: [EmbeddedTextExtractor.Line], expectedLanguages: [String]
+    ) -> Score {
+        let all = lines.map(\.text).joined(separator: " ")
+        let prose = lines.filter { line in
+            if case .line = line.fixedPitch { return false }
+            return true
+        }
+        guard prose.count < lines.count else {
+            return score(text: all, expectedLanguages: expectedLanguages)
+        }
+        let text = prose.map(\.text).joined(separator: " ")
+        var result = score(text: text, expectedLanguages: expectedLanguages)
+        let scalars = all.unicodeScalars
+        let mojibake = Double(scalars.lazy.filter(Self.isMojibake).count)
+            / Double(max(1, scalars.count))
+        // A caption or two between listings is too little to name a
+        // language from, so it isn't held against the page.
+        let hasProse = result.totalCharCount >= minCharsForTrust
+        let quality = hasProse
+            ? max(0, 1 - 2 * result.singleCharWordRatio) * result.languageConfidence
+            : 1
+        result.mojibakeRatio = mojibake
+        result.combined = max(0, 1 - 4 * mojibake) * quality
+        result.totalCharCount = scalars.count
+        result.totalWordCount = all.split(whereSeparator: \.isWhitespace).count
+        let languageFits = !hasProse
+            || result.languageConfidence >= minLanguageConfidence
+            && (expectedLanguages.isEmpty || result.dominantLanguage.map {
+                Self.languageMatches(detected: $0, expected: expectedLanguages)
+            } ?? true)
+        result.verdict = result.combined >= trustThreshold
+            && scalars.count >= minCharsForTrust && languageFits
+            ? .trust : .reocr
+        return result
+    }
+
     /// Score with optional language hints. When `expectedLanguages`
     /// is non-empty, a language mismatch downgrades the verdict to
     /// `.reocr`. Hints are BCP-47 primary subtags; case-insensitive.

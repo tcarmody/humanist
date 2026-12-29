@@ -59,6 +59,7 @@ Each PDF job runs through:
 - **Post-OCR Haiku cleanup** (optional) — fixes character-level errors (ligatures, missing diacritics, long-s) on low-quality regions. Text-only or multimodal (sends the region image alongside the OCR text).
 - **Layout-aware reflow** — Surya classifies regions as text / heading / footnote / figure / table / caption; reflow respects the classification, repairs cross-page hyphenation, and normalizes typography (ligatures, dashes, smart quotes).
 - **Figure extraction** — `.picture` and `.formula` regions raster-cropped into `OEBPS/images/`; cover-image detection for page-0 dominant figures.
+- **Code and callout boxes** — listings keep their line breaks and indentation as `<pre><code>`, and code words inside sentences become `<code>`. In born-digital PDFs this is measured from character spacing, on-device and free; for scans it needs whole-page page-OCR. Whole-page page-OCR also keeps note, tip, warning, and sidebar boxes as `<aside>`.
 - **Table extraction** — Surya `TableRecPredictor` (or Claude Sonnet under Cloud mode) with an X/Y heuristic fallback; emits proper `<table>` with `<thead>`/`<tbody>`/merged cells.
 - **Footnote linking** — EPUB 3 popup notes: `<aside epub:type="footnote">` + `<a epub:type="noteref">`, so e-readers pop them up in place.
 - **Printed-TOC parsing** (optional, one Haiku call) — extracts the printed table of contents into authoritative chapter titles and nav.xhtml entries.

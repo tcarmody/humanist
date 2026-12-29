@@ -20,6 +20,10 @@ public struct InlineRun: Sendable, Equatable, Codable {
     /// Bold emphasis. Rendered as `<strong>` in XHTML, `**…**` in
     /// Markdown, plain text in `.txt`.
     public var isBold: Bool
+    /// Inline code: a function name, path or command set in a fixed-width
+    /// font. Rendered as `<code>` in XHTML and backticks in Markdown.
+    /// Prose clean-up must leave the text alone.
+    public var isCode: Bool
     /// Opaque XHTML markup to emit verbatim instead of escaping
     /// `text`. Used by the page-OCR parser to pass `<math>…</math>`
     /// MathML through to the EPUB without flattening it into
@@ -47,6 +51,7 @@ public struct InlineRun: Sendable, Equatable, Codable {
         noterefId: String? = nil,
         isItalic: Bool = false,
         isBold: Bool = false,
+        isCode: Bool = false,
         rawXHTML: String? = nil,
         latexFallback: String? = nil
     ) {
@@ -55,7 +60,32 @@ public struct InlineRun: Sendable, Equatable, Codable {
         self.noterefId = noterefId
         self.isItalic = isItalic
         self.isBold = isBold
+        self.isCode = isCode
         self.rawXHTML = rawXHTML
         self.latexFallback = latexFallback
+    }
+
+    /// Written out so pages saved before `isCode` existed still load
+    /// when a conversion is resumed.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        text = try c.decode(String.self, forKey: .text)
+        language = try c.decodeIfPresent(BCP47.self, forKey: .language)
+        noterefId = try c.decodeIfPresent(String.self, forKey: .noterefId)
+        isItalic = try c.decodeIfPresent(Bool.self, forKey: .isItalic) ?? false
+        isBold = try c.decodeIfPresent(Bool.self, forKey: .isBold) ?? false
+        isCode = try c.decodeIfPresent(Bool.self, forKey: .isCode) ?? false
+        rawXHTML = try c.decodeIfPresent(String.self, forKey: .rawXHTML)
+        latexFallback = try c.decodeIfPresent(String.self, forKey: .latexFallback)
+    }
+
+    /// True when the two runs differ only in text, so they can be joined
+    /// without losing anything. Runs with raw markup never match.
+    public func hasSameStyle(as other: InlineRun) -> Bool {
+        rawXHTML == nil && other.rawXHTML == nil
+            && latexFallback == nil && other.latexFallback == nil
+            && language == other.language && noterefId == other.noterefId
+            && isItalic == other.isItalic && isBold == other.isBold
+            && isCode == other.isCode
     }
 }

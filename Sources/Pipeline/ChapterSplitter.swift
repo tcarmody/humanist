@@ -524,6 +524,9 @@ public enum ChapterSplitter {
                         .isEmpty
                 }
                 if any { return true }
+            case .code, .callout:
+                if !b.plainText.trimmingCharacters(in: .whitespacesAndNewlines)
+                    .isEmpty { return true }
             }
         }
         return false
@@ -566,39 +569,7 @@ public enum ChapterSplitter {
     /// orphaned footnotes (referenced from a different chapter, or
     /// not referenced at all) belong elsewhere or get dropped.
     private static func collectNoterefIds(in blocks: [Block]) -> Set<String> {
-        var ids = Set<String>()
-        for block in blocks {
-            switch block {
-            case .heading(_, let runs), .paragraph(let runs):
-                for r in runs {
-                    if let id = r.noterefId { ids.insert(id) }
-                }
-            case .figure(_, _, let caption):
-                for r in caption {
-                    if let id = r.noterefId { ids.insert(id) }
-                }
-            case .table(let rows, let caption):
-                for r in caption {
-                    if let id = r.noterefId { ids.insert(id) }
-                }
-                for row in rows {
-                    for cell in row {
-                        for r in cell.runs {
-                            if let id = r.noterefId { ids.insert(id) }
-                        }
-                    }
-                }
-            case .verse(let lines):
-                for line in lines {
-                    for r in line.runs {
-                        if let id = r.noterefId { ids.insert(id) }
-                    }
-                }
-            case .anchor:
-                continue
-            }
-        }
-        return ids
+        Set(blocks.flatMap { $0.inlineRuns.compactMap(\.noterefId) })
     }
 
     /// All `figureAssetId` values referenced by figure blocks in

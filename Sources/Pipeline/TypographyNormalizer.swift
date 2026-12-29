@@ -78,20 +78,20 @@ public enum TypographyNormalizer {
                 VerseLine(runs: normalizeRuns(line.runs), indent: line.indent)
             }
             return .verse(lines: normalizedLines)
-        case .anchor:
+        case .callout(let kind, let blocks):
+            return .callout(kind: kind, blocks: normalize(blocks))
+        // "--flag" must not become an em dash.
+        case .anchor, .code:
             return block
         }
     }
 
     private static func normalizeRuns(_ runs: [InlineRun]) -> [InlineRun] {
         runs.map { run in
-            InlineRun(
-                normalize(run.text),
-                language: run.language,
-                noterefId: run.noterefId,
-                isItalic: run.isItalic,
-                isBold: run.isBold
-            )
+            if run.isCode { return run }
+            var normalized = run
+            normalized.text = normalize(run.text)
+            return normalized
         }
     }
 

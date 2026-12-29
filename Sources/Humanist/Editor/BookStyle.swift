@@ -96,6 +96,15 @@ public enum BookCSSBuilder {
         th, td { border: 1px solid #ccc; padding: 0.3em 0.5em; text-align: left; vertical-align: top; }
         th { background: #f5f5f5; font-weight: bold; }
         caption { font-size: 0.85em; font-style: italic; margin-bottom: 0.4em; }
+        code, pre { font-family: Menlo, Consolas, monospace; hyphens: none; }
+        code { font-size: 0.9em; }
+        pre { margin: 1em 0; padding: 0.6em 0.8em; font-size: 0.85em; line-height: 1.35; text-align: left; white-space: pre-wrap; overflow-wrap: break-word; background: rgba(127, 127, 127, 0.12); }
+        pre code { font-size: inherit; }
+        aside.callout { margin: 1em 0; padding: 0.6em 0.9em; border-left: 0.25em solid #4a78b5; background: rgba(127, 127, 127, 0.1); }
+        aside.callout-tip { border-left-color: #2e8b57; }
+        aside.callout-warning { border-left-color: #c0562b; }
+        aside.callout-sidebar { border-left-color: #888; }
+        aside.callout p { text-indent: 0; }
         """
 
     // MARK: - rendering

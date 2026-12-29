@@ -102,9 +102,8 @@ extension PDFToEPUBPipeline {
         let expectedLanguages = options.languages.map(\.rawValue)
         let (extracted, quality) = autoreleasepool { () -> ((lines: [EmbeddedTextExtractor.Line], diagnostics: EmbeddedTextExtractor.Diagnostics), EmbeddedTextQualityScorer.Score) in
             let e = embeddedExtractor.extract(from: pdf, pageIndex: i)
-            let combined = e.lines.map(\.text).joined(separator: " ")
             let q = qualityScorer.score(
-                text: combined, expectedLanguages: expectedLanguages
+                lines: e.lines, expectedLanguages: expectedLanguages
             )
             return (e, q)
         }
@@ -137,12 +136,7 @@ extension PDFToEPUBPipeline {
             // Bbox lookup hits PDFKit page accessor (autoreleased).
             let trustResult = autoreleasepool { () -> (obs: [TextObservation], bounds: CGSize) in
                 let obs = extracted.lines.map { line in
-                    TextObservation(
-                        text: line.text,
-                        confidence: 0.95,
-                        box: line.box,
-                        source: .embedded
-                    )
+                    TextObservation(line, confidence: 0.95)
                 }
                 let bounds: CGSize
                 if let pdfPage = pdf.document.page(at: i) {

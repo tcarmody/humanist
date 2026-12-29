@@ -4,7 +4,7 @@ import EPUB
 
 /// Pulls paragraph-level chunks out of an EPUB's spine. Each chunk is
 /// the visible text inside one `<p>`, `<h1>`–`<h6>`, `<blockquote>`,
-/// or `<li>` element, with inner tags stripped and a small named-
+/// `<li>` or `<pre class="hu-code">` element, with inner tags stripped and a small named-
 /// entity decode applied (same posture as `BookChatViewModel.stripTags`).
 ///
 /// Whitespace-only or single-character chunks are dropped — they don't
@@ -117,7 +117,7 @@ public enum ParagraphExtractor {
     private static func blockIDs(
         in xhtml: String
     ) -> [(location: Int, id: String)] {
-        let pattern = "<(?:p|h[1-6]|blockquote|li)\\b[^>]*?\\sid\\s*=\\s*"
+        let pattern = "<(?:p|h[1-6]|blockquote|li|pre)\\b[^>]*?\\sid\\s*=\\s*"
             + "(?:\"([^\"]+)\"|'([^']+)')"
         guard let regex = try? NSRegularExpression(
             pattern: pattern, options: [.caseInsensitive]
@@ -164,7 +164,11 @@ public enum ParagraphExtractor {
         // non-greedy any-char (including newlines) match; Swift's
         // NSRegularExpression doesn't accept the inline `s` flag,
         // so the explicit char class stands in.
-        let pattern = "<(p|h[1-6]|blockquote|li)\\b[^>]*>([\\s\\S]*?)</\\1>"
+        //
+        // Listings count only when this app wrote them (`hu-code`).
+        // Taking every `<pre>` would renumber the chunks of publisher
+        // books, and saved indexes refer to chunks by number.
+        let pattern = "<(p|h[1-6]|blockquote|li|pre(?=[^>]*\\bhu-code\\b))\\b[^>]*>([\\s\\S]*?)</\\1>"
         guard let regex = try? NSRegularExpression(
             pattern: pattern, options: [.caseInsensitive]
         ) else { return [] }

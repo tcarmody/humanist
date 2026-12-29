@@ -123,7 +123,13 @@ public struct AppleFoundationModelClassifier: SemanticChapterClassifier {
                 if collected.count >= maxChars {
                     return String(collected.prefix(maxChars))
                 }
-            case .anchor, .figure, .table:
+            case .callout:
+                if !collected.isEmpty { collected += " " }
+                collected += block.plainText
+                if collected.count >= maxChars {
+                    return String(collected.prefix(maxChars))
+                }
+            case .anchor, .figure, .table, .code:
                 continue
             }
         }

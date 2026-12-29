@@ -213,7 +213,9 @@ public struct ClaudeCoherenceAnalyzer: Sendable {
                     return cellTexts + caption.map(\.text)
                 case .verse(let lines):
                     return lines.flatMap { $0.runs.map(\.text) }
-                case .anchor:
+                case .callout:
+                    return block.inlineRuns.map(\.text)
+                case .anchor, .code:
                     return []
                 }
             }
@@ -331,7 +333,12 @@ public struct ClaudeCoherenceAnalyzer: Sendable {
                 )
             }
             return .verse(lines: updatedLines)
-        case .anchor:
+        case .callout(let kind, let blocks):
+            return .callout(
+                kind: kind,
+                blocks: blocks.map { applyToBlock($0, accepted: accepted) }
+            )
+        case .anchor, .code:
             return block
         }
     }
@@ -345,7 +352,9 @@ public struct ClaudeCoherenceAnalyzer: Sendable {
             // prose the OCR-fix dictionary applies to. Rewriting
             // it would also strand the `rawXHTML` / `latexFallback`
             // markup if a substitution happened to match.
-            if run.rawXHTML != nil { return run }
+            // Code isn't prose either: an identifier is spelled the way
+            // it is spelled.
+            if run.rawXHTML != nil || run.isCode { return run }
             var t = run.text
             for sug in accepted {
                 t = t.replacingOccurrences(of: sug.wrong, with: sug.right)

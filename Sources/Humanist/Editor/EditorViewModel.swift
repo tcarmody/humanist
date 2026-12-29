@@ -1001,6 +1001,10 @@ final class EditorViewModel: ObservableObject {
                     let pad = String(repeating: " ", count: line.indent * 2)
                     lines.append(pad + line.runs.map(\.text).joined())
                 }
+            case .code(let text, _):
+                lines.append(text)
+            case .callout(_, let inner):
+                lines.append(paragraphPlainText(inner))
             case .anchor:
                 continue
             }

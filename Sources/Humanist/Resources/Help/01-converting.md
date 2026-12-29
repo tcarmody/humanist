@@ -64,3 +64,5 @@ Every conversion produces six sibling files:
 - `<basename>.searchable.pdf` — your source PDF with an invisible OCR text overlay; Cmd+F searchable, visually identical
 
 The launcher splits these into two toggles: **`.txt + .md`** (on by default) and **`.html + .docx`** (off by default). All siblings stay in sync when you save edits in the editor.
+
+**Code and callout boxes.** Program listings keep their line breaks and indentation, and code words inside sentences are marked as code. PDFs made from digital text need no AI for this. For scans, turn on **Whole-page OCR**, which also keeps note, tip, warning, and sidebar boxes apart from the text around them.

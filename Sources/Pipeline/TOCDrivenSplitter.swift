@@ -503,7 +503,7 @@ public enum TOCDrivenSplitter {
     private static func hasSubstantiveContent(_ blocks: [Block]) -> Bool {
         for block in blocks {
             switch block {
-            case .heading, .paragraph, .figure, .table, .verse:
+            case .heading, .paragraph, .figure, .table, .verse, .code, .callout:
                 return true
             case .anchor:
                 continue
@@ -538,33 +538,7 @@ public enum TOCDrivenSplitter {
     }
 
     private static func collectNoterefIds(in blocks: [Block]) -> Set<String> {
-        var ids = Set<String>()
-        for block in blocks {
-            switch block {
-            case .heading(_, let runs), .paragraph(let runs):
-                for r in runs { if let id = r.noterefId { ids.insert(id) } }
-            case .figure(_, _, let caption):
-                for r in caption { if let id = r.noterefId { ids.insert(id) } }
-            case .table(let rows, let caption):
-                for r in caption { if let id = r.noterefId { ids.insert(id) } }
-                for row in rows {
-                    for cell in row {
-                        for r in cell.runs {
-                            if let id = r.noterefId { ids.insert(id) }
-                        }
-                    }
-                }
-            case .verse(let lines):
-                for line in lines {
-                    for r in line.runs {
-                        if let id = r.noterefId { ids.insert(id) }
-                    }
-                }
-            case .anchor:
-                continue
-            }
-        }
-        return ids
+        Set(blocks.flatMap { $0.inlineRuns.compactMap(\.noterefId) })
     }
 
     private static func collectFigureAssetIds(in blocks: [Block]) -> Set<String> {
