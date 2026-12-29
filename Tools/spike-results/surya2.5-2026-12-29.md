@@ -31,3 +31,12 @@ Encyclopaedia Britannica 11th ed. (two close columns), Babbage's
   60-word passage. Nothing in the output marks these.
 - If Python is killed, `llama-server` keeps running. The sidecar stops
   such leftovers the next time it starts.
+
+## As built into Humanist
+
+`compare-corpus --mode surya-2.5` on the same pages: 4.7% of characters
+and 7.6% of words wrong, against 8.4% and 12.6% for `local`. It counts
+capitals and dot leaders, so its numbers are higher than those above;
+the converter itself loses nothing measurable. 86% of table cells are
+right, with no false tables. 12 s a page, four pages at a time, and up
+to about 8 GB of memory in all.

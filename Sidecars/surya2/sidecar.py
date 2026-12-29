@@ -45,6 +45,7 @@ _reply_lock = threading.Lock()
 _start_lock = threading.Lock()
 _work_lock = threading.Lock()
 _in_flight = 0
+_images: set[str] = set()
 _last_work = time.monotonic()
 _manager = None
 
@@ -174,6 +175,7 @@ def read_page(path: str) -> dict:
 
 def handle(request: dict) -> None:
     global _in_flight, _last_work
+    image = request.get("image_path")
     try:
         if request["op"] == "start":
             manager()
@@ -187,6 +189,7 @@ def handle(request: dict) -> None:
     reply({"id": request["id"], **answer})
     with _work_lock:
         _in_flight -= 1
+        _images.discard(image)
         _last_work = time.monotonic()
 
 
@@ -209,7 +212,15 @@ def main() -> None:
     while (request := read_request()) is not None:
         with _work_lock:
             _in_flight += 1
+            if "image_path" in request:
+                _images.add(request["image_path"])
         workers.submit(handle, request)
+    # Humanist deletes its page images itself, unless it was stopped
+    # while they were being read.
+    with _work_lock:
+        for image in _images:
+            if Path(image).name.startswith("surya2-"):
+                Path(image).unlink(missing_ok=True)
     shut_down()
 
 

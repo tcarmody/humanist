@@ -192,7 +192,7 @@ Capitals and accents are ignored. Each run first indexes books that are new or c
 The CLI inherits the same external dependencies as the SwiftUI app, with the same setup model — install when you need them, skip when you don't:
 
 - **Surya** (optional) — `uv tool install 'surya-ocr>=0.17,<0.20'` (pinned below the Surya 2 rewrite). Without it, the cascade falls back to Vision-only.
-- **Surya 2.5** (optional) — for `--surya-2.5`. Separate from the Surya above. The app shows the install command: OCR Engine → Surya 2.5.
+- **Surya 2.5** (optional) — for `--surya-2.5`. Separate from the Surya above. The app shows the install command: OCR Engine → Surya 2.5. `--surya-2.5` works from the source folder or the copy inside the app; the lone file that `install-cli.sh` installs cannot find its helper script yet.
 - **Tesseract** (optional) — `brew install tesseract tesseract-lang`. Without it, the classical-script tier of the cascade is unavailable.
 - **epubcheck** (optional) — `brew install epubcheck`. Required for `humanist-cli validate`.
 - **Anthropic API key** (optional) — set `ANTHROPIC_API_KEY` for Cloud features.
