@@ -105,6 +105,56 @@ final class PageTableTests: XCTestCase {
         XCTAssertNotNil(PageTable(table([["a", "b"], ["c", "d"]]), observations: []))
     }
 
+    func test_a_half_empty_grid_is_rejected() {
+        XCTAssertNil(PageTable.rows(from: table([["a", ""], ["", "d"]])))
+        XCTAssertNotNil(PageTable.rows(from: table([["a", "b"], ["", "d"]])))
+    }
+
+    // MARK: - Second reading
+
+    /// Answers the whole page with one table and a smaller image, a
+    /// crop, with another.
+    private struct TwoStepReader: TableReader {
+        let pageWidth: Int
+        let page: [RecognizedTable]
+        let crop: [RecognizedTable]
+        func tables(in image: CGImage, languages: [BCP47]) async throws -> [RecognizedTable] {
+            image.width == pageWidth ? page : crop
+        }
+    }
+
+    private func blankImage() throws -> CGImage {
+        let context = try XCTUnwrap(CGContext(
+            data: nil, width: 1000, height: 1000, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+        ))
+        return try XCTUnwrap(context.makeImage())
+    }
+
+    func test_the_enlarged_reading_wins_and_is_placed_on_the_page() async throws {
+        let rough = table([["a", "b"], ["c", "d"]],
+                          in: CGRect(x: 0.12, y: 0.42, width: 0.26, height: 0.16))
+        let better = table(landings, in: CGRect(x: 0, y: 0, width: 1, height: 0.5))
+        let reader = TwoStepReader(pageWidth: 1000, page: [rough], crop: [better])
+        let tables = await PageTableReader(reader: reader, languages: [.en])
+            .tables(in: try blankImage(), observations: [])
+        XCTAssertEqual(tables.map(\.rows.count), [3])
+        // The crop covers 0.10...0.40 across and 0.40...0.60 up.
+        let box = try XCTUnwrap(tables.first).box
+        XCTAssertEqual(box.minX, 0.10, accuracy: 0.003)
+        XCTAssertEqual(box.minY, 0.40, accuracy: 0.003)
+        XCTAssertEqual(box.maxX, 0.40, accuracy: 0.003)
+        XCTAssertEqual(box.maxY, 0.50, accuracy: 0.003)
+    }
+
+    func test_the_first_reading_is_kept_when_the_crop_shows_no_table() async throws {
+        let reader = TwoStepReader(pageWidth: 1000, page: [table(landings)], crop: [])
+        let tables = await PageTableReader(reader: reader, languages: [.en])
+            .tables(in: try blankImage(), observations: [])
+        XCTAssertEqual(tables.map(\.rows.count), [3])
+    }
+
     // MARK: - Placement
 
     func test_table_replaces_its_lines_between_the_paragraphs() throws {

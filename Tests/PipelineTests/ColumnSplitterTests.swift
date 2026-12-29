@@ -114,6 +114,68 @@ final class ColumnSplitterTests: XCTestCase {
         XCTAssertEqual(groups.count, 1, "Banner-over-single-column shouldn't split")
     }
 
+    // MARK: - Narrow gutters
+
+    /// Two columns of `rows` lines with a gap of 1% of the page, as in
+    /// the eleventh Britannica. `skip` leaves room for other lines.
+    private func closeColumns(rows: Int = 30, skip: Set<Int> = []) -> [TextObservation] {
+        (0..<rows).filter { !skip.contains($0) }.flatMap { i -> [TextObservation] in
+            let y = 0.90 - CGFloat(i) * 0.028
+            // Every seventh line ends a paragraph and stops short.
+            let width: CGFloat = i % 7 == 6 ? 0.20 : 0.44
+            return [
+                obs("L\(i)", at: CGRect(x: 0.05, y: y, width: width, height: 0.02)),
+                obs("R\(i)", at: CGRect(x: 0.505, y: y, width: width, height: 0.02)),
+            ]
+        }
+    }
+
+    private func names(_ groups: [[TextObservation]]) -> [[String]] {
+        groups.map { $0.sorted { $0.box.midY > $1.box.midY }.map(\.text) }
+    }
+
+    func test_narrowGutter_underRunningHead_splits() {
+        let head = obs("HARBOUR", at: CGRect(x: 0.42, y: 0.95, width: 0.16, height: 0.02))
+        let groups = names(ColumnSplitter().split([head] + closeColumns()))
+        XCTAssertEqual(groups, [
+            ["HARBOUR"], (0..<30).map { "L\($0)" }, (0..<30).map { "R\($0)" },
+        ])
+    }
+
+    func test_narrowGutter_joinedLine_staysInTheLeftColumn() {
+        let joined = obs("joined", at: CGRect(x: 0.05, y: 0.62, width: 0.89, height: 0.02))
+        let groups = names(ColumnSplitter().split(closeColumns(skip: [10]) + [joined]))
+        XCTAssertEqual(groups.count, 2)
+        XCTAssertEqual(groups[0][10], "joined")
+        XCTAssertFalse(groups[1].contains("joined"))
+    }
+
+    func test_narrowGutter_headingMidPage_readsColumnsAboveItFirst() {
+        let heading = obs("Table I", at: CGRect(x: 0.43, y: 0.62, width: 0.14, height: 0.02))
+        let groups = names(ColumnSplitter().split(closeColumns(skip: [10]) + [heading]))
+        XCTAssertEqual(groups.map(\.first), ["L0", "R0", "Table I", "L11", "R11"])
+        XCTAssertEqual(groups.map(\.last), ["L9", "R9", "Table I", "L29", "R29"])
+    }
+
+    func test_narrowGutter_strayMark_isNotAHeading() {
+        let mark = obs("|", at: CGRect(x: 0.46, y: 0.62, width: 0.07, height: 0.02))
+        let groups = names(ColumnSplitter().split(closeColumns() + [mark]))
+        XCTAssertEqual(groups.count, 2)
+    }
+
+    func test_narrowCells_areNotColumnsOfProse() {
+        // A page of figures whose cells sit close together.
+        let cells = (0..<20).flatMap { row in
+            (0..<8).map { column in
+                obs("9", at: CGRect(
+                    x: 0.1 + CGFloat(column) * 0.1, y: 0.9 - CGFloat(row) * 0.04,
+                    width: 0.09, height: 0.02
+                ))
+            }
+        }
+        XCTAssertEqual(ColumnSplitter().split(cells).count, 1)
+    }
+
     private func obs(_ text: String, at box: CGRect) -> TextObservation {
         TextObservation(text: text, confidence: 0.95, box: box)
     }

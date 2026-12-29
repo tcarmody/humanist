@@ -785,14 +785,13 @@ public actor PDFToEPUBPipeline {
         Self.shouldPreferTesseract(for: languages) ? nil : documentReader
     }
 
-    /// Tables on a page that has no layout regions. A failed read means
-    /// no tables, and the text still comes through as paragraphs.
+    /// Tables on a page that has no layout regions.
     nonisolated func readTables(
         in image: CGImage, languages: [BCP47], observations: [TextObservation]
     ) async -> [PageTable] {
         guard let reader = tableReader(for: languages) else { return [] }
-        let found = (try? await reader.tables(in: image, languages: languages)) ?? []
-        return found.compactMap { PageTable($0, observations: observations) }
+        return await PageTableReader(reader: reader, languages: languages)
+            .tables(in: image, observations: observations)
     }
 
     /// Languages where Tesseract beats Vision in the cases the plan
