@@ -1155,7 +1155,7 @@ private struct SuryaAbsentBanner: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text("Surya not installed — layout analysis disabled")
                     .font(.callout.weight(.semibold))
-                Text("Conversions will use Apple Vision OCR only. For better structure (headings, footnotes, tables), set up Surya below.")
+                Text("Conversions will use Apple Vision OCR only. For better structure (headings, footnotes, figures), set up Surya below.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

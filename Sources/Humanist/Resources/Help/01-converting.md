@@ -27,7 +27,7 @@ The launcher's *Per-job overrides* lets you pick the mode for each PDF:
 
 - **Hard-region OCR** (Claude Sonnet) — the residual that Vision/Surya/Tesseract couldn't read
 - **Google Document OCR** ($0.0015/call) — Stage 2.5 between Tesseract and Claude
-- **Table extraction** — Claude Sonnet handles complex tables Surya can't
+- **Table extraction** — Claude Sonnet handles complex tables the on-device readers can't
 - **Post-OCR cleanup** (Haiku) — fixes ligatures, missing diacritics, long-s on low-quality regions
 - **Printed TOC parsing** — one Haiku call extracts the printed table of contents
 - **Semantic classification** — `epub:type` labels per chapter

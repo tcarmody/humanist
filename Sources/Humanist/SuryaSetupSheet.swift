@@ -64,7 +64,7 @@ struct SuryaSetupSheet: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Text("Without Surya, the pipeline still extracts text. Born-digital books get image extraction via PDFKit's content-stream walker (pixel-perfect bboxes). Scanned books get a lower-quality figure-detection fallback using Apple Vision's saliency model — better than nothing but markedly worse than Surya for illustrated material. Tables won't be extracted as structured `<table>` elements either way without Surya.")
+            Text("Without Surya, the pipeline still extracts text. Born-digital books get image extraction via PDFKit's content-stream walker (pixel-perfect bboxes). Scanned books get a lower-quality figure-detection fallback using Apple Vision's saliency model — better than nothing but markedly worse than Surya for illustrated material. Tables on scanned pages come from Apple's built-in document reader.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
