@@ -229,14 +229,14 @@ final class BookChatViewModel: ObservableObject {
         return raw.isEmpty ? EmbeddingBackendChoice.defaultOllamaModel : raw
     }
 
-    /// Voyage embedding model. `voyage-3` is the strong default;
-    /// `voyage-3-lite` is roughly half the cost with a smaller
-    /// dimension (512 vs 1024) for users on a tight budget.
+    /// Voyage embedding model. `voyage-4` is the strong default;
+    /// `voyage-4-lite` is a third of the cost at the same
+    /// dimension (1024) for users on a tight budget.
     private var voyageModel: String {
         let raw = UserDefaults.standard.string(
             forKey: "humanist.chat.voyageModel"
         ) ?? ""
-        return raw.isEmpty ? "voyage-3" : raw
+        return raw.isEmpty ? "voyage-4" : raw
     }
 
     /// Gemini embedding model. Default is `gemini-embedding-2` —

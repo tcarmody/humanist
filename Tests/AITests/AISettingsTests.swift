@@ -73,6 +73,22 @@ final class AISettingsTests: XCTestCase {
         })
     }
 
+    /// People who had picked Gemini 3.5 Flash move to Helium.
+    func test_stored_gemini35_choice_now_uses_helium() throws {
+        let stored = try JSONDecoder().decode(
+            [PageOCRProvider].self, from: Data(#"["gemini35Flash"]"#.utf8)
+        )
+        XCTAssertEqual(stored, [.geminiHelium])
+        XCTAssertEqual(stored[0].geminiModel?.rawValue, "gemini-helium")
+        XCTAssertFalse(PageOCRProvider.allCases.contains {
+            $0.geminiModel == .gemini35Flash
+        })
+        let cost = CloudModel.geminiHelium.pricing.cost(
+            for: Usage(inputTokens: 1_000_000, outputTokens: 1_000_000)
+        )
+        XCTAssertEqual(cost, 9.00, accuracy: 0.0001)
+    }
+
     func test_flash_lite_is_priced() {
         let cost = CloudModel.gemini35FlashLite.pricing.cost(
             for: Usage(inputTokens: 1_000_000, outputTokens: 1_000_000)

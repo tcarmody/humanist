@@ -81,7 +81,7 @@ struct ReindexCommand: AsyncParsableCommand {
         name: .long,
         help: "Voyage embedding model. Only used when --backend voyage."
     )
-    var voyageModel: String = "voyage-3"
+    var voyageModel: String = "voyage-4"
 
     @Option(
         name: .long,

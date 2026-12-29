@@ -151,7 +151,6 @@ public struct GeminiPageOCREngine: PageOCREngine, Sendable {
             ],
             generationConfig: GenerationConfig(
                 maxOutputTokens: maxOutputTokens,
-                temperature: 0.1,
                 thinkingConfig: thinkingLevel.map {
                     ThinkingConfig(thinkingLevel: $0)
                 }
@@ -214,7 +213,7 @@ public struct GeminiPageOCREngine: PageOCREngine, Sendable {
             await budget.recordUsage(
                 Usage(
                     inputTokens: usage.promptTokenCount ?? 0,
-                    outputTokens: usage.candidatesTokenCount ?? 0
+                    outputTokens: usage.billedOutputTokens
                 ),
                 for: CloudModel(rawValue: model)
             )
@@ -297,7 +296,6 @@ public struct GeminiPageOCREngine: PageOCREngine, Sendable {
             ],
             generationConfig: GenerationConfig(
                 maxOutputTokens: maxOutputTokens,
-                temperature: 0.1,
                 thinkingConfig: thinkingLevel.map {
                     ThinkingConfig(thinkingLevel: $0)
                 }
@@ -347,7 +345,7 @@ public struct GeminiPageOCREngine: PageOCREngine, Sendable {
             await budget.recordUsage(
                 Usage(
                     inputTokens: usage.promptTokenCount ?? 0,
-                    outputTokens: usage.candidatesTokenCount ?? 0
+                    outputTokens: usage.billedOutputTokens
                 ),
                 for: CloudModel(rawValue: model)
             )
@@ -480,6 +478,10 @@ public struct GeminiPageOCREngine: PageOCREngine, Sendable {
         let systemInstruction: SystemInstruction
         let contents: [Content]
         let generationConfig: GenerationConfig
+        /// Google keeps request logs for up to 55 days by default on
+        /// projects created since 2026-10-26. Opt out on every request
+        /// so book pages aren't retained.
+        let store = false
     }
 
     private struct SystemInstruction: Encodable {
@@ -522,18 +524,16 @@ public struct GeminiPageOCREngine: PageOCREngine, Sendable {
 
     private struct GenerationConfig: Encodable {
         let maxOutputTokens: Int
-        let temperature: Double
         let thinkingConfig: ThinkingConfig?
 
         enum CodingKeys: String, CodingKey {
-            case maxOutputTokens, temperature
+            case maxOutputTokens
             case thinkingConfig
         }
 
         func encode(to encoder: Encoder) throws {
             var c = encoder.container(keyedBy: CodingKeys.self)
             try c.encode(maxOutputTokens, forKey: .maxOutputTokens)
-            try c.encode(temperature, forKey: .temperature)
             // Only emit `thinkingConfig` when set — sending it on
             // models that don't support `thinking_level` (e.g. 2.5
             // Flash) would fail request validation.
@@ -573,6 +573,13 @@ public struct GeminiPageOCREngine: PageOCREngine, Sendable {
     private struct UsageMetadata: Decodable {
         let promptTokenCount: Int?
         let candidatesTokenCount: Int?
+        let thoughtsTokenCount: Int?
+
+        /// Thinking tokens bill as output but are counted separately
+        /// from `candidatesTokenCount`.
+        var billedOutputTokens: Int {
+            (candidatesTokenCount ?? 0) + (thoughtsTokenCount ?? 0)
+        }
     }
 
     private static let encoder: JSONEncoder = {

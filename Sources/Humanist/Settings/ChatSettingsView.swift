@@ -22,10 +22,10 @@ struct ChatSettingsView: View {
     /// retrieval and a heavier model for chat answers.
     @AppStorage("humanist.chat.ollamaEmbeddingModel")
     private var ollamaEmbeddingModel: String = EmbeddingBackendChoice.defaultOllamaModel
-    /// Voyage embedding model. `voyage-3` (1024-dim) is the strong
-    /// default; `voyage-3-lite` (512-dim) is roughly half the cost.
+    /// Voyage embedding model. `voyage-4` (1024-dim) is the strong
+    /// default; `voyage-4-lite` (1024-dim) is a third of the cost.
     @AppStorage("humanist.chat.voyageModel")
-    private var voyageModel: String = "voyage-3"
+    private var voyageModel: String = "voyage-4"
     /// Pending Voyage API key in the entry field. Saved to keychain
     /// on `Save` / `Replace`; never read back into UI state.
     @State private var pendingVoyageKey: String = ""
@@ -422,10 +422,10 @@ struct ChatSettingsView: View {
                 case .voyage:
                     HStack {
                         Text("Voyage model")
-                        TextField("voyage-3", text: $voyageModel)
+                        TextField("voyage-4", text: $voyageModel)
                             .textFieldStyle(.roundedBorder)
                     }
-                    Text("\"voyage-3\" is the strong default (1024-dim). \"voyage-3-lite\" (512-dim) is ~half the price; both are well-suited to academic English.")
+                    Text("\"voyage-4\" is the strong default. \"voyage-4-lite\" is a third of the price; both are 1024-dim and well-suited to academic English. Changing the model means re-indexing your books.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -433,7 +433,7 @@ struct ChatSettingsView: View {
                 case .gemini:
                     HStack {
                         Text("Gemini model")
-                        TextField("gemini-embedding-002", text: $geminiModel)
+                        TextField("gemini-embedding-2", text: $geminiModel)
                             .textFieldStyle(.roundedBorder)
                     }
                     Picker("Output dimensions", selection: $geminiOutputDimensionality) {

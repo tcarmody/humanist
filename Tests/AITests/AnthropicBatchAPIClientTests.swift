@@ -105,10 +105,10 @@ final class AnthropicBatchAPIClientTests: XCTestCase {
     }
 
     func test_batch_params_never_carry_fallbacks() throws {
-        // The Batches API rejects `fallbacks`; Opus 5.5 requests turn
+        // The Batches API rejects `fallbacks`; Opus 5.6 requests turn
         // it on by default, so the batch encoder must drop it.
         let params = AnthropicMessageRequest(
-            model: .opus5_5, maxTokens: 8,
+            model: .opus5_6, maxTokens: 8,
             messages: [Message(role: .user, content: .plain("hi"))]
         )
         XCTAssertEqual(params.fallbacks, .default)
@@ -119,7 +119,7 @@ final class AnthropicBatchAPIClientTests: XCTestCase {
         let entry = (json["requests"] as! [[String: Any]])[0]
         let encoded = entry["params"] as! [String: Any]
         XCTAssertNil(encoded["fallbacks"])
-        XCTAssertEqual(encoded["model"] as? String, "claude-opus-5-5")
+        XCTAssertEqual(encoded["model"] as? String, "claude-opus-5-6")
     }
 
     func test_submit_throws_missing_api_key() async {
