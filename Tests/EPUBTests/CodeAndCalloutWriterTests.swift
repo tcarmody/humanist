@@ -37,7 +37,8 @@ final class CodeAndCalloutWriterTests: XCTestCase {
     }
 
     func test_xhtml_keeps_listing_whitespace_and_escapes_markup() {
-        let out = XHTMLWriter.render(chapter: chapter, language: .en, chapterIndex: 0)
+        let out = XHTMLWriter(cssPath: "a.css")
+            .render(chapter, defaultLanguage: .en, fallbackTitle: "x")
         assertWellFormed(out)
         XCTAssertTrue(out.replacingOccurrences(of: "&quot;", with: "\"").contains(escaped), out)
         XCTAssertTrue(out.contains("class=\"hu-code\""), out)
@@ -48,7 +49,8 @@ final class CodeAndCalloutWriterTests: XCTestCase {
     }
 
     func test_paragraph_ids_are_unaffected_by_listings() {
-        let out = XHTMLWriter.render(chapter: chapter, language: .en, chapterIndex: 0)
+        let out = XHTMLWriter(cssPath: "a.css")
+            .render(chapter, defaultLanguage: .en, fallbackTitle: "x")
         let ids = out.components(separatedBy: "<p ").dropFirst().count
         XCTAssertEqual(ids, 3, out)
         XCTAssertEqual(out.components(separatedBy: "id=\"hu-code-").count - 1, 2, out)
