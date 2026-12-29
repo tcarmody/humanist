@@ -293,7 +293,7 @@ enum ReaderPageScripts {
     (function() {
       var blocks = new Set('\(BookFinder.blocks)'.split(' '));
       var skipped = new Set('\(BookFinder.skipped)'.split(' '));
-      """ + #"""
+    """ + #"""
 
       var known = new Map();
       function fold(c) {
