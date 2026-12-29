@@ -193,6 +193,21 @@ final class DictionaryCorrectorTests: XCTestCase {
         )
     }
 
+    func test_british_spellings_are_accepted() throws {
+        let checker = NSSpellChecker.shared
+        try XCTSkipUnless(checker.availableLanguages.contains("en_GB"))
+        let tag = NSSpellChecker.uniqueSpellDocumentTag()
+        defer { checker.closeSpellDocument(withTag: tag) }
+        func accepts(_ word: String) -> Bool {
+            DictionaryCorrector.isValidInRegionalSpelling(
+                word: word, language: "en", checker: checker, documentTag: tag
+            )
+        }
+        XCTAssertTrue(accepts("woollen"))
+        XCTAssertTrue(accepts("skilful"))
+        XCTAssertFalse(accepts("infornation"))
+    }
+
     // MARK: - Classical-vocabulary skip (Guard 6)
 
     func test_classical_vocab_skips_latin_inflected_forms_via_stem_prefix() {
