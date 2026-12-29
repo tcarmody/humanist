@@ -8,11 +8,21 @@ The Library window (⌘2) is a primary surface, not a sidebar. Every conversion 
 - **Auto-catalog on editor open** — opening any `.epub` (even one not yet in the catalog) adds it.
 - **Import existing EPUBs** (⇧⌘I) — multi-select picker. Folders work too (walked recursively). Drag-drop on the Library window accepts both files and folders.
 
-On import each source is opened, paragraph anchors are injected, the on-device AFM metadata extractor populates title/author/year/publisher/ISBN from the front matter (when Apple Intelligence is enabled and the toggle is on), the chapter classifier labels each `<body>` with the matching `epub:type`, the result is repacked into the configured Books folder, catalogued, and its embedding sidecar is built so library chat sees it immediately.
+- **Add PDFs as they are** (⇧⌘I, or drag them onto the Library window) — no conversion. See *PDFs in your library* below.
+
+When an EPUB is imported it is opened, paragraph anchors are injected, the on-device AFM metadata extractor populates title/author/year/publisher/ISBN from the front matter (when Apple Intelligence is enabled and the toggle is on), the chapter classifier labels each `<body>` with the matching `epub:type`, the result is repacked into the configured Books folder, catalogued, and its embedding sidecar is built so library chat sees it immediately.
 
 **Re-imports are idempotent.** Already-imported books short-circuit (file + catalog row + matching sidecar = skip). Mid-batch cancel responds in seconds.
 
 For really big batches, Settings → Conversion → EPUB import → *Skip embedding index build on import* defers the per-book embedding work to a separate bulk-index run.
+
+## PDFs in your library
+
+A PDF you add is copied to the `PDFs` folder in your output folder (or `~/Documents/Humanist Library/PDFs` if you haven't chosen one). Your original stays where it was, and Humanist never changes the PDF file. The **PDFs** row in the sidebar shows them all.
+
+PDFs are covered by library search, collections, and duplicate checks, and they open in the PDF reader. Library chat, topics, and genres still need an EPUB: right-click a PDF → **Convert to EPUB**. The PDF stays in your library beside the EPUB.
+
+A scan that has no text in it can be read and bookmarked, but it can't be searched until it is converted.
 
 ## Update Library from Output Folder
 
