@@ -16,6 +16,12 @@ final class PDFReaderModel: ObservableObject {
         let range: NSRange
     }
 
+    /// A highlight as it is on the page.
+    private struct Drawing {
+        let color: HighlightColor
+        let parts: [(page: PDFPage, annotation: PDFAnnotation)]
+    }
+
     let url: URL
     let controller: PDFViewerController
 
@@ -39,7 +45,7 @@ final class PDFReaderModel: ObservableObject {
 
     /// Where marks and position are stored.
     private var storageKey: String?
-    private var drawn: [UUID: [(page: PDFPage, annotation: PDFAnnotation)]] = [:]
+    private var drawn: [UUID: Drawing] = [:]
     private var pageTexts: Task<[PDFPageText], Never>?
     private var finding: Task<Void, Never>?
     private var savingPosition: Task<Void, Never>?
@@ -330,7 +336,10 @@ final class PDFReaderModel: ObservableObject {
     // MARK: - Marks
 
     /// Highlight the selected text, then open its note if asked.
-    func highlightSelection(addingNote: Bool = false) {
+    /// A color given here is used for the next highlights too.
+    func highlightSelection(
+        in color: HighlightColor? = nil, addingNote: Bool = false
+    ) {
         guard isReady, let document, let selection = pdfView.currentSelection,
               let text = selection.string?
                 .trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty
@@ -346,9 +355,10 @@ final class PDFReaderModel: ObservableObject {
             }
         }
         guard let first = regions.first else { return }
+        if let color { HighlightColor.latest = color }
         let mark = Annotation(
             chapterIdx: first.page, selectedText: text, kind: .highlight,
-            pageRegions: regions
+            pageRegions: regions, color: color ?? .latest
         )
         add(mark)
         pdfView.clearSelection()
@@ -395,16 +405,29 @@ final class PDFReaderModel: ObservableObject {
         if changed.kind != .bookmark {
             changed.kind = note.isEmpty ? .highlight : .passage
         }
+        save(changed, shown: mark, key: storageKey)
+    }
+
+    func setColor(_ color: HighlightColor, on mark: Annotation) {
+        guard let storageKey, mark.shownColor != color else { return }
+        var changed = mark
+        changed.color = color
+        save(changed, shown: mark, key: storageKey)
+    }
+
+    private func save(_ changed: Annotation, shown: Annotation, key: String) {
+        var changed = changed
         changed.updatedAt = Date()
         show(marks: AnnotationStore.update(
-            changed, shown: mark, forContentHash: storageKey
+            changed, shown: shown, forContentHash: key
         ) ?? marks.map { $0.id == changed.id ? changed : $0 })
     }
 
     private func show(marks new: [Annotation]) {
-        let ids = Set(new.map(\.id))
-        for id in drawn.keys where !ids.contains(id) {
-            for (page, annotation) in drawn.removeValue(forKey: id) ?? [] {
+        let colors = Dictionary(new.map { ($0.id, $0.shownColor) }) { first, _ in first }
+        for (id, drawing) in drawn where colors[id] != drawing.color {
+            drawn[id] = nil
+            for (page, annotation) in drawing.parts {
                 page.removeAnnotation(annotation)
             }
         }
@@ -424,15 +447,16 @@ final class PDFReaderModel: ObservableObject {
 
     private func draw(_ mark: Annotation) {
         guard let document, let regions = mark.pageRegions else { return }
-        drawn[mark.id] = regions.compactMap { region in
+        let color = mark.shownColor
+        drawn[mark.id] = Drawing(color: color, parts: regions.compactMap { region in
             guard let page = document.page(at: region.page) else { return nil }
             let annotation = PDFAnnotation(
                 bounds: region.rect, forType: .highlight, withProperties: nil
             )
-            annotation.color = NSColor.systemYellow.withAlphaComponent(0.5)
+            annotation.color = color.pdfColor
             page.addAnnotation(annotation)
             return (page, annotation)
-        }
+        })
     }
 
     private func mark(at point: CGPoint) -> Annotation? {
@@ -449,6 +473,9 @@ final class PDFReaderModel: ObservableObject {
         var items: [NSMenuItem] = []
         if let mark = mark(at: point) {
             items = [
+                ActionMenuItem.colors(selected: mark.shownColor) { [weak self] color in
+                    self?.setColor(color, on: mark)
+                },
                 ActionMenuItem(mark.note == nil ? "Add Note…" : "Edit Note…") { [weak self] in
                     self?.editedMark = mark
                 },
@@ -457,6 +484,9 @@ final class PDFReaderModel: ObservableObject {
         } else if pdfView.currentSelection?.string?.isEmpty == false {
             items = [
                 ActionMenuItem("Highlight") { [weak self] in self?.highlightSelection() },
+                ActionMenuItem.colors(selected: .latest) { [weak self] color in
+                    self?.highlightSelection(in: color)
+                },
                 ActionMenuItem("Highlight and Add Note…") { [weak self] in
                     self?.highlightSelection(addingNote: true)
                 },
@@ -552,19 +582,4 @@ private final class MarkablePDFView: PDFView {
         addMarkItems?(menu, convert(event.locationInWindow, from: nil))
         return menu
     }
-}
-
-private final class ActionMenuItem: NSMenuItem {
-    private let run: () -> Void
-
-    init(_ title: String, run: @escaping () -> Void) {
-        self.run = run
-        super.init(title: title, action: #selector(perform(_:)), keyEquivalent: "")
-        target = self
-    }
-
-    @available(*, unavailable)
-    required init(coder: NSCoder) { fatalError("Not used") }
-
-    @objc private func perform(_ sender: Any?) { run() }
 }

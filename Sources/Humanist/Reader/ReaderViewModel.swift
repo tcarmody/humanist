@@ -444,7 +444,7 @@ final class ReaderViewModel: ObservableObject {
         self.annotations = AnnotationStore.load(forContentHash: key).annotations
         if !annotations.isEmpty {
             // The first chapter may be on screen already, without them.
-            syncedMarks = SyncedMarks(removed: [], nonce: UUID())
+            repaintMarks()
         }
         ReadingSync.shared.changed(key)
         restorePosition()
@@ -488,13 +488,18 @@ final class ReaderViewModel: ObservableObject {
         scrollFraction = saved.scrollFraction
     }
 
-    /// Set when marks are loaded or arrive from another Mac, so that the
-    /// page on screen is repainted. `removed` are marks to take away.
-    @Published private(set) var syncedMarks: SyncedMarks?
+    /// Set when the marks on the page on screen have to be painted again:
+    /// they were loaded, changed, or arrived from another Mac. `removed`
+    /// are marks to take away.
+    @Published private(set) var markRepaint: MarkRepaint?
 
-    struct SyncedMarks: Equatable {
+    struct MarkRepaint: Equatable {
         let removed: [UUID]
         let nonce: UUID
+    }
+
+    private func repaintMarks(removed: [UUID] = []) {
+        markRepaint = MarkRepaint(removed: removed, nonce: UUID())
     }
 
     /// Show what has arrived from another Mac.
@@ -504,9 +509,7 @@ final class ReaderViewModel: ObservableObject {
         annotations = AnnotationStore.load(forContentHash: key).annotations
         if annotations != before {
             let left = Set(annotations.map(\.id))
-            syncedMarks = SyncedMarks(
-                removed: before.map(\.id).filter { !left.contains($0) }, nonce: UUID()
-            )
+            repaintMarks(removed: before.map(\.id).filter { !left.contains($0) })
         }
         // Don't pull the page away from someone who is reading.
         if abs(scrollFraction - restoredFraction) < 0.01 { restorePosition() }
@@ -752,7 +755,8 @@ final class ReaderViewModel: ObservableObject {
         paragraphAnchorId: String?,
         selectedText: String,
         selectionRange: Annotation.TextRange?,
-        paragraphFingerprint: String? = nil
+        paragraphFingerprint: String? = nil,
+        color: HighlightColor = .yellow
     ) -> Annotation? {
         // Guard the storage key up front (mirrors addBookmark) so we
         // never create a phantom in-memory highlight that can't be
@@ -765,7 +769,8 @@ final class ReaderViewModel: ObservableObject {
             selectedText: selectedText,
             selectionRange: selectionRange,
             paragraphFingerprint: paragraphFingerprint,
-            kind: .highlight
+            kind: .highlight,
+            color: color
         )
         add(highlight)
         return highlight
@@ -791,19 +796,31 @@ final class ReaderViewModel: ObservableObject {
         if changed.kind != .bookmark {
             changed.kind = changed.note != nil ? .passage : .highlight
         }
+        save(changed, shown: shown, key: key)
+    }
+
+    func setColor(_ color: HighlightColor, on shown: Annotation) {
+        guard let key = annotationStoreKey, shown.shownColor != color else { return }
+        var changed = shown
+        changed.color = color
+        changed.updatedAt = Date()
+        save(changed, shown: shown, key: key)
+    }
+
+    private func save(_ changed: Annotation, shown: Annotation, key: String) {
         annotations = AnnotationStore.update(
             changed, shown: shown, forContentHash: key
         ) ?? annotations.map { $0.id == changed.id ? changed : $0 }
+        repaintMarks()
     }
 
-    /// Drop an annotation. The reader-side renderer (Phase D)
-    /// observes `annotations` and removes any visual highlight
-    /// for the dropped id on next chapter re-render.
+    /// Delete a mark, and take its highlight off the page.
     func removeAnnotation(_ shown: Annotation) {
         guard let key = annotationStoreKey else { return }
         annotations = AnnotationStore.remove(
             id: shown.id, shown: shown, forContentHash: key
         ) ?? annotations.filter { $0.id != shown.id }
+        repaintMarks(removed: [shown.id])
     }
 
     // MARK: - Chat

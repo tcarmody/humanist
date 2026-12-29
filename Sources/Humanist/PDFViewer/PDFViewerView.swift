@@ -13,6 +13,8 @@ struct PDFViewerView: View {
     @EnvironmentObject private var library: LibraryStore
     @AppStorage("humanist.pdfReader.sidebarTab")
     private var sidebarTab: SidebarTab = .pages
+    @AppStorage(HighlightColor.settingKey)
+    private var highlightColor: HighlightColor = .yellow
     @State private var isFindShown = false
     @State private var query = ""
     @FocusState private var isFindFocused: Bool
@@ -130,6 +132,9 @@ struct PDFViewerView: View {
                 Button { model.go(to: mark) } label: { PDFMarkRow(mark: mark) }
                     .buttonStyle(.plain)
                     .contextMenu {
+                        if mark.kind != .bookmark {
+                            HighlightColorPicker(mark: mark) { model.setColor($0, on: mark) }
+                        }
                         Button(mark.note == nil ? "Add Note…" : "Edit Note…") {
                             model.editedMark = mark
                         }
@@ -251,6 +256,7 @@ struct PDFViewerView: View {
             .help("Highlight the selected text (\u{2303}\u{2318}H)")
             .keyboardShortcut("h", modifiers: [.command, .control])
             .disabled(!model.isReady)
+            HighlightColorMenu(selection: $highlightColor)
             Button { model.toggleBookmark() } label: {
                 Label(
                     model.isPageBookmarked ? "Remove Bookmark" : "Bookmark Page",
@@ -311,8 +317,8 @@ private struct PDFMarkRow: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: icon)
-                .foregroundStyle(tint)
+            Image(systemName: mark.icon)
+                .foregroundStyle(mark.tint)
                 .imageScale(.small)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Page \(mark.chapterIdx + 1)")
@@ -333,22 +339,6 @@ private struct PDFMarkRow: View {
         }
         .padding(.vertical, 2)
         .contentShape(Rectangle())
-    }
-
-    private var icon: String {
-        switch mark.kind {
-        case .bookmark: "bookmark.fill"
-        case .highlight: "highlighter"
-        case .passage: "text.bubble.fill"
-        }
-    }
-
-    private var tint: Color {
-        switch mark.kind {
-        case .bookmark: .blue
-        case .highlight: .yellow
-        case .passage: .orange
-        }
     }
 }
 

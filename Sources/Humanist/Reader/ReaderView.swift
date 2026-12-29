@@ -104,31 +104,9 @@ struct ReaderView: View {
     @AppStorage("humanist.reader.theme")
     private var theme: ReaderTheme = .system
 
-    /// In-flight passage-attribute update for the wrap span.
-    /// Bumped (new request) when a note save promotes a
-    /// highlight to a passage (or demotes the other way);
-    /// coordinator runs JS to stamp / strip the data-passage
-    /// attribute so the visual underline appears immediately
-    /// without a chapter reload.
-    @State private var passageMarkerRequest: PassageMarkerRequest?
-
-    struct PassageMarkerRequest: Equatable {
-        let annotationId: UUID
-        let isPassage: Bool
-        let nonce: UUID
-    }
-
-    /// In-flight live-removal request for a deleted highlight's
-    /// wrap span. Deleting an annotation only mutates the model +
-    /// disk; without this the yellow span lingers in the DOM until
-    /// the chapter is reloaded. Coordinator runs JS to unwrap the
-    /// span by id. Same nonce pattern as the other request slots.
-    @State private var highlightRemovalRequest: HighlightRemovalRequest?
-
-    struct HighlightRemovalRequest: Equatable {
-        let annotationId: UUID
-        let nonce: UUID
-    }
+    /// Color for new highlights, shared with the PDF reader.
+    @AppStorage(HighlightColor.settingKey)
+    private var highlightColor: HighlightColor = .yellow
 
     /// Sidebar tab. Persisted so a user who lives in the
     /// annotations list during a read stays there on reopen.
@@ -192,34 +170,12 @@ struct ReaderView: View {
             NoteEditorSheet(
                 annotation: annot,
                 onSave: { newNote in
-                    saveNote(for: annot, note: newNote)
+                    vm.updateNote(on: annot, note: newNote)
                     editingAnnotation = nil
                 },
                 onCancel: { editingAnnotation = nil }
             )
         }
-    }
-
-    /// Persist a note edit and trigger the visual passage-
-    /// marker update on the wrap span. Promotion / demotion
-    /// between highlight ↔ passage happens inside
-    /// `vm.updateNote`; we just need to look at the
-    /// updated kind to decide whether the wrap should carry
-    /// the data-passage attribute.
-    private func saveNote(for annotation: Annotation, note: String?) {
-        let id = annotation.id
-        vm.updateNote(on: annotation, note: note)
-        guard let updated = vm.annotations.first(where: { $0.id == id })
-        else { return }
-        // Bookmarks don't have a wrap span — visual update only
-        // applies to highlight / passage kinds.
-        guard updated.kind == .highlight || updated.kind == .passage
-        else { return }
-        passageMarkerRequest = PassageMarkerRequest(
-            annotationId: id,
-            isPassage: updated.kind == .passage,
-            nonce: UUID()
-        )
     }
 
     // MARK: - Ready body
@@ -349,7 +305,7 @@ struct ReaderView: View {
                 Text("No marks yet")
                     .font(.headline)
                     .foregroundStyle(.secondary)
-                Text("Use ⌘D to bookmark a paragraph or select text and use the Highlight gesture (lands in Phase D).")
+                Text("Use ⌘D to bookmark a paragraph, or select text and press ⌃⌘H to highlight it.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -366,15 +322,13 @@ struct ReaderView: View {
                             Button(annot.note == nil ? "Add Note…" : "Edit Note…") {
                                 editingAnnotation = annot
                             }
+                            if annot.kind != .bookmark {
+                                HighlightColorPicker(mark: annot) {
+                                    vm.setColor($0, on: annot)
+                                }
+                            }
                             Divider()
                             Button("Delete", role: .destructive) {
-                                // Unwrap the live span first (no-op for
-                                // bookmarks / spans not in the current
-                                // chapter) so the highlight vanishes
-                                // immediately instead of on next reload.
-                                highlightRemovalRequest = HighlightRemovalRequest(
-                                    annotationId: annot.id, nonce: UUID()
-                                )
                                 vm.removeAnnotation(annot)
                             }
                         }
@@ -399,8 +353,8 @@ struct ReaderView: View {
             where: { $0.spineIndex == annot.chapterIdx }
         )?.title ?? "Chapter \(annot.chapterIdx + 1)"
         HStack(alignment: .top, spacing: 8) {
-            Image(systemName: annotationIcon(annot.kind))
-                .foregroundStyle(annotationTint(annot.kind))
+            Image(systemName: annot.icon)
+                .foregroundStyle(annot.tint)
                 .imageScale(.small)
                 .frame(width: 16)
             VStack(alignment: .leading, spacing: 2) {
@@ -450,22 +404,6 @@ struct ReaderView: View {
             return Int.max
         }
         return idx
-    }
-
-    private func annotationIcon(_ kind: Annotation.Kind) -> String {
-        switch kind {
-        case .bookmark:  return "bookmark.fill"
-        case .highlight: return "highlighter"
-        case .passage:   return "text.bubble.fill"
-        }
-    }
-
-    private func annotationTint(_ kind: Annotation.Kind) -> Color {
-        switch kind {
-        case .bookmark:  return .blue
-        case .highlight: return .yellow
-        case .passage:   return .orange
-        }
     }
 
     /// Jump the reader to the annotation's anchor. Uses the
@@ -536,30 +474,17 @@ struct ReaderView: View {
                     onHighlightCaptured: { capture in
                         handleHighlightCaptured(capture)
                     },
-                    onContextHighlight: {
-                        openNoteEditorAfterNextHighlight = false
-                        highlightRequest = WebReaderPane.HighlightRequest(
-                            annotationId: UUID(),
-                            nonce: UUID()
-                        )
-                    },
-                    onContextAddNote: {
-                        openNoteEditorAfterNextHighlight = true
-                        highlightRequest = WebReaderPane.HighlightRequest(
-                            annotationId: UUID(),
-                            nonce: UUID()
-                        )
-                    },
+                    onContextHighlight: { highlightSelection(in: $0) },
+                    onContextAddNote: { highlightSelection(addingNote: true) },
                     onContextCopyCitation: {
                         copyCitationRequest = UUID()
                     },
+                    markMenuItems: { markMenuItems($0) },
                     chapterHighlights: vm.annotations.filter {
                         $0.chapterIdx == vm.spineIndex
                             && ($0.kind == .highlight || $0.kind == .passage)
                     },
-                    passageMarkerRequest: passageMarkerRequest,
-                    highlightRemovalRequest: highlightRemovalRequest,
-                    syncedMarks: vm.syncedMarks,
+                    markRepaint: vm.markRepaint,
                     isPaginated: vm.isPaginated,
                     pageNavRequest: vm.pageNavRequest,
                     onPaginationUpdate: { current, count in
@@ -731,15 +656,14 @@ struct ReaderView: View {
             .keyboardShortcut("d", modifiers: .command)
 
             Button {
-                highlightRequest = WebReaderPane.HighlightRequest(
-                    annotationId: UUID(),
-                    nonce: UUID()
-                )
+                highlightSelection()
             } label: {
                 Label("Highlight", systemImage: "highlighter")
             }
             .help("Highlight the selected text (⌃⌘H)")
             .keyboardShortcut("h", modifiers: [.command, .control])
+
+            HighlightColorMenu(selection: $highlightColor)
 
             Menu {
                 Button {
@@ -1114,6 +1038,31 @@ struct ReaderView: View {
             : "Bookmarked.")
     }
 
+    /// Highlight the selected text, then open its note if asked. A color
+    /// given here is used for the next highlights too.
+    private func highlightSelection(
+        in color: HighlightColor? = nil, addingNote: Bool = false
+    ) {
+        if let color { highlightColor = color }
+        openNoteEditorAfterNextHighlight = addingNote
+        highlightRequest = WebReaderPane.HighlightRequest(
+            annotationId: UUID(), color: (color ?? highlightColor).known,
+            nonce: UUID()
+        )
+    }
+
+    /// What a right-click on a highlight offers.
+    private func markMenuItems(_ id: UUID) -> [NSMenuItem] {
+        guard let mark = vm.annotations.first(where: { $0.id == id }) else { return [] }
+        return [
+            ActionMenuItem.colors(selected: mark.shownColor) { vm.setColor($0, on: mark) },
+            ActionMenuItem(mark.note == nil ? "Add Note…" : "Edit Note…") {
+                editingAnnotation = mark
+            },
+            ActionMenuItem("Remove Highlight") { vm.removeAnnotation(mark) },
+        ]
+    }
+
     /// Handler for the highlight gesture's JS callback.
     ///   nil → fired without a selection; hint "select text."
     ///   []  → had a selection but nothing wrapped (wrap failed
@@ -1154,7 +1103,8 @@ struct ReaderView: View {
                 paragraphAnchorId: capture.paragraphAnchorId,
                 selectedText: capture.text,
                 selectionRange: range,
-                paragraphFingerprint: capture.paragraphFingerprint
+                paragraphFingerprint: capture.paragraphFingerprint,
+                color: capture.color
             )
             if firstAnnotation == nil { firstAnnotation = annot }
         }
@@ -1324,7 +1274,7 @@ private struct NoteEditorSheet: View {
 /// Font-size injection lives in a tiny `<style id="humanist-reader-
 /// override">` element added on `didFinish`. Re-injecting on every
 /// load keeps the override consistent across chapter changes.
-private struct WebReaderPane: NSViewRepresentable {
+struct WebReaderPane: NSViewRepresentable {
     let url: URL
     let accessRoot: URL
     let reloadTrigger: Int
@@ -1386,6 +1336,7 @@ private struct WebReaderPane: NSViewRepresentable {
     /// strip the span by id.
     struct HighlightRequest: Equatable {
         let annotationId: UUID
+        let color: HighlightColor
         let nonce: UUID
     }
     var highlightRequest: HighlightRequest? = nil
@@ -1402,12 +1353,15 @@ private struct WebReaderPane: NSViewRepresentable {
     /// Highlight button. Set on the WKWebView subclass once in
     /// makeNSView and on every updateNSView pass (since the
     /// closure captures live SwiftUI bindings).
-    var onContextHighlight: (() -> Void)? = nil
+    /// The color is nil unless the user picked one.
+    var onContextHighlight: ((HighlightColor?) -> Void)? = nil
     /// Right-click "Add Note…" — wraps the selection AND opens
     /// the note editor for the freshly-minted annotation.
     var onContextAddNote: (() -> Void)? = nil
     /// Right-click "Copy with Citation" — same effect as ⇧⌘C.
     var onContextCopyCitation: (() -> Void)? = nil
+    /// Items for a right-click on the highlight with this id.
+    var markMenuItems: ((UUID) -> [NSMenuItem])? = nil
 
     /// Annotations to restore into the current chapter on
     /// load. Filtered to highlights / passages whose chapterIdx
@@ -1415,19 +1369,8 @@ private struct WebReaderPane: NSViewRepresentable {
     /// so they're excluded; restoration happens in didFinish.
     var chapterHighlights: [Annotation] = []
 
-    /// Passage-attribute toggle request. When the user saves a
-    /// note on an existing highlight (promoting it to passage)
-    /// the wrap span's `data-passage` attribute needs to flip
-    /// so the visual underline appears without a chapter
-    /// reload. Same nonce pattern as the other request slots.
-    var passageMarkerRequest: ReaderView.PassageMarkerRequest? = nil
-
-    /// Live-removal request for a deleted highlight's wrap span.
-    /// Coordinator unwraps the span by id so deletion is visible
-    /// without a chapter reload. Same nonce pattern as the others.
-    var highlightRemovalRequest: ReaderView.HighlightRemovalRequest? = nil
-    /// Marks that were loaded or synced after the chapter was shown.
-    var syncedMarks: ReaderViewModel.SyncedMarks? = nil
+    /// Set when marks changed after the chapter was shown.
+    var markRepaint: ReaderViewModel.MarkRepaint? = nil
 
     /// Paginated-mode flag. Coordinator applies CSS columns
     /// when this flips on, removes them when off. Initial
@@ -1474,6 +1417,7 @@ private struct WebReaderPane: NSViewRepresentable {
         let startOffset: Int?
         let endOffset: Int?
         let paragraphFingerprint: String?
+        let color: HighlightColor
     }
 
     /// What the WKWebView reports back for a copy-with-citation
@@ -1545,6 +1489,7 @@ private struct WebReaderPane: NSViewRepresentable {
         view.onContextHighlight = onContextHighlight
         view.onContextAddNote = onContextAddNote
         view.onContextCopyCitation = onContextCopyCitation
+        view.markMenuItems = markMenuItems
         load(into: view)
         return view
     }
@@ -1727,26 +1672,32 @@ private struct WebReaderPane: NSViewRepresentable {
     })();
     """
 
-    /// CSS for the highlight span. Yellow, semi-transparent so
-    /// underlying text stays clearly legible. Same single
-    /// color choice we locked in the design — palette support
-    /// can layer on later. `display: inline` because the wrap
+    /// CSS for the highlight span, semi-transparent so underlying
+    /// text stays clearly legible. `data-color` picks the color;
+    /// without one it's yellow. `display: inline` because the wrap
     /// happens around inline ranges that may straddle existing
     /// inline elements.
-    private static let highlightStylesheetJS = """
+    static let highlightStylesheetJS = """
     (function() {
       var style = document.createElement('style');
       style.id = 'humanist-reader-highlight-style';
       style.textContent =
-        '.hu-highlight { background-color: rgba(255, 235, 59, 0.45); ' +
+        '.hu-highlight { background-color: \(HighlightColor.yellow.css.background); ' +
         '  border-radius: 2px; ' +
         '  padding: 0 1px; ' +
         '  cursor: pointer; }' +
         '.hu-highlight[data-passage="1"] { ' +
-        '  border-bottom: 2px solid rgba(255, 152, 0, 0.7); }';
+        '  border-bottom: 2px solid \(HighlightColor.yellow.css.underline); }' +
+        '\(highlightColorCSS)';
       document.documentElement.appendChild(style);
     })();
     """
+
+    private static let highlightColorCSS = HighlightColor.all.map { color in
+        ".hu-highlight[data-color=\"\(color.rawValue)\"] { "
+            + "background-color: \(color.css.background); "
+            + "border-bottom-color: \(color.css.underline); }"
+    }.joined(separator: " ")
 
     /// Shared JS helpers injected verbatim into both the capture
     /// and restore scripts so their hashing + wrapping logic can
@@ -1770,7 +1721,7 @@ private struct WebReaderPane: NSViewRepresentable {
       }
       return ('00000000' + h.toString(16)).slice(-8);
     }
-    function huWrapRangeSplit(root, start, end, id, isPassage) {
+    function huWrapRangeSplit(root, start, end, id, color, isPassage) {
       var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
       var cursor = 0, segments = [], cur = null;
       while (walker.nextNode()) {
@@ -1795,6 +1746,7 @@ private struct WebReaderPane: NSViewRepresentable {
         var w = document.createElement('span');
         w.className = 'hu-highlight';
         w.setAttribute('data-annotation-id', id);
+        w.setAttribute('data-color', color);
         if (isPassage) w.setAttribute('data-passage', '1');
         try { r.surroundContents(w); any = true; }
         catch (e1) {
@@ -1822,6 +1774,7 @@ private struct WebReaderPane: NSViewRepresentable {
             reader.onContextHighlight = onContextHighlight
             reader.onContextAddNote = onContextAddNote
             reader.onContextCopyCitation = onContextCopyCitation
+            reader.markMenuItems = markMenuItems
         }
         load(into: nsView, coordinator: context.coordinator)
         context.coordinator.applyFontSizeIfReady(view: nsView)
@@ -1863,30 +1816,14 @@ private struct WebReaderPane: NSViewRepresentable {
            context.coordinator.lastFlushedHighlightNonce != req.nonce {
             context.coordinator.lastFlushedHighlightNonce = req.nonce
             context.coordinator.captureHighlight(
-                annotationId: req.annotationId, view: nsView
+                annotationId: req.annotationId, color: req.color, view: nsView
             )
         }
-        if let req = passageMarkerRequest,
-           context.coordinator.lastFlushedPassageMarkerNonce != req.nonce {
-            context.coordinator.lastFlushedPassageMarkerNonce = req.nonce
-            context.coordinator.updatePassageMarker(
-                annotationId: req.annotationId,
-                isPassage: req.isPassage,
-                view: nsView
-            )
-        }
-        if let req = highlightRemovalRequest,
-           context.coordinator.lastFlushedHighlightRemovalNonce != req.nonce {
-            context.coordinator.lastFlushedHighlightRemovalNonce = req.nonce
-            context.coordinator.removeHighlightSpan(
-                annotationId: req.annotationId, view: nsView
-            )
-        }
-        if let synced = syncedMarks,
-           context.coordinator.lastFlushedSyncedMarksNonce != synced.nonce {
-            context.coordinator.lastFlushedSyncedMarksNonce = synced.nonce
+        if let repaint = markRepaint,
+           context.coordinator.lastFlushedRepaintNonce != repaint.nonce {
+            context.coordinator.lastFlushedRepaintNonce = repaint.nonce
             context.coordinator.repaintHighlights(
-                removed: synced.removed, view: nsView
+                removed: repaint.removed, view: nsView
             )
         }
         context.coordinator.onPaginationUpdate = onPaginationUpdate
@@ -1973,6 +1910,25 @@ private struct WebReaderPane: NSViewRepresentable {
         } catch (e) {}
       }
       document.addEventListener('selectionchange', postSelection);
+
+      // The highlight under the pointer, for the right-click menu.
+      var lastMark = null;
+      function postMark(id) {
+        try {
+          window.webkit.messageHandlers.reader.postMessage({
+            type: 'hover', mark: id || '',
+          });
+        } catch (e) {}
+      }
+      postMark(null);
+      document.addEventListener('mouseover', function(e) {
+        var el = e.target && e.target.closest
+          ? e.target.closest('.hu-highlight') : null;
+        var id = el ? el.getAttribute('data-annotation-id') : null;
+        if (id === lastMark) return;
+        lastMark = id;
+        postMark(id);
+      }, { passive: true });
     })();
     """
 
@@ -2063,14 +2019,7 @@ private struct WebReaderPane: NSViewRepresentable {
         /// `updateNSView` so didFinish has data to restore
         /// without re-reaching into the SwiftUI graph.
         var pendingChapterHighlights: [Annotation] = []
-        /// Nonce of the most recently applied passage-marker
-        /// update. Same compare-against-binding pattern as the
-        /// other request slots.
-        var lastFlushedPassageMarkerNonce: UUID?
-        /// Nonce of the most recently applied highlight-removal
-        /// (live span unwrap) request.
-        var lastFlushedHighlightRemovalNonce: UUID?
-        var lastFlushedSyncedMarksNonce: UUID?
+        var lastFlushedRepaintNonce: UUID?
         /// Current pagination state — true means the JS bridge
         /// has applied the column layout. Used to short-circuit
         /// redundant enter() / exit() calls on
@@ -2212,6 +2161,11 @@ private struct WebReaderPane: NSViewRepresentable {
                 guard let has = dict["has"] as? Bool else { return }
                 DispatchQueue.main.async { [weak self] in
                     self?.readerView?.hasSelection = has
+                }
+            case "hover":
+                let mark = (dict["mark"] as? String).flatMap(UUID.init(uuidString:))
+                DispatchQueue.main.async { [weak self] in
+                    self?.readerView?.hoveredMark = mark
                 }
             default:
                 break
@@ -2359,7 +2313,9 @@ private struct WebReaderPane: NSViewRepresentable {
         /// Falls back to a raw-range wrap when the selection sits
         /// outside any `hu-p` paragraph (third-party EPUBs without
         /// Humanist anchors).
-        func captureHighlight(annotationId: UUID, view: WKWebView) {
+        func captureHighlight(
+            annotationId: UUID, color: HighlightColor, view: WKWebView
+        ) {
             let idString = annotationId.uuidString
             let js = """
             (function() {
@@ -2411,11 +2367,12 @@ private struct WebReaderPane: NSViewRepresentable {
               }
 
               var firstId = '\(idString)';
+              var color = '\(color.rawValue)';
               var out = [];
               if (hits.length > 0) {
                 hits.forEach(function(h, idx) {
                   var id = idx === 0 ? firstId : huUuid();
-                  if (!huWrapRangeSplit(h.p, h.start, h.end, id, false)) {
+                  if (!huWrapRangeSplit(h.p, h.start, h.end, id, color, false)) {
                     return;  // fully overlapped an existing highlight
                   }
                   out.push({
@@ -2433,6 +2390,7 @@ private struct WebReaderPane: NSViewRepresentable {
                 var w = document.createElement('span');
                 w.className = 'hu-highlight';
                 w.setAttribute('data-annotation-id', firstId);
+                w.setAttribute('data-color', color);
                 var wrapped = false;
                 try { range.surroundContents(w); wrapped = true; }
                 catch (e1) {
@@ -2488,7 +2446,8 @@ private struct WebReaderPane: NSViewRepresentable {
                             paragraphAnchorId: anchorId,
                             startOffset: startOffset,
                             endOffset: endOffset,
-                            paragraphFingerprint: fingerprint
+                            paragraphFingerprint: fingerprint,
+                            color: color
                         )
                     }
                     // [] here means "had a selection but wrapped
@@ -2523,6 +2482,7 @@ private struct WebReaderPane: NSViewRepresentable {
                     "id": annot.id.uuidString,
                     "anchorId": anchorId,
                     "text": text,
+                    "color": annot.shownColor.rawValue,
                     "isPassage": annot.kind == .passage,
                 ]
                 if let r = annot.selectionRange {
@@ -2599,37 +2559,27 @@ private struct WebReaderPane: NSViewRepresentable {
                   }
                 }
                 var end = start + e.text.length;
-                huWrapRangeSplit(para, start, end, e.id, e.isPassage);
+                huWrapRangeSplit(para, start, end, e.id, e.color, e.isPassage);
               });
             })();
             """
             view.evaluateJavaScript(js, completionHandler: nil)
         }
 
-        /// Toggle the `data-passage` attribute on the wrap span
-        /// for an existing highlight. Promotion (note added →
-        /// kind becomes .passage) adds the attribute; demotion
-        /// (note cleared → kind back to .highlight) removes it.
-        /// CSS keys off the attribute to draw the orange
-        /// underline; updating it in-place avoids a full
-        /// chapter reload to see the visual change.
-        func updatePassageMarker(
-            annotationId: UUID, isPassage: Bool, view: WKWebView
-        ) {
-            let idString = annotationId.uuidString
-            let flag = isPassage ? "true" : "false"
+        /// Show an existing highlight in its color, and with a line
+        /// under it if it has a note.
+        func style(_ mark: Annotation, view: WKWebView) {
             let js = """
-            (function() {
-              var el = document.querySelector(
-                '[data-annotation-id="\(idString)"]'
-              );
-              if (!el) return;
-              if (\(flag)) {
+            document.querySelectorAll(
+              '[data-annotation-id="\(mark.id.uuidString)"]'
+            ).forEach(function(el) {
+              el.setAttribute('data-color', '\(mark.shownColor.rawValue)');
+              if (\(mark.kind == .passage)) {
                 el.setAttribute('data-passage', '1');
               } else {
                 el.removeAttribute('data-passage');
               }
-            })();
+            });
             """
             view.evaluateJavaScript(js, completionHandler: nil)
         }
@@ -2642,9 +2592,7 @@ private struct WebReaderPane: NSViewRepresentable {
             }
             restoreHighlights(view: view)
             for mark in pendingChapterHighlights {
-                updatePassageMarker(
-                    annotationId: mark.id, isPassage: mark.kind == .passage, view: view
-                )
+                style(mark, view: view)
             }
         }
 
@@ -2884,8 +2832,9 @@ private struct WebReaderPane: NSViewRepresentable {
 /// WKWebView subclass that injects three reader-specific items
 /// at the top of the right-click menu when text is selected:
 /// Highlight, Add Note…, Copy with Citation. System items
-/// (Copy, Look Up, etc.) stay below. When no selection is
-/// active the menu falls through to WebKit's default.
+/// (Copy, Look Up, etc.) stay below. With no selection, a click on
+/// a highlight offers to change it; anywhere else the menu is
+/// WebKit's default.
 ///
 /// `hasSelection` is set by the Coordinator on every
 /// `selectionchange` event so `willOpenMenu(_:with:)` can decide
@@ -2898,9 +2847,13 @@ final class ReaderWKWebView: WKWebView {
     /// Coordinator's `selectionchange` message handler.
     var hasSelection: Bool = false
 
-    /// "Highlight" menu-item action. Fires `highlightRequest` on
-    /// ReaderView with `openNoteEditor: false`.
-    var onContextHighlight: (() -> Void)?
+    /// The highlight under the pointer.
+    var hoveredMark: UUID?
+    var markMenuItems: ((UUID) -> [NSMenuItem])?
+
+    /// "Highlight" menu-item action, with the color if one was
+    /// picked.
+    var onContextHighlight: ((HighlightColor?) -> Void)?
     /// "Add Note…" menu-item action. Fires `highlightRequest`
     /// on ReaderView with `openNoteEditor: true` so the note
     /// editor opens immediately after the wrap completes.
@@ -2915,11 +2868,16 @@ final class ReaderWKWebView: WKWebView {
         // Only show annotation items when the user has actually
         // selected text. Right-clicking on whitespace or an
         // image falls through to the default menu.
-        guard hasSelection else { return }
+        guard hasSelection else {
+            if let items = hoveredMark.flatMap({ markMenuItems?($0) }), !items.isEmpty {
+                menu.insertItem(.separator(), at: 0)
+                for item in items.reversed() { menu.insertItem(item, at: 0) }
+            }
+            return
+        }
 
-        // Three items + separator, inserted in reverse so the
-        // final order at the top is: Highlight, Add Note…,
-        // Copy with Citation, ──, [system items…].
+        // Inserted in reverse so the final order at the top is:
+        // Highlight, Highlight Color, Add Note…, Copy with Citation, ──, [system items…].
         let separator = NSMenuItem.separator()
         let cite = NSMenuItem(
             title: "Copy with Citation",
@@ -2947,11 +2905,14 @@ final class ReaderWKWebView: WKWebView {
         menu.insertItem(separator, at: 0)
         menu.insertItem(cite, at: 0)
         menu.insertItem(addNote, at: 0)
+        menu.insertItem(ActionMenuItem.colors(selected: .latest) { [weak self] color in
+            self?.onContextHighlight?(color)
+        }, at: 0)
         menu.insertItem(highlight, at: 0)
     }
 
     @objc private func humanistContextHighlight(_ sender: Any?) {
-        onContextHighlight?()
+        onContextHighlight?(nil)
     }
     @objc private func humanistContextAddNote(_ sender: Any?) {
         onContextAddNote?()

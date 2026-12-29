@@ -27,10 +27,11 @@ Toolbar popover or ⌃⌘A. Changes apply live without a chapter reload.
 All annotations are keyed by the EPUB's content hash and stored at `Application Support/Humanist/Annotations/<sha256>.json`. They survive Library purges and non-Library opens. To see them on your other Macs, turn on *Share library across machines*; see *Multi-Mac sync* in the library help.
 
 - **Bookmarks** (⌘D) — chapter + nearest paragraph anchor; no selection required.
-- **Highlights** (⌃⌘H) — yellow span wrapped around the selection. Restored on chapter reload via persisted text + char-offsets (text match first, offsets second — minor edits to the book don't strand the highlight).
+- **Highlights** (⌃⌘H) — in yellow, green, blue, pink or purple. The *Highlight Color* menu in the toolbar sets the color for new ones, in both readers. Restored on chapter reload via persisted text + char-offsets (text match first, offsets second — minor edits to the book don't strand the highlight).
 - **Passages** — a highlight with a note attached. Underlined accent. Persists the note alongside.
-- **Annotations sidebar** — per-chapter rows with kind icon, preview text, jump-to action. Right-click *Add Note… / Edit Note… / Delete* on any row.
-- **Right-click on selected text** — the WKWebView context menu adds *Highlight / Add Note… / Copy with Citation* above the system items. *Add Note…* creates the highlight + opens the editor in one gesture.
+- **Annotations sidebar** — per-chapter rows with kind icon, preview text, jump-to action. Right-click any row to add or edit its note, change its color, or delete it.
+- **Right-click on selected text** — the WKWebView context menu adds *Highlight / Highlight Color / Add Note… / Copy with Citation* above the system items. *Add Note…* creates the highlight + opens the editor in one gesture.
+- **Right-click on a highlight** — change its color, edit its note, or remove it.
 
 ## Find
 
@@ -65,7 +66,7 @@ The reader and editor open the same book independently — saving in the editor 
 A PDF opens in its own reader window. The sidebar shows its pages, its contents, and your marks.
 
 - **Find** (⌘F, then ⌘G for the next match) searches the whole document. It ignores capitals and accents, and it finds words that are split across two lines.
-- **Highlight** (⌃⌘H) marks the selected text. Right-click a selection to add a note.
+- **Highlight** (⌃⌘H) marks the selected text in the color chosen in the toolbar. Right-click a selection to add a note, or a highlight to change its color.
 - **Bookmark** (⌘D) marks the current page.
 - The reader returns to the page you left.
 

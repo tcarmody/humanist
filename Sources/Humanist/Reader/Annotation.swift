@@ -89,6 +89,12 @@ public struct Annotation: Codable, Equatable, Identifiable, Sendable {
     /// Where a highlight sits in a PDF. nil in EPUBs, and for
     /// bookmarks.
     public var pageRegions: [PageRegion]?
+    /// nil for bookmarks, and for marks last saved by a version of
+    /// Humanist without colors. See `shownColor`.
+    public var color: HighlightColor?
+    /// When the color last changed. nil if it's still the first one. Set
+    /// by `MarkHistory`.
+    public internal(set) var colorChangedAt: Date?
 
     public init(
         id: UUID = UUID(),
@@ -101,7 +107,8 @@ public struct Annotation: Codable, Equatable, Identifiable, Sendable {
         kind: Kind,
         createdAt: Date = Date(),
         updatedAt: Date = Date(),
-        pageRegions: [PageRegion]? = nil
+        pageRegions: [PageRegion]? = nil,
+        color: HighlightColor? = nil
     ) {
         self.id = id
         self.chapterIdx = chapterIdx
@@ -114,6 +121,7 @@ public struct Annotation: Codable, Equatable, Identifiable, Sendable {
         self.createdAt = createdAt
         self.updatedAt = updatedAt
         self.pageRegions = pageRegions
+        self.color = color
     }
 }
 
