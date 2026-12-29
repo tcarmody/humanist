@@ -165,7 +165,7 @@ final class ColumnSplitterTests: XCTestCase {
 
     func test_narrowCells_areNotColumnsOfProse() {
         // A page of figures whose cells sit close together.
-        let cells = (0..<20).flatMap { row in
+        let cells: [TextObservation] = (0..<20).flatMap { row in
             (0..<8).map { column in
                 obs("9", at: CGRect(
                     x: 0.1 + CGFloat(column) * 0.1, y: 0.9 - CGFloat(row) * 0.04,
