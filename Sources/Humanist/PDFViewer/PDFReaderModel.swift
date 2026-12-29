@@ -43,6 +43,11 @@ final class PDFReaderModel: ObservableObject {
     private var pageTexts: Task<[PDFPageText], Never>?
     private var finding: Task<Void, Never>?
     private var savingPosition: Task<Void, Never>?
+    /// The page the reader opened at. nil after going to a search result.
+    private var openingPage: Int?
+    /// The position that is saved, or that the reader opened at.
+    private var settled: ReadingPosition?
+    private var hasMoved = false
     private var observers: Set<AnyCancellable> = []
     private weak var library: LibraryStore?
 
@@ -76,12 +81,16 @@ final class PDFReaderModel: ObservableObject {
         }
         guard storageKey == nil, let key else { return }
         storageKey = key
-        marks = Self.sorted(AnnotationStore.load(forContentHash: key).annotations)
-        marks.forEach(draw)
+        // Marks and position from the user's other Macs, if shared.
+        await ReadingSync.shared.syncBeforeOpening([key])
+        show(marks: AnnotationStore.load(forContentHash: key).annotations)
         // Let the view lay out first, or it returns to the first page.
         await Task.yield()
-        if !takeJump(), let position = ReadingPositionStore.load(forContentHash: key) {
-            restore(position)
+        if !takeJump() {
+            openingPage = 0
+            if let position = ReadingPositionStore.load(forContentHash: key) {
+                restore(position)
+            }
         }
         isReady = true
         pageChanged()
@@ -99,7 +108,16 @@ final class PDFReaderModel: ObservableObject {
             .store(in: &observers)
         center.publisher(for: NSApplication.willTerminateNotification)
             .sink { [weak self] _ in
-                MainActor.assumeIsolated { self?.savePosition() }
+                MainActor.assumeIsolated {
+                    self?.savePosition()
+                    ReadingSync.shared.sendBeforeQuitting()
+                }
+            }
+            .store(in: &observers)
+        center.publisher(for: .humanistReadingDataSynced)
+            .compactMap { $0.userInfo?["keys"] as? Set<String> }
+            .sink { [weak self] keys in
+                MainActor.assumeIsolated { self?.takeSyncedData(keys) }
             }
             .store(in: &observers)
         center.publisher(for: .humanistOpenAtParagraph)
@@ -152,21 +170,53 @@ final class PDFReaderModel: ObservableObject {
 
     /// Also called as the window closes, because scrolling within a
     /// page isn't reported.
+    ///
+    /// Does nothing until the user moves: just opening a PDF mustn't
+    /// replace a later position from another Mac.
     func savePosition() {
-        guard isReady, let storageKey, let document,
+        guard isReady, let place = currentPosition() else { return }
+        if let settled {
+            guard place.spineIndex != settled.spineIndex
+                    || abs(place.scrollFraction - settled.scrollFraction) > 0.02
+            else { return }
+        } else if place.spineIndex == openingPage {
+            settled = place
+            return
+        }
+        settled = place
+        hasMoved = true
+        ReadingPositionStore.save(place)
+    }
+
+    private func currentPosition() -> ReadingPosition? {
+        guard let storageKey, let document,
               let place = pdfView.currentDestination, let page = place.page
-        else { return }
+        else { return nil }
         let bounds = page.bounds(for: pdfView.displayBox)
         let fraction = bounds.height > 0
             ? (bounds.maxY - place.point.y) / bounds.height : 0
-        ReadingPositionStore.save(ReadingPosition(
+        return ReadingPosition(
             contentHash: storageKey, spineIndex: document.index(for: page),
             scrollFraction: min(max(fraction, 0), 1)
-        ))
+        )
+    }
+
+    /// Show what has arrived from another Mac.
+    private func takeSyncedData(_ keys: Set<String>) {
+        guard isReady, let storageKey, keys.contains(storageKey) else { return }
+        show(marks: AnnotationStore.load(forContentHash: storageKey).annotations)
+        // Don't pull the page away from someone who is reading.
+        savePosition()
+        if !hasMoved, openingPage != nil,
+           let position = ReadingPositionStore.load(forContentHash: storageKey) {
+            restore(position)
+        }
     }
 
     private func restore(_ position: ReadingPosition) {
         guard let page = document?.page(at: position.spineIndex) else { return }
+        openingPage = position.spineIndex
+        settled = nil
         let bounds = page.bounds(for: pdfView.displayBox)
         pdfView.go(to: PDFDestination(page: page, at: CGPoint(
             x: kPDFDestinationUnspecifiedValue,
@@ -323,32 +373,43 @@ final class PDFReaderModel: ObservableObject {
 
     private func add(_ mark: Annotation) {
         guard let storageKey else { return }
-        AnnotationStore.add(mark, forContentHash: storageKey)
-        marks = Self.sorted(marks + [mark])
-        draw(mark)
+        show(marks: AnnotationStore.add(mark, forContentHash: storageKey)
+            ?? marks + [mark])
     }
 
     func remove(_ mark: Annotation) {
         guard let storageKey else { return }
-        AnnotationStore.remove(id: mark.id, forContentHash: storageKey)
-        marks.removeAll { $0.id == mark.id }
-        for (page, annotation) in drawn.removeValue(forKey: mark.id) ?? [] {
-            page.removeAnnotation(annotation)
-        }
+        show(marks: AnnotationStore.remove(
+            id: mark.id, shown: mark, forContentHash: storageKey
+        ) ?? marks.filter { $0.id != mark.id })
     }
 
+    /// `mark` is the mark as it was when the user began the note: another
+    /// Mac may have changed or deleted it since.
     func setNote(_ note: String, on mark: Annotation) {
-        guard let storageKey,
-              let index = marks.firstIndex(where: { $0.id == mark.id }) else { return }
+        guard let storageKey else { return }
         let note = note.trimmingCharacters(in: .whitespacesAndNewlines)
-        var changed = marks[index]
+        var changed = mark
         changed.note = note.isEmpty ? nil : note
+        guard changed.note != mark.note else { return }
         if changed.kind != .bookmark {
             changed.kind = note.isEmpty ? .highlight : .passage
         }
         changed.updatedAt = Date()
-        AnnotationStore.update(changed, forContentHash: storageKey)
-        marks[index] = changed
+        show(marks: AnnotationStore.update(
+            changed, shown: mark, forContentHash: storageKey
+        ) ?? marks.map { $0.id == changed.id ? changed : $0 })
+    }
+
+    private func show(marks new: [Annotation]) {
+        let ids = Set(new.map(\.id))
+        for id in drawn.keys where !ids.contains(id) {
+            for (page, annotation) in drawn.removeValue(forKey: id) ?? [] {
+                page.removeAnnotation(annotation)
+            }
+        }
+        for mark in new where drawn[mark.id] == nil { draw(mark) }
+        marks = Self.sorted(new)
     }
 
     func go(to mark: Annotation) {

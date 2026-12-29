@@ -3173,5 +3173,9 @@ private struct AvailabilityRefresh: ViewModifier {
             )) { _ in
                 Task { await library.refreshAvailability() }
             }
+            // The Reading column shows positions from other Macs.
+            .onReceive(NotificationCenter.default.publisher(
+                for: .humanistReadingDataSynced
+            )) { _ in library.objectWillChange.send() }
     }
 }

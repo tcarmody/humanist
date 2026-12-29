@@ -74,6 +74,8 @@ Settings → Conversion → *Share library across machines*. When enabled, `libr
 
 **Embeddings stay machine-local** — each Mac builds its own sidecars. At library scale (tens of GB) iCloud Drive's metadata-coordinated reads made every federated-index rebuild a multi-minute stall.
 
+**Highlights, notes, bookmarks and reading positions are shared too**, for EPUBs and PDFs. Changes are sent a few seconds after you make them, and picked up when you open a book, when Humanist comes forward, and every minute while it runs. If you change the same note on two Macs before they sync, both texts are kept in the note, one after the other. If you delete a highlight on one Mac and edit its note on another, it stays. The most recent reading position wins. Every Mac needs a version of Humanist that shares marks; older versions keep theirs to themselves.
+
 **In-flight claim list** prevents two Macs from converting the same PDF — when one Mac claims a source-hash, the other sees the claim and skips. Stale claims (older than 30 minutes) are automatically reaped.
 
 ## Window-switcher chords
