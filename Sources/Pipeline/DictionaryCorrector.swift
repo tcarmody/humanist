@@ -149,6 +149,15 @@ public struct DictionaryCorrector: Sendable {
         // anyway, and trying to "correct" them produces nonsense.
         guard Self.isLetterOnly(word) else { return nil }
 
+        // British, Canadian and Australian spellings are right too
+        // (`woollen`, `skilful`).
+        if Self.isValidInRegionalSpelling(
+            word: word, language: language,
+            checker: checker, documentTag: documentTag
+        ) {
+            return nil
+        }
+
         // Get suggestions. NSSpellChecker.guesses is per-call IPC,
         // but we only hit it for misspellings — already-correct
         // words don't appear in `results`.
@@ -351,6 +360,22 @@ public struct DictionaryCorrector: Sendable {
         ["r", "n"], ["n", "r"],
         ["m", "n"], ["n", "m"],
     ]
+
+    /// True when a regional dictionary of `language` that this Mac has,
+    /// such as `en_GB`, accepts `word`.
+    static func isValidInRegionalSpelling(
+        word: String, language: String,
+        checker: NSSpellChecker, documentTag: Int
+    ) -> Bool {
+        checker.availableLanguages.contains { available in
+            available.hasPrefix(language + "_")
+                && checker.checkSpelling(
+                    of: word.lowercased(), startingAt: 0, language: available,
+                    wrap: false, inSpellDocumentWithTag: documentTag,
+                    wordCount: nil
+                ).location == NSNotFound
+        }
+    }
 
     /// Return true when `word` is correctly spelled in any of the
     /// supported languages other than `activeLanguage`. Used as
