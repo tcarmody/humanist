@@ -32,12 +32,9 @@ struct PageNotes {
     private let notes: [Note]
 
     init(_ observations: [TextObservation]) {
-        let lines = observations.enumerated().sorted {
-            $0.element.box.midY > $1.element.box.midY
-        }
         var notes: [Note] = []
         var taken: Set<Int> = []
-        for (index, line) in lines {
+        for (index, line) in Self.rows(of: observations).joined() {
             guard line.box.midY < Self.zone, !line.isCodeLine else { continue }
             if let (mark, words) = Self.opening(of: line.text) {
                 notes.append(Note(mark: mark, words: words, lines: [line], box: line.box))
@@ -52,6 +49,26 @@ struct PageNotes {
         self.notes = notes
         body = observations.enumerated()
             .filter { !taken.contains($0.offset) }.map(\.element)
+    }
+
+    /// OCR may return one printed line in two pieces, and the right-hand
+    /// one can sit a little higher.
+    private static func rows(
+        of observations: [TextObservation]
+    ) -> [[(offset: Int, element: TextObservation)]] {
+        var rows: [[(offset: Int, element: TextObservation)]] = []
+        for line in observations.enumerated().sorted(by: {
+            $0.element.box.midY > $1.element.box.midY
+        }) {
+            if let first = rows.last?.first?.element.box,
+               first.midY - line.element.box.midY
+                < min(first.height, line.element.box.height) / 2 {
+                rows[rows.count - 1].append((line.offset, line.element))
+            } else {
+                rows.append([(line.offset, line.element)])
+            }
+        }
+        return rows.map { $0.sorted { $0.element.box.minX < $1.element.box.minX } }
     }
 
     /// Nil for a section number such as "§ 65." and for a row of

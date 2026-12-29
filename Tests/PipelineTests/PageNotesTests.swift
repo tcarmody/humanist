@@ -59,6 +59,19 @@ final class PageNotesTests: XCTestCase {
         XCTAssertEqual(PageNotes.opening(of: "§ See above")?.words, "See above")
     }
 
+    func test_lineInTwoPieces_isReadLeftToRight() {
+        let out = reflow([[
+            line("The price of iron rose that year.", y: 0.6),
+            line("† The increase is due to the", y: 0.12),
+            line("war; and", y: 0.095, width: 0.3),
+            line("the decrease to peace.", y: 0.099, x: 0.45, width: 0.35),
+        ]])
+        XCTAssertEqual(
+            text(out.blocks).last,
+            "† The increase is due to the war; and the decrease to peace."
+        )
+    }
+
     func test_otherColumnBesideANote_staysInTheText() {
         let notes = PageNotes([
             line("* A note on the left", y: 0.12, x: 0.05, width: 0.4),
