@@ -146,6 +146,8 @@ struct ConversionOptions: Codable, Equatable {
     /// for which the user has no API key. Previously named
     /// `useHighAccuracyOCR`; renamed to make the engine explicit.
     var useSuryaOCR: Bool
+    /// Read every page that needs OCR with Surya 2.5, on this Mac.
+    var useSurya2: Bool
     /// "Claude OCR ($$$)" toggle in the launcher. Drives the
     /// end-to-end page-OCR path: one Sonnet call per page returns
     /// structured XHTML in, `[Block]` out. Bypasses the Vision /
@@ -265,6 +267,7 @@ struct ConversionOptions: Codable, Equatable {
     init(
         languages: [String] = ["en"],
         useSuryaOCR: Bool = false,
+        useSurya2: Bool = false,
         useWholePageOCR: Bool = false,
         useManuscriptMode: Bool = false,
         manuscriptHand: ManuscriptHand = .auto,
@@ -285,6 +288,7 @@ struct ConversionOptions: Codable, Equatable {
     ) {
         self.languages = languages
         self.useSuryaOCR = useSuryaOCR
+        self.useSurya2 = useSurya2
         self.useWholePageOCR = useWholePageOCR
         self.useManuscriptMode = useManuscriptMode
         self.manuscriptHand = manuscriptHand
@@ -314,6 +318,7 @@ struct ConversionOptions: Codable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case languages
         case useSuryaOCR
+        case useSurya2
         case useHighAccuracyOCR  // legacy alias for useSuryaOCR
         case useWholePageOCR
         case useClaudePageOCR    // legacy alias for useWholePageOCR (2024–2026-05)
@@ -346,6 +351,9 @@ struct ConversionOptions: Codable, Equatable {
                 Bool.self, forKey: .useHighAccuracyOCR
             ) ?? false
         }
+        self.useSurya2 = try c.decodeIfPresent(
+            Bool.self, forKey: .useSurya2
+        ) ?? false
         // Whole-page OCR has three historical key names; try the
         // current one first, then each legacy alias in order of
         // recency so the most recently-written blob shape wins.
@@ -442,6 +450,7 @@ struct ConversionOptions: Codable, Equatable {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(languages, forKey: .languages)
         try c.encode(useSuryaOCR, forKey: .useSuryaOCR)
+        try c.encode(useSurya2, forKey: .useSurya2)
         try c.encode(useWholePageOCR, forKey: .useWholePageOCR)
         try c.encode(useManuscriptMode, forKey: .useManuscriptMode)
         try c.encode(manuscriptHand.rawValue, forKey: .manuscriptHand)

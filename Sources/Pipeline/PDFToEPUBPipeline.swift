@@ -141,6 +141,11 @@ public actor PDFToEPUBPipeline {
         /// Phase 3 will wire it into the user-visible "Claude OCR"
         /// toggle as the new default behavior.
         public var useWholePageOCR: Bool
+
+        /// Read every page that needs OCR with Surya 2.5, on this Mac.
+        /// Works in every processing mode and wins over the cloud
+        /// whole-page modes. `convert` throws when it can't start.
+        public var useSurya2: Bool
         /// E-Vision-Modes / Manuscript track. When true (and Cloud
         /// mode + an API key are configured), every page routes
         /// through `ClaudePageOCREngine` in manuscript mode
@@ -254,6 +259,7 @@ public actor PDFToEPUBPipeline {
             pageOCRProvider: PageOCRProvider = .claude,
             disableLocalCascadeEscalation: Bool = false,
             useWholePageOCR: Bool = false,
+            useSurya2: Bool = false,
             useManuscriptMode: Bool = false,
             manuscriptHand: ManuscriptHand = .auto,
             useEarlyPrintMode: Bool = false,
@@ -290,6 +296,7 @@ public actor PDFToEPUBPipeline {
             self.pageOCRProvider = pageOCRProvider
             self.disableLocalCascadeEscalation = disableLocalCascadeEscalation
             self.useWholePageOCR = useWholePageOCR
+            self.useSurya2 = useSurya2
             self.useManuscriptMode = useManuscriptMode
             self.manuscriptHand = manuscriptHand
             self.useEarlyPrintMode = useEarlyPrintMode
@@ -354,6 +361,7 @@ public actor PDFToEPUBPipeline {
     let tableExtractor: SuryaTableExtractor?
     /// Finds tables on pages that have no layout regions.
     private nonisolated let documentReader: (any TableReader)?
+    private let surya2: any Surya2PageReading
     /// Born-digital figure detection — walks each PDF page's content
     /// stream for image XObject placements. Preferred over Surya for
     /// `.picture` regions when present because PDF XObjects give us
@@ -382,8 +390,10 @@ public actor PDFToEPUBPipeline {
         // sidecar. `.detect()` here would spawn a fresh ~5-15 GB
         // interpreter per pipeline and orphan the previous one.
         suryaConnection: SuryaConnection? = SuryaConnection.shared,
-        tableReader: (any TableReader)? = AppleDocumentReader()
+        tableReader: (any TableReader)? = AppleDocumentReader(),
+        surya2: any Surya2PageReading = Surya2Connection.shared
     ) {
+        self.surya2 = surya2
         self.documentReader = tableReader
         self.visionEngine = visionEngine
         self.tesseractEngine = tesseractEngine
@@ -438,7 +448,9 @@ public actor PDFToEPUBPipeline {
             let manager = ResumeManager(stagingDir: directory)
             let sourceFingerprint = ResumeManager.fingerprint(of: pdfURL) ?? ""
             let existing = manager.readManifest()
-            let currentMode: String = options.useWholePageOCR
+            let currentMode: String = options.useSurya2
+                ? StagingManifest.Mode.surya2
+                : options.useWholePageOCR
                 ? StagingManifest.Mode.pageOCR
                 : StagingManifest.Mode.cascade
             let resumeAvailable: Bool
@@ -1392,9 +1404,16 @@ public actor PDFToEPUBPipeline {
         let landingAITableExtractor = cloudEngines.landingAITableExtractor
         let cloudMathExtractor = cloudEngines.mathExtractor
         let cloudDiagramExtractor = cloudEngines.diagramExtractor
-        let activePageEngine = cloudEngines.pageEngine
-        let claudeBatchPageEngine = cloudEngines.claudeBatchPageEngine
-        let geminiBatchPageEngine = cloudEngines.geminiBatchPageEngine
+        let localPageEngine = options.useSurya2
+            ? Surya2PageOCREngine(reader: surya2) : nil
+        // Fail now rather than let a weaker engine read the whole book.
+        if localPageEngine != nil { try await surya2.prepare() }
+        let activePageEngine: (any PageOCREngine)? =
+            localPageEngine ?? cloudEngines.pageEngine
+        let claudeBatchPageEngine = localPageEngine == nil
+            ? cloudEngines.claudeBatchPageEngine : nil
+        let geminiBatchPageEngine = localPageEngine == nil
+            ? cloudEngines.geminiBatchPageEngine : nil
 
         // Dictionary-match cleanup. Built unconditionally so we
         // can hand it to `assembleBook`, but the assembly step
@@ -1849,7 +1868,7 @@ public actor PDFToEPUBPipeline {
         // the original serial rhythm. Each task returns a
         // `PendingPageOCR` we slot into the dict by index.
         if let pageEngine = activePageEngine, !pageOCRPageIndices.isEmpty {
-            let concurrency = max(
+            let concurrency = pageEngine.concurrentPages ?? max(
                 1, options.cloudFeatures.parallelPageOCRConcurrency
             )
             // Pages already populated from a checkpoint restore

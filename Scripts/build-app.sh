@@ -52,6 +52,14 @@ if [[ -f "$LAYOUT_SIDECAR" ]]; then
     log "Copied layout sidecar into bundle Resources"
 fi
 
+# The same for Surya 2.5, which reads whole pages.
+SURYA2_SIDECAR="$REPO_ROOT/Sidecars/surya2/sidecar.py"
+if [[ -f "$SURYA2_SIDECAR" ]]; then
+    mkdir -p "$APP_RESOURCES/surya2-sidecar"
+    cp "$SURYA2_SIDECAR" "$APP_RESOURCES/surya2-sidecar/sidecar.py"
+    log "Copied Surya 2.5 sidecar into bundle Resources"
+fi
+
 # CodeMirror source editor (Phase 7.E). Vendor the JS/CSS/host page
 # so the editor works offline and we don't depend on a CDN at runtime.
 CODEMIRROR_DIR="$REPO_ROOT/Resources/codemirror"

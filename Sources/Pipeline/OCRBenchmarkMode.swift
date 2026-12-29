@@ -20,6 +20,8 @@ public enum OCRBenchmarkMode: String, Sendable, CaseIterable {
     case appleDocument = "apple-document"
     /// Surya on every page (the app's high-accuracy option).
     case surya
+    /// Whole pages read by Surya 2.5.
+    case surya2 = "surya-2.5"
     /// `local`, with Claude Sonnet reading only the hard regions.
     case cascade
     /// Whole pages read by Claude Sonnet.
@@ -46,7 +48,7 @@ public enum OCRBenchmarkMode: String, Sendable, CaseIterable {
     /// engine when a key is missing, which would score the wrong one.
     public var requiredKey: Key? {
         switch self {
-        case .local, .vision, .appleDocument, .surya: return nil
+        case .local, .vision, .appleDocument, .surya, .surya2: return nil
         case .cascade, .claude, .earlyPrint, .manuscript: return .anthropic
         case .geminiFlashLite, .gemini3Flash, .geminiHelium: return .gemini
         case .landingAI: return .landingAI
@@ -56,7 +58,7 @@ public enum OCRBenchmarkMode: String, Sendable, CaseIterable {
     /// Rough API cost of one page in USD; 0 for on-device modes.
     public var estimatedCostPerPage: Double {
         switch self {
-        case .local, .vision, .appleDocument, .surya:
+        case .local, .vision, .appleDocument, .surya, .surya2:
             return 0
         case .cascade:
             return CostEstimator.regionsPerPageEstimate
@@ -112,7 +114,7 @@ public enum OCRBenchmarkMode: String, Sendable, CaseIterable {
         case .gemini3Flash: provider = .gemini3FlashPreview
         case .geminiHelium: provider = .geminiHelium
         case .landingAI: provider = .landingAI
-        case .local, .vision, .appleDocument, .surya, .cascade, .claude,
+        case .local, .vision, .appleDocument, .surya, .surya2, .cascade, .claude,
              .earlyPrint, .manuscript:
             provider = .claude
         }
@@ -121,7 +123,7 @@ public enum OCRBenchmarkMode: String, Sendable, CaseIterable {
         case .claude, .geminiFlashLite, .gemini3Flash, .geminiHelium,
              .landingAI:
             wholePage = true
-        case .local, .vision, .appleDocument, .surya, .cascade,
+        case .local, .vision, .appleDocument, .surya, .surya2, .cascade,
              .earlyPrint, .manuscript:
             wholePage = false
         }
@@ -153,6 +155,7 @@ public enum OCRBenchmarkMode: String, Sendable, CaseIterable {
             landingAIAPIKeyProvider: { required == .landingAI ? key : nil },
             pageOCRProvider: provider,
             useWholePageOCR: wholePage,
+            useSurya2: self == .surya2,
             useManuscriptMode: self == .manuscript,
             useEarlyPrintMode: self == .earlyPrint,
             emitSiblingTextOutputs: false

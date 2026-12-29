@@ -23,6 +23,8 @@ The launcher's *Per-job overrides* lets you pick the mode for each PDF:
 
 **Private mode is the default** — Vision, Surya, Tesseract, and (on macOS 26+) Apple's Foundation Models do everything on-device. Nothing leaves your machine.
 
+For scanned books with columns or tables, pick **Surya 2.5** in the launcher's OCR Engine menu. It reads whole pages on your Mac, free and in Private mode, at around 10 to 20 seconds a page. The first time, Humanist shows how to install it (about 1.5 GB). Check important figures: it can write a wrong digit or repeat a passage without warning.
+
 **Cloud features are individually opt-in** under Settings → AI:
 
 - **Hard-region OCR** (Claude Sonnet) — the residual that Vision/Surya/Tesseract couldn't read

@@ -60,6 +60,9 @@ struct ConvertCommand: AsyncParsableCommand {
     @Flag(name: .long, help: "Force Surya OCR on every region. Slower, higher accuracy on classical scripts.")
     var surya: Bool = false
 
+    @Flag(name: .customLong("surya-2.5"), help: "Read whole pages with Surya 2.5, on this Mac. Best local choice for scans with columns or tables; needs its own setup.")
+    var surya2: Bool = false
+
     @Flag(name: .long, help: "Route page OCR through Claude Sonnet (cloud). Best on hard scripts; ~$15-25/book.")
     var claudePageOCR: Bool = false
 
@@ -227,6 +230,7 @@ struct ConvertCommand: AsyncParsableCommand {
                 ProcessInfo.processInfo.environment[apiKeyEnv]
             },
             useWholePageOCR: claudePageOCR,
+            useSurya2: surya2,
             emitSiblingTextOutputs: formats.contains(.txt) || formats.contains(.md),
             emitSiblingDocuments: formats.contains(.html) || formats.contains(.docx),
             forceOCRPageRanges: forceOCRPageRanges,

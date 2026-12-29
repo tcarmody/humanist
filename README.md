@@ -250,6 +250,7 @@ Tesseract (libtesseract + libleptonica + transitive image-format dylibs + eng/gr
 External dependencies that *are* installed by the user on first launch via in-app wizards (kept out of the bundle for size or licensing reasons):
 
 - **Surya** (~1 GB) — layout analysis. Strongly recommended for image, table, and layout detection on scanned books. Without it the pipeline still works: born-digital figures are extracted via a PDFKit content-stream walker (pixel-perfect bboxes from embedded image XObjects), and scanned-book figures fall through to an Apple Vision saliency detector (lower quality than Surya, but non-zero figure recall). Tables come from Apple's built-in document reader. Banner appears on the launcher when not installed; wizard at *Welcome → Set up Surya…* uses `uv tool install 'surya-ocr>=0.17,<0.20'` (pinned below Surya 2, a separate VLM-backed rewrite not yet supported here).
+- **Surya 2.5** (~1.5 GB) — optional engine that reads whole pages on the Mac, for scans with columns or tables. Separate from the Surya above: it lives in `~/Library/Application Support/Humanist/Surya 2.5` and runs its model in its own copy of `llama.cpp`. Pick it in the launcher's *OCR Engine* menu (or `humanist-cli convert --surya-2.5`); the first time, a sheet shows the install command. On 45 scanned test pages it got 3.7% of characters wrong, against 36% for Apple Vision on its own. It can write a wrong digit or repeat a passage without warning. The model is free for personal use, research and companies under $5M; larger ones need a licence from Datalab.
 - **Additional Tesseract languages** — eng/grc/lat/heb ship bundled; other languages (Arabic, Chinese, Japanese, Korean, Sanskrit, Coptic, Syriac, etc.) can be added via `brew install tesseract-lang` and the cascade picks them up automatically once the data is on disk.
 - **Ollama + Gemma 4 26B MoE** (~18 GB) — local chat backend. Optional; the chat pane defaults to Cloud (Haiku). Wizard at *Settings → AI → Set Up Local Chat…* walks through `ollama pull gemma4:26b`.
 
@@ -320,6 +321,7 @@ ocr/
 ├── Resources/
 │   └── codemirror/                  Vendored CodeMirror 5 for the editor's source pane
 ├── Sidecars/
+│   ├── surya2/sidecar.py            Surya 2.5 whole-page OCR, model in llama.cpp
 │   └── layout/sidecar.py            Surya layout + table model, Python via uv
 ├── BundleAssets/
 │   ├── Info.plist
