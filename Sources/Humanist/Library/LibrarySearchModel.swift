@@ -229,6 +229,13 @@ final class LibrarySearchModel {
         )
     }
 
+    /// The passages that hold the phrases a question quotes, best first.
+    func passages(
+        with words: ExactWords, among allowed: Set<UUID>?, limit: Int
+    ) async throws -> [FullTextIndex.RankedPassage] {
+        try await openIndex().passages(with: words, among: allowed, limit: limit)
+    }
+
     func passages(
         for query: FullTextQuery, in id: UUID, after offset: Int
     ) async throws -> [FullTextIndex.Passage] {

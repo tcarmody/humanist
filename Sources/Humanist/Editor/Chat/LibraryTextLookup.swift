@@ -133,6 +133,37 @@ extension LibraryChatTools {
         )
     }
 
+    /// Passages with the phrases a question quotes, for ranking together
+    /// with those that are close in meaning. Empty when the index can't be
+    /// used: the search by meaning still answers.
+    @MainActor
+    static func exactPassages(
+        for question: String,
+        entries: [LibraryEntry],
+        scope: Set<URL>?,
+        excluded: Set<URL>,
+        search: LibrarySearchModel?,
+        limit: Int
+    ) async -> [LibraryEmbeddingIndex.Hit] {
+        guard let search, let words = ExactWords(question: question) else { return [] }
+        let allowed = entriesInScope(entries, scope: scope, excluded: excluded)
+        let byID = Dictionary(
+            allowed.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }
+        )
+        let isWhole = allowed.count == entries.count
+        let found = (try? await search.passages(
+            with: words, among: isWhole ? nil : Set(byID.keys), limit: limit
+        )) ?? []
+        return found.compactMap { match in
+            guard let entry = byID[match.libraryID] else { return nil }
+            return LibraryEmbeddingIndex.Hit(
+                epubURL: entry.epubURL, bookTitle: entry.title, bookAuthor: entry.author,
+                chapterIdx: match.passage.chapterIdx, paragraphIdx: match.passage.paragraphIdx,
+                textHash: "", text: match.passage.text, score: 0
+            )
+        }
+    }
+
     private static func entriesInScope(
         _ entries: [LibraryEntry], scope: Set<URL>?, excluded: Set<URL>
     ) -> [LibraryEntry] {

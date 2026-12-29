@@ -369,6 +369,11 @@ final class LibraryChatViewModel: ObservableObject {
             // off the main actor so the UI stays live; without this
             // the @MainActor Task inherits actor isolation and the
             // search blocks the event loop for the whole pass.
+            let exactHits = await LibraryChatTools.exactPassages(
+                for: query, entries: self.library?.entries ?? [],
+                scope: scope, excluded: excluded,
+                search: LibrarySearchModel.app, limit: topK
+            )
             let aliases = AliasDictionaryStore().read()
             let hits = await Task.detached(priority: .userInitiated) {
                 () -> [LibraryEmbeddingIndex.Hit] in
@@ -406,9 +411,10 @@ final class LibraryChatViewModel: ObservableObject {
                 let keywordHits = keywordIndex?.search(query: query, topK: 20) ?? []
                 return library.search(
                     queryVector: queryVector,
-                    topK: topK,
+                    topK: topK * LibraryEmbeddingIndex.spareHits,
                     entityMatches: filtered,
                     keywordHits: keywordHits,
+                    exactHits: exactHits,
                     rrfK: rrfK,
                     restrictTo: scope,
                     excluding: excluded
@@ -419,7 +425,9 @@ final class LibraryChatViewModel: ObservableObject {
             // sees actual paragraph content in the prompt. Sidecar
             // reads are cached per session, so paying once per
             // unique book per session.
-            let resolvedHits = self.resolveHitTexts(hits)
+            let resolvedHits = LibraryEmbeddingIndex.withoutScraps(
+                self.resolveHitTexts(hits), count: topK
+            )
             // Build a per-turn registry so `[book:N]` indices stay
             // consistent across the initial context AND any later
             // tool-result renders. The Ollama path doesn't use tools
@@ -645,6 +653,8 @@ final class LibraryChatViewModel: ObservableObject {
         _ hits: [LibraryEmbeddingIndex.Hit]
     ) -> [LibraryEmbeddingIndex.Hit] {
         hits.map { hit in
+            // Passages from the text index bring their own.
+            guard hit.text == nil else { return hit }
             let url = hit.epubURL
             if sidecarTextCache[url] == nil {
                 let libraryID = library?.entries.first {
@@ -731,7 +741,7 @@ final class LibraryChatViewModel: ObservableObject {
     /// `nonisolated static` so the off-main retrieval block in
     /// `send()` can call it without hopping back to MainActor.
     /// Reads only its parameters — no instance state.
-    private nonisolated static func computeLibraryEntityAnchors(
+    nonisolated static func computeLibraryEntityAnchors(
         query: String,
         entities: LibraryEntityIndex?
     ) -> [LibraryEntityIndex.LibraryAnchor] {
@@ -1025,6 +1035,11 @@ final class LibraryChatViewModel: ObservableObject {
         guard let vec = await embedQuery(toolQuery, using: backend) else {
             throw LibraryChatToolError.embedFailed
         }
+        let exactHits = await LibraryChatTools.exactPassages(
+            for: toolQuery, entries: self.library?.entries ?? [],
+            scope: scope, excluded: excluded,
+            search: LibrarySearchModel.app, limit: toolTopK
+        )
         let aliases = AliasDictionaryStore().read()
         let hits = await Task.detached(priority: .userInitiated) {
             () -> [LibraryEmbeddingIndex.Hit] in
@@ -1053,9 +1068,10 @@ final class LibraryChatViewModel: ObservableObject {
             let keywordHits = keywordIndex?.search(query: toolQuery, topK: 20) ?? []
             return library.search(
                 queryVector: vec,
-                topK: toolTopK,
+                topK: toolTopK * LibraryEmbeddingIndex.spareHits,
                 entityMatches: filtered,
                 keywordHits: keywordHits,
+                exactHits: exactHits,
                 rrfK: rrfK,
                 restrictTo: scope,
                 excluding: excluded
@@ -1066,7 +1082,9 @@ final class LibraryChatViewModel: ObservableObject {
         // the model gets actual content. Synchronous MainActor
         // call (this function is MainActor; the detached search
         // already awaited back to MainActor).
-        let resolvedHits = resolveHitTexts(hits)
+        let resolvedHits = LibraryEmbeddingIndex.withoutScraps(
+            resolveHitTexts(hits), count: toolTopK
+        )
         let text = LibraryChatTools.renderToolResult(
             query: toolQuery,
             hits: resolvedHits,
