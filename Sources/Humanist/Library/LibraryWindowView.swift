@@ -25,6 +25,7 @@ struct LibraryWindowView: View {
     /// actually call `coverCache.image(for:)` are the ones that
     /// re-render on cover decodes — the window itself stays put.
     @Environment(CoverImageCache.self) private var coverCache
+    @Environment(LibrarySearchModel.self) private var bookSearch
     @Environment(\.openWindow) private var openWindow
 
     @State private var sortOrder: [KeyPathComparator<LibraryEntry>] = [
@@ -45,6 +46,19 @@ struct LibraryWindowView: View {
     /// doesn't surprise the user. ⌘F focuses the field via
     /// `.searchable`'s standard binding.
     @State private var searchQuery: String = ""
+    @State private var searchScope: LibrarySearchScope = .titles
+    @State private var isSearchPresented = false
+
+    /// The search text when it filters the table; empty while it's
+    /// being looked up inside books instead.
+    private var titleQuery: String {
+        searchScope == .titles ? searchQuery : ""
+    }
+
+    private var isSearchingInsideBooks: Bool {
+        searchScope == .insideBooks
+            && !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 
     /// Multi-selection in the table. Drives R-Bulk-Editor: the
     /// "Bulk Edit Selected…" button enables when this is non-empty
@@ -671,9 +685,23 @@ struct LibraryWindowView: View {
         // posture used by Mail, Notes, Finder.
         .searchable(
             text: $searchQuery,
+            isPresented: $isSearchPresented,
             placement: .toolbar,
-            prompt: "Search title or author"
+            prompt: searchScope == .titles
+                ? "Search title or author"
+                : "Search inside books"
         )
+        .searchScopes($searchScope, activation: .onSearchPresentation) {
+            Text("Titles").tag(LibrarySearchScope.titles)
+            Text("Inside Books").tag(LibrarySearchScope.insideBooks)
+        }
+        // Menu command; also covers this window opening because of it.
+        .onChange(of: bookSearch.isFieldRequested, initial: true) { _, requested in
+            guard requested else { return }
+            bookSearch.isFieldRequested = false
+            searchScope = .insideBooks
+            isSearchPresented = true
+        }
         // Wire the live LibraryStore into the chat VM so its
         // federated-index build path doesn't allocate a fresh
         // `LibraryStore()` per send. Idempotent — re-running on
@@ -1905,8 +1933,16 @@ struct LibraryWindowView: View {
         if library.entries.isEmpty {
             emptyState
         } else {
-            table.overlay {
-                if displayedEntries.isEmpty {
+            table.accessibilityHidden(isSearchingInsideBooks).overlay {
+                if isSearchingInsideBooks {
+                    LibrarySearchResultsView(
+                        query: searchQuery,
+                        entries: displayedEntries,
+                        unavailableIDs: library.unavailableIDs,
+                        search: bookSearch
+                    )
+                    .background(Color(nsColor: .controlBackgroundColor))
+                } else if displayedEntries.isEmpty {
                     filteredEmptyState
                         .background(Color(nsColor: .controlBackgroundColor))
                 }
@@ -2340,7 +2376,7 @@ struct LibraryWindowView: View {
     /// user can back out without hunting for the toolbar control.
     @ViewBuilder
     private var filteredEmptyState: some View {
-        let trimmedQuery = searchQuery
+        let trimmedQuery = titleQuery
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let hasSearch = !trimmedQuery.isEmpty
         let collection = activeCollection
@@ -2747,7 +2783,7 @@ struct LibraryWindowView: View {
         // Refresh backfill to populate `author`. Applied before
         // collection ordering so search composes with collection
         // scope. Trims to ignore whitespace-only queries.
-        let needle = searchQuery
+        let needle = titleQuery
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .lowercased()
         if !needle.isEmpty {

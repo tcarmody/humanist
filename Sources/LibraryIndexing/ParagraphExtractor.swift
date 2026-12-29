@@ -76,26 +76,85 @@ public enum ParagraphExtractor {
     ) -> String? {
         let chunks = Self.chunks(in: xhtml)
         guard chunks.indices.contains(paragraphIdx) else { return nil }
-        let target = chunks[paragraphIdx].range
+        return nearestID(to: chunks[paragraphIdx].range, in: blockIDs(in: xhtml))
+    }
+
+    /// The same chunks as `paragraphs(in:)`, one for one, with text
+    /// suited to exact matching and the id to scroll to.
+    ///
+    /// Inline tags vanish instead of becoming spaces, so a drop cap
+    /// (`<span>T</span>he`) stays one word. The embedding path keeps
+    /// its spacing because changing it would re-embed every book.
+    static func searchablePassages(
+        in xhtml: String
+    ) -> [(text: String, anchorID: String?)] {
+        let ids = blockIDs(in: xhtml)
+        let nsText = xhtml as NSString
+        return chunks(in: xhtml).map { chunk in
+            (searchableText(nsText.substring(with: chunk.range)),
+             nearestID(to: chunk.range, in: ids))
+        }
+    }
+
+    private static func searchableText(_ element: String) -> String {
+        var s = element.replacingOccurrences(
+            // Line breaks and nested blocks separate words, and so do
+            // note markers (`word<sup>1</sup>`).
+            of: "</?(?:br|p|div|li|ul|ol|h[1-6]|blockquote|t[rdh]|table|sup)\\b[^>]*>",
+            with: " ", options: [.regularExpression, .caseInsensitive]
+        )
+        s = s.replacingOccurrences(
+            of: "<[^>]+>", with: "", options: .regularExpression
+        )
+        s = HTMLEntities.decode(s)
+        s = s.replacingOccurrences(
+            of: "\\s+", with: " ", options: .regularExpression
+        )
+        return s.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Ids on block elements, in source order.
+    private static func blockIDs(
+        in xhtml: String
+    ) -> [(location: Int, id: String)] {
         let pattern = "<(?:p|h[1-6]|blockquote|li)\\b[^>]*?\\sid\\s*=\\s*"
             + "(?:\"([^\"]+)\"|'([^']+)')"
         guard let regex = try? NSRegularExpression(
             pattern: pattern, options: [.caseInsensitive]
-        ) else { return nil }
+        ) else { return [] }
         let nsText = xhtml as NSString
-        let tags = regex.matches(
+        return regex.matches(
             in: xhtml, range: NSRange(location: 0, length: nsText.length)
-        )
-        let nearest = tags.first {
-            NSLocationInRange($0.range.location, target)
-        } ?? tags.min {
-            abs($0.range.location - target.location)
-                < abs($1.range.location - target.location)
+        ).map { match in
+            let quoted = match.range(at: 1)
+            let id = quoted.location == NSNotFound ? match.range(at: 2) : quoted
+            return (match.range.location, nsText.substring(with: id))
         }
-        guard let nearest else { return nil }
-        let quoted = nearest.range(at: 1)
-        let id = quoted.location == NSNotFound ? nearest.range(at: 2) : quoted
-        return nsText.substring(with: id)
+    }
+
+    /// The id on or inside `target`, else the closest one either side.
+    private static func nearestID(
+        to target: NSRange, in ids: [(location: Int, id: String)]
+    ) -> String? {
+        // Binary search for the first id at or after the target.
+        var low = 0
+        var high = ids.count
+        while low < high {
+            let middle = (low + high) / 2
+            if ids[middle].location < target.location {
+                low = middle + 1
+            } else {
+                high = middle
+            }
+        }
+        let after = low < ids.count ? ids[low] : nil
+        let before = low > 0 ? ids[low - 1] : nil
+        guard let after else { return before?.id }
+        guard let before, !NSLocationInRange(after.location, target) else {
+            return after.id
+        }
+        return target.location - before.location < after.location - target.location
+            ? before.id : after.id
     }
 
     private static func chunks(

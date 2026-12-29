@@ -45,9 +45,6 @@ let package = Package(
             name: "OCR",
             dependencies: ["Document", "CTesseract"],
             path: "Sources/OCR",
-            swiftSettings: [
-                .unsafeFlags(["-Xcc", "-I/opt/homebrew/include"])
-            ],
             linkerSettings: [
                 // `-weak-l` marks the libraries (and all their imported
                 // symbols) as weak, so dyld lets the binary launch when
@@ -196,7 +193,7 @@ let package = Package(
         ),
         .testTarget(
             name: "LibraryIndexingTests",
-            dependencies: ["LibraryIndexing", "EPUB"],
+            dependencies: ["LibraryIndexing", "EPUB", "ZIPFoundation"],
             path: "Tests/LibraryIndexingTests"
         ),
     ],
@@ -208,3 +205,12 @@ let package = Package(
     // unsafe wire formats (e.g. SidecarBridge) flipped to `Data`.
     swiftLanguageModes: [.v6]
 )
+
+// CTesseract's headers come from Homebrew. Swift 6.4 scans the C
+// modules of every dependency, so targets that only reach CTesseract
+// through another target need the search path too.
+for target in package.targets where target.type != .system {
+    target.swiftSettings = (target.swiftSettings ?? []) + [
+        .unsafeFlags(["-Xcc", "-I/opt/homebrew/include"]),
+    ]
+}

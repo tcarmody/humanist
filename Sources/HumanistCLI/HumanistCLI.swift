@@ -33,6 +33,7 @@ struct HumanistCLI: AsyncParsableCommand {
             ReindexCommand.self,
             RefreshEntityIndexCommand.self,
             ExtractConceptsCommand.self,
+            SearchCommand.self,
         ],
         defaultSubcommand: ConvertCommand.self
     )

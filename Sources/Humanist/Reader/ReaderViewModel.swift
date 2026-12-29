@@ -127,13 +127,6 @@ final class ReaderViewModel: ObservableObject {
     /// `OpenRouter.openInReader`. Same lifecycle posture as
     /// `editorSaveObserver`.
     private nonisolated(unsafe) var paragraphJumpObserver: (any NSObjectProtocol)?
-    /// Buffered jump request the reader stashes when the
-    /// `.humanistOpenAtParagraph` notification arrives BEFORE
-    /// `load()` finishes — newly-spawned reader windows can't run
-    /// `jumpToParagraph` until `book` is non-nil, so we hold the
-    /// request and apply it at the end of `load()`. Nil once
-    /// consumed (or when no jump is queued).
-    private var pendingParagraphJump: (chapterIdx: Int, paragraphIdx: Int)?
     /// Pending page-navigation request — caught by `WebReaderPane`
     /// and translated into a JS call. Nonce-tagged so repeat
     /// presses on the same button re-fire instead of being
@@ -163,6 +156,8 @@ final class ReaderViewModel: ObservableObject {
     struct ScrollAnchor: Equatable {
         let spineIndex: Int
         let elementID: String
+        /// Text to mark once the page is there.
+        var highlights: [String] = []
         let nonce: UUID
     }
 
@@ -238,8 +233,8 @@ final class ReaderViewModel: ObservableObject {
         // Citation-tap hand-off observer. When a chat citation
         // routes through OpenRouter.openInReader, the matching
         // reader window's VM either jumps immediately (book
-        // already loaded) or stashes the request for load() to
-        // consume.
+        // already loaded) or leaves the request for load() to
+        // take.
         self.paragraphJumpObserver = NotificationCenter.default
             .addObserver(
                 forName: .humanistOpenAtParagraph,
@@ -248,18 +243,14 @@ final class ReaderViewModel: ObservableObject {
             ) { [weak self] notification in
                 guard let self else { return }
                 guard let target = notification.userInfo?["url"] as? URL,
-                      target.canonicalForFile == watchedURL,
-                      let chapter = notification.userInfo?["chapter"] as? Int,
-                      let paragraph = notification.userInfo?["paragraph"] as? Int
+                      target.canonicalForFile == watchedURL
                 else { return }
                 Task { @MainActor in
-                    if self.book != nil {
-                        self.jumpToParagraph(
-                            chapterIdx: chapter, paragraphIdx: paragraph
-                        )
-                    } else {
-                        self.pendingParagraphJump = (chapter, paragraph)
-                    }
+                    // Still loading: load() takes the jump itself.
+                    guard self.book != nil,
+                          let jump = OpenRouter.takeJump(for: watchedURL)
+                    else { return }
+                    self.jumpToParagraph(jump)
                 }
             }
         Task { await load() }
@@ -389,18 +380,12 @@ final class ReaderViewModel: ObservableObject {
             // is cheap; the embedding build is what we're
             // pre-warming.
             ensureChatViewModel()
-            // Citation-tap hand-off: if a humanistOpenAtParagraph
-            // notification arrived between init and load() finish
-            // (the common case when the reader was freshly
-            // spawned by a chat tap), apply the queued jump now
-            // that `book` is non-nil. Consumed in this block so a
+            // Citation-tap hand-off: when a chat citation or search
+            // result opened this window, its jump has been waiting
+            // for `book` to be non-nil. Taking it removes it, so a
             // later restore can't replay it.
-            if let pending = pendingParagraphJump {
-                pendingParagraphJump = nil
-                jumpToParagraph(
-                    chapterIdx: pending.chapterIdx,
-                    paragraphIdx: pending.paragraphIdx
-                )
+            if let jump = OpenRouter.takeJump(for: epubURL) {
+                jumpToParagraph(jump)
             } else {
                 // No queued jump → restore the user's saved
                 // reading position. We skip restore when a chat
@@ -644,22 +629,35 @@ final class ReaderViewModel: ObservableObject {
     /// `ParagraphExtractor`'s numbering. Chapters without any
     /// paragraph ids land at the chapter top.
     func jumpToParagraph(chapterIdx: Int, paragraphIdx: Int) {
+        jumpToParagraph(OpenRouter.PassageJump(
+            chapterIdx: chapterIdx, paragraphIdx: paragraphIdx
+        ))
+    }
+
+    /// Same, also marking the jump's `highlights` on the page.
+    func jumpToParagraph(_ target: OpenRouter.PassageJump) {
         guard let book, !book.spine.isEmpty else { return }
-        let clamped = max(0, min(chapterIdx, book.spine.count - 1))
-        guard let xhtml = book.resourcesByID[book.spine[clamped]]?.text,
-              let anchorID = ParagraphExtractor.anchorID(
-                  in: xhtml, paragraphIdx: paragraphIdx
-              )
-        else {
-            jump(toSpineIndex: clamped)
-            return
+        let clamped = max(0, min(target.chapterIdx, book.spine.count - 1))
+        let xhtml = book.resourcesByID[book.spine[clamped]]?.text
+        let anchorID = xhtml.flatMap {
+            ParagraphExtractor.anchorID(in: $0, paragraphIdx: target.paragraphIdx)
         }
-        jumpToAnchor(anchorID, chapterIdx: clamped)
+        if anchorID == nil, target.highlights.isEmpty {
+            jump(toSpineIndex: clamped)
+        } else {
+            // With no id to aim for, the page scrolls to the first
+            // highlight instead.
+            jumpToAnchor(
+                anchorID ?? "", chapterIdx: clamped, highlights: target.highlights
+            )
+        }
     }
 
     /// Jump to an element id in a chapter, such as an annotation's
     /// stored anchor.
-    func jumpToAnchor(_ anchorID: String, chapterIdx: Int) {
+    func jumpToAnchor(
+        _ anchorID: String, chapterIdx: Int, highlights: [String] = []
+    ) {
         guard let book, !book.spine.isEmpty else { return }
         let clamped = max(0, min(chapterIdx, book.spine.count - 1))
         userHasNavigated = true
@@ -674,6 +672,7 @@ final class ReaderViewModel: ObservableObject {
         pendingScrollAnchor = ScrollAnchor(
             spineIndex: clamped,
             elementID: anchorID,
+            highlights: highlights,
             nonce: UUID()
         )
         persistCurrentPosition()

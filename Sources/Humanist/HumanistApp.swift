@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
+import EPUB  // canonicalForFile
 import Layout  // SuryaConnection.shared for E-Warm
 
 @main
@@ -20,6 +21,7 @@ struct HumanistApp: App {
     /// now `@Observable`; the wrapper for view-tree-stable storage
     /// of an @Observable class is plain @State.
     @State private var coverCache = CoverImageCache()
+    @State private var librarySearch: LibrarySearchModel
 
     init() {
         let store = JobStore()
@@ -33,6 +35,9 @@ struct HumanistApp: App {
         _library   = StateObject(wrappedValue: lib)
         _jobRunner = StateObject(wrappedValue: runner)
         _queueVM   = StateObject(wrappedValue: vm)
+        let search = LibrarySearchModel()
+        _librarySearch = State(wrappedValue: search)
+        search.start(library: lib)
 
         // Reap in-flight conversion claims that out-lived their Mac
         // (force-quit, crash, OS reboot, power loss). The release
@@ -181,7 +186,7 @@ struct HumanistApp: App {
         .commands {
             FileOpenCommands()
             EditorSaveCommands()
-            EditorFindCommands()
+            EditorFindCommands(search: librarySearch)
             EditorFormatMenu()
             EditorInsertMenu()
             EditorToolsMenu()
@@ -214,6 +219,7 @@ struct HumanistApp: App {
                 .environmentObject(queueVM)
                 .environmentObject(jobRunner)
                 .environment(coverCache)
+                .environment(librarySearch)
                 .humanistChrome()
         }
         .commandsRemoved()
@@ -397,6 +403,8 @@ struct EditorSaveCommands: Commands {
 /// so the JS bridge actually receives the commands. Placed
 /// `after: .pasteboard` (i.e. just below Cut/Copy/Paste).
 struct EditorFindCommands: Commands {
+    let search: LibrarySearchModel
+
     var body: some Commands {
         // Wrapped in sub-Views to keep the body under SwiftUI's
         // @CommandsBuilder 10-element cap. See
@@ -404,6 +412,8 @@ struct EditorFindCommands: Commands {
         CommandGroup(after: .pasteboard) {
             Divider()
             FindMenuSearchCommands()
+            Divider()
+            SearchInsideBooksButton(search: search)
             Divider()
             EditorGotoLineCommand()
             Divider()
@@ -538,27 +548,53 @@ enum OpenRouter {
     ///
     /// Works for both already-open readers (surfaces the matching
     /// window via SwiftUI's `openWindow(value:)` deduplication)
-    /// and freshly-spawned readers (the new VM stashes a pending
-    /// jump and consumes it once `load()` completes).
+    /// and freshly-spawned readers (the new VM takes the queued
+    /// jump once `load()` completes).
     static func openInReader(
         url: URL,
         chapterIdx: Int,
         paragraphIdx: Int?,
+        highlights: [String] = [],
         openWindow: OpenWindowAction
     ) {
         RecentsStore.add(url)
         library?.recordOpen(url)
+        // Queued before the window opens, because a new reader may not
+        // be listening yet when the notification goes out.
+        if let paragraphIdx {
+            queueJump(
+                PassageJump(
+                    chapterIdx: chapterIdx, paragraphIdx: paragraphIdx,
+                    highlights: highlights
+                ),
+                for: url
+            )
+        }
         openWindow(id: "reader", value: url)
-        guard let paragraphIdx else { return }
+        guard paragraphIdx != nil else { return }
         NotificationCenter.default.post(
-            name: .humanistOpenAtParagraph,
-            object: nil,
-            userInfo: [
-                "url": url,
-                "chapter": chapterIdx,
-                "paragraph": paragraphIdx
-            ]
+            name: .humanistOpenAtParagraph, object: nil, userInfo: ["url": url]
         )
+    }
+
+    /// Where a reader window should land.
+    struct PassageJump: Equatable {
+        let chapterIdx: Int
+        /// `ParagraphExtractor`'s numbering.
+        let paragraphIdx: Int
+        /// Text to mark at the destination, as printed in the book.
+        var highlights: [String] = []
+    }
+
+    private static var queuedJumps: [URL: PassageJump] = [:]
+
+    static func queueJump(_ jump: PassageJump, for url: URL) {
+        queuedJumps[url.canonicalForFile] = jump
+    }
+
+    /// The jump waiting for this book's reader, removing it.
+    static func takeJump(for url: URL) -> PassageJump? {
+        queuedJumps.removeValue(forKey: url.canonicalForFile)
     }
 }
 
@@ -789,6 +825,22 @@ struct ShowWindowCommands: Commands {
             ShowReaderButton()
             Divider()
         }
+    }
+}
+
+/// Opens the Library window with its search field ready to look inside
+/// books.
+private struct SearchInsideBooksButton: View {
+    let search: LibrarySearchModel
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button("Search Inside Books…") {
+            search.isFieldRequested = true
+            openWindow(id: "library")
+            NSApp.activate(ignoringOtherApps: true)
+        }
+        .keyboardShortcut("l", modifiers: [.command, .shift])
     }
 }
 
@@ -1153,11 +1205,9 @@ extension Notification.Name {
 
     /// Posted by `OpenRouter.openInReader(...)` after opening (or
     /// surfacing) a reader window for a specific paragraph.
-    /// `userInfo["url"]` is the EPUB URL, `userInfo["chapter"]` is
-    /// the 0-based spine index, `userInfo["paragraph"]` is the
-    /// 0-based paragraph index within the chapter. The matching
-    /// reader window's view model observes this and calls
-    /// `jumpToParagraph`. Drives citation-chip → reader hand-off
+    /// `userInfo["url"]` is the EPUB URL. The matching reader
+    /// window's view model observes this, takes the target from
+    /// `OpenRouter.takeJump(for:)` and calls `jumpToParagraph`. Drives citation-chip → reader hand-off
     /// from library-scope chat: the citation has a chapter +
     /// paragraph; the reader is the better surface for landing on
     /// a specific passage than the editor.

@@ -1,0 +1,211 @@
+import Foundation
+import Combine
+import Observation
+import LibraryIndexing
+
+/// What the Library window's search field looks at.
+enum LibrarySearchScope: Hashable {
+    case titles
+    case insideBooks
+}
+
+/// Keeps the full-text index in step with the library in the
+/// background, and answers searches against it.
+@MainActor
+@Observable
+final class LibrarySearchModel {
+    struct Progress: Sendable, Equatable {
+        /// Books that needn't be read, or already have been.
+        let ready: Int
+        let total: Int
+    }
+
+    /// Non-nil while books are being read into the index.
+    private(set) var progress: Progress?
+    /// Books a search can't cover: not on this Mac, or unreadable.
+    private(set) var uncoveredCount = 0
+    /// Why the index can't be used at all.
+    private(set) var failure: String?
+    /// Goes up when the index's contents change, so open results refresh.
+    private(set) var revision = 0
+    /// Set by the menu command; the Library window clears it.
+    var isFieldRequested = false
+
+    @ObservationIgnored private let indexURL: URL
+    @ObservationIgnored private let delay: Duration
+    @ObservationIgnored private weak var library: LibraryStore?
+    @ObservationIgnored private var opening: Task<FullTextIndex, Error>?
+    @ObservationIgnored private var changes: Set<AnyCancellable> = []
+    @ObservationIgnored private var scheduled: Task<Void, Never>?
+    @ObservationIgnored private var isUpdating = false
+    @ObservationIgnored private var needsAnotherPass = false
+
+    /// `delay` lets launch and bursts of catalog changes settle first.
+    init(indexURL: URL = FullTextIndex.defaultURL, delay: Duration = .seconds(5)) {
+        self.indexURL = indexURL
+        self.delay = delay
+    }
+
+    /// Index now and whenever a book is added, removed or edited.
+    func start(library: LibraryStore) {
+        self.library = library
+        changes.removeAll()
+        // Any catalog change counts, not just new ids: converting a
+        // book again rewrites the file behind the same entry.
+        library.$entries
+            .sink { [weak self] _ in self?.scheduleUpdate() }
+            .store(in: &changes)
+        NotificationCenter.default.publisher(for: .humanistEPUBSavedFromEditor)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                MainActor.assumeIsolated { self?.scheduleUpdate() }
+            }
+            .store(in: &changes)
+    }
+
+    private func scheduleUpdate() {
+        guard !isUpdating else {
+            needsAnotherPass = true
+            return
+        }
+        scheduled?.cancel()
+        scheduled = Task { [weak self, delay] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            await self?.update()
+        }
+    }
+
+    /// Bring the index in line with the library.
+    func update() async {
+        // Until the catalog has loaded, its books would look removed.
+        guard !isUpdating, let library, library.loadState == .loaded else { return }
+        isUpdating = true
+        let books = library.entries.map { ($0.id, $0.epubURL) }
+        do {
+            let index = try await openIndex()
+            let result = try await Self.update(index, books: books) { [weak self] progress in
+                await self?.show(progress)
+            }
+            uncoveredCount = result.uncovered
+            if result.didChange { revision += 1 }
+            failure = nil
+        } catch {
+            failure = error.localizedDescription
+        }
+        progress = nil
+        isUpdating = false
+        if needsAnotherPass {
+            needsAnotherPass = false
+            scheduleUpdate()
+        }
+    }
+
+    private func show(_ progress: Progress) {
+        self.progress = progress
+    }
+
+    private struct UpdateResult: Sendable {
+        let didChange: Bool
+        let uncovered: Int
+    }
+
+    /// Nonisolated: checking and unzipping happen off the main thread.
+    @concurrent
+    private nonisolated static func update(
+        _ index: FullTextIndex, books: [(UUID, URL)],
+        report: @Sendable (Progress) async -> Void
+    ) async throws -> UpdateResult {
+        var didChange = try await index.removeBooks(notIn: Set(books.map(\.0))) > 0
+        var stale: [(UUID, URL)] = []
+        for (id, url) in books {
+            // An unreadable file counts as uncovered below.
+            if (try? await index.needsUpdate(id, epubURL: url)) == true {
+                stale.append((id, url))
+            }
+        }
+        for (position, (id, url)) in stale.enumerated() {
+            await report(Progress(
+                ready: books.count - stale.count + position, total: books.count
+            ))
+            do {
+                if case .indexed = try await index.update(id, epubURL: url) {
+                    didChange = true
+                }
+            } catch {
+                NSLog(
+                    "Humanist: couldn't index %@ for search: %@",
+                    url.lastPathComponent, error.localizedDescription
+                )
+            }
+        }
+        return UpdateResult(
+            didChange: didChange,
+            uncovered: max(0, books.count - (try await index.bookCount()))
+        )
+    }
+
+    private func openIndex() async throws -> FullTextIndex {
+        if let opening { return try await opening.value }
+        let url = indexURL
+        let task = Task.detached(priority: .utility) { try FullTextIndex(url: url) }
+        opening = task
+        do {
+            return try await task.value
+        } catch {
+            // Try again next time; the disk may have been full.
+            opening = nil
+            throw error
+        }
+    }
+
+    // MARK: - Searching
+
+    /// One book's share of the results.
+    struct BookResult: Identifiable, Equatable {
+        let id: UUID
+        let count: Int
+        var passages: [FullTextIndex.Passage]
+    }
+
+    struct Results: Equatable {
+        /// The first books, with their first passages.
+        var books: [BookResult]
+        let bookCount: Int
+        let passageCount: Int
+    }
+
+    static let passagesPerBook = 3
+
+    /// The best-matching `limit` books among `allowed`.
+    func results(
+        for query: FullTextQuery, among allowed: Set<UUID>, limit: Int
+    ) async throws -> Results {
+        let index = try await openIndex()
+        let matches = try await index.books(matching: query)
+            .filter { allowed.contains($0.libraryID) }
+        var books: [BookResult] = []
+        for match in matches.prefix(limit) {
+            try Task.checkCancellation()
+            books.append(BookResult(
+                id: match.libraryID, count: match.count,
+                passages: try await index.passages(
+                    matching: query, in: match.libraryID,
+                    limit: Self.passagesPerBook
+                )
+            ))
+        }
+        return Results(
+            books: books, bookCount: matches.count,
+            passageCount: matches.reduce(0) { $0 + $1.count }
+        )
+    }
+
+    func passages(
+        for query: FullTextQuery, in id: UUID, after offset: Int
+    ) async throws -> [FullTextIndex.Passage] {
+        try await openIndex().passages(
+            matching: query, in: id, limit: 25, offset: offset
+        )
+    }
+}
