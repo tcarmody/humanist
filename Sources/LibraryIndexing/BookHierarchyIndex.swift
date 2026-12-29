@@ -276,15 +276,13 @@ public struct BookHierarchyIndex: Sendable, Codable, Equatable {
     /// Depth of a node within the tree. Used to break ties when
     /// multiple nodes match a query (deeper wins).
     private func depthOf(_ node: Node) -> Int {
+        // Walk one level at a time so `depth` tracks the level.
         var depth = 0
-        var queue: [Node] = nodes
-        while let head = queue.first {
-            queue.removeFirst()
-            if head.id == node.id { return depth }
-            queue.append(contentsOf: head.children)
-            // Approximate depth via id-prefix segment count — ids
-            // grow by `-N` per nesting level, so the count of `-`s
-            // tracks depth without re-walking the tree.
+        var level: [Node] = nodes
+        while !level.isEmpty {
+            if level.contains(where: { $0.id == node.id }) { return depth }
+            level = level.flatMap(\.children)
+            depth += 1
         }
         // Fallback: count `-` segments in the id.
         return node.id.filter { $0 == "-" }.count - 1
