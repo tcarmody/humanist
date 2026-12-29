@@ -235,7 +235,7 @@ final class QueueViewModel: ObservableObject {
         }
         if useWholePageOCR {
             switch pageOCRProvider {
-            case .gemini25Flash, .gemini3FlashPreview, .gemini35Flash:
+            case .gemini35FlashLite, .gemini3FlashPreview, .gemini35Flash:
                 if !gemini {
                     useWholePageOCR = false
                     pageOCRProvider = nil

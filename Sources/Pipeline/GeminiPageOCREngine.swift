@@ -6,7 +6,7 @@ import AI
 import Document
 import OCR
 
-/// `PageOCREngine` impl backed by Google Gemini 2.5 Flash via the
+/// `PageOCREngine` impl backed by Google Gemini Flash models via the
 /// Generative Language API. Drop-in alternative to `ClaudePageOCREngine`
 /// for the typeset / early-print path; manuscript still routes to Opus.
 /// Same XHTML output contract, parsed by `PageXHTMLParser`.
@@ -35,15 +35,13 @@ public struct GeminiPageOCREngine: PageOCREngine, Sendable {
     /// in the generation config. Gemini 3 Flash and newer reasoning
     /// models default to non-zero thinking, which inflates output
     /// token count without helping pure transcription. Pin to
-    /// `"minimal"` for OCR. Nil for 2.5 Flash (no reasoning to
-    /// disable; field is ignored / would fail validation on older
-    /// models).
+    /// `"minimal"` for OCR.
     public var thinkingLevel: String?
 
     public init(
         apiKeyProvider: @escaping @Sendable () -> String?,
         budget: CloudCallBudget,
-        model: String = "gemini-2.5-flash",
+        model: String = "gemini-3.5-flash-lite",
         maxOutputTokens: Int = 8192,
         captureSink: ClaudePageOCREngine.CaptureSink? = nil,
         baseURL: URL = URL(string: "https://generativelanguage.googleapis.com")!,
@@ -212,7 +210,7 @@ public struct GeminiPageOCREngine: PageOCREngine, Sendable {
         if let usage = envelope.usageMetadata {
             // Attribute usage to the actual model so cost rolls up
             // correctly when the user picks 3 Flash preview (different
-            // rates from 2.5 Flash).
+            // rates from Flash-Lite).
             await budget.recordUsage(
                 Usage(
                     inputTokens: usage.promptTokenCount ?? 0,

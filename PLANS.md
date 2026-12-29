@@ -2699,7 +2699,7 @@ individual Claude calls and let the user dial cost up or down.
 | --- | --- | --- |
 | Hard-region OCR (Cloud cascade Stage 2.5) | Google Cloud Vision `DOCUMENT_TEXT_DETECTION` | Classical OCR at ~$0.0015/call; absorbs most of the hard-region tail before falling through to Claude |
 | Hard-region OCR (Cloud cascade tail) | Sonnet 4.6 | Trusted as ground truth; multilingual + ancient scripts demand the strongest visual reasoning |
-| Page OCR (whole-page → XHTML) | User-selectable: Sonnet 4.6 (default; best on dense academic layouts), Gemini 2.5 Flash (~7–10× cheaper; GA), or Gemini 3 Flash preview (newer reasoning model; `thinking_level: minimal` pinned) | Manuscript mode hard-pins Opus regardless of pick. See P-Page-Provider-Choice in the shipped log. |
+| Page OCR (whole-page → XHTML) | User-selectable: Sonnet 4.6 (default; best on dense academic layouts), Gemini 3.5 Flash-Lite (~7–10× cheaper; replaced the retired 2.5 Flash), or Gemini 3 Flash preview (newer reasoning model; `thinking_level: minimal` pinned) | Manuscript mode hard-pins Opus regardless of pick. See P-Page-Provider-Choice in the shipped log. |
 | Manuscript-mode page OCR | Opus 4.7 | Handwriting recognition; Sonnet drops detail on secretary / round hand; Gemini Flash family hasn't been validated on diplomatic-transcription prompts |
 | Table extraction (replacing Path A) | Sonnet 4.6 | Spatial reasoning + structure understanding; tables are rare per book so cost is bounded |
 | Post-OCR character cleanup | Haiku 4.5 | Targeted edits (ligatures, diacritics, long-s); no need for Sonnet |
@@ -3835,8 +3835,8 @@ forgets the row — the .epub stays on disk.
 bumps lastOpened on EPUB-shaped routes. Re-converting to the
 same EPUB updates title + languages in place rather than
 duplicating; original `addedAt` is preserved. Files that no
-longer exist on disk are pruned on next load (same posture as
-`RecentsStore`).
+longer exist on disk stay in the catalog, marked unavailable,
+until the user removes them.
 
 Cover-image thumbnails shipped (commit `f71318e`). `CoverExtractor`
 reads only the OPF + cover-image entry from the EPUB ZIP (no full

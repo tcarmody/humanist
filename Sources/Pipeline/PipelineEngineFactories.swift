@@ -69,32 +69,20 @@ extension PDFToEPUBPipeline {
             // Claude for the cascade's final tier when the user has
             // picked LandingAI as their page-OCR provider.
             return makeClaudeOCREngine(options: options, budget: budget)
-        case .gemini25Flash, .gemini3FlashPreview, .gemini35Flash:
-            guard let key = options.geminiAPIKeyProvider(),
+        case .gemini35FlashLite, .gemini3FlashPreview, .gemini35Flash:
+            guard let model = options.pageOCRProvider.geminiModel,
+                  let key = options.geminiAPIKeyProvider(),
                   !key.isEmpty else {
                 // Gemini selected but no key — fall back to Claude
                 // so the cascade still has a final tier. Mirrors
                 // makeActivePageOCREngine's posture.
                 return makeClaudeOCREngine(options: options, budget: budget)
             }
-            let modelId: String
-            let thinking: String?
-            switch options.pageOCRProvider {
-            case .gemini3FlashPreview:
-                modelId = "gemini-3-flash-preview"
-                thinking = "minimal"
-            case .gemini35Flash:
-                modelId = "gemini-3.5-flash"
-                thinking = "minimal"
-            default:
-                modelId = "gemini-2.5-flash"
-                thinking = nil
-            }
             return GeminiOCREngine(
                 apiKeyProvider: { key },
                 budget: budget,
-                model: modelId,
-                thinkingLevel: thinking
+                model: model.rawValue,
+                thinkingLevel: "minimal"
             )
         }
     }
@@ -429,8 +417,9 @@ extension PDFToEPUBPipeline {
             return makeClaudeTableExtractor(
                 options: options, budget: budget
             )
-        case .gemini25Flash, .gemini3FlashPreview, .gemini35Flash:
-            guard let key = options.geminiAPIKeyProvider(),
+        case .gemini35FlashLite, .gemini3FlashPreview, .gemini35Flash:
+            guard let model = options.pageOCRProvider.geminiModel,
+                  let key = options.geminiAPIKeyProvider(),
                   !key.isEmpty else {
                 // Gemini selected but no key — fall back to Claude
                 // so table extraction still has a cloud tier.
@@ -438,24 +427,11 @@ extension PDFToEPUBPipeline {
                     options: options, budget: budget
                 )
             }
-            let modelId: String
-            let thinking: String?
-            switch options.pageOCRProvider {
-            case .gemini3FlashPreview:
-                modelId = "gemini-3-flash-preview"
-                thinking = "minimal"
-            case .gemini35Flash:
-                modelId = "gemini-3.5-flash"
-                thinking = "minimal"
-            default:
-                modelId = "gemini-2.5-flash"
-                thinking = nil
-            }
             return GeminiTableExtractor(
                 apiKeyProvider: { key },
                 budget: budget,
-                model: modelId,
-                thinkingLevel: thinking
+                model: model.rawValue,
+                thinkingLevel: "minimal"
             )
         }
     }
@@ -506,7 +482,7 @@ extension PDFToEPUBPipeline {
     /// pick. Returns the Claude engine for `.claude` (or when the
     /// user is in manuscript mode — handwriting requires Opus
     /// regardless of provider preference). Returns the Gemini engine
-    /// for `.gemini25Flash` when the Gemini key is configured; falls
+    /// for `.gemini35FlashLite` when the Gemini key is configured; falls
     /// back to Claude when Gemini is selected but its key is missing.
     /// Returns nil when no page-OCR mode flag is set OR when neither
     /// provider has a usable key.
@@ -540,8 +516,9 @@ extension PDFToEPUBPipeline {
                 // fallback below).
                 options: options, budget: budget, captureSink: captureSink
             )
-        case .gemini25Flash, .gemini3FlashPreview, .gemini35Flash:
+        case .gemini35FlashLite, .gemini3FlashPreview, .gemini35Flash:
             guard options.processingMode == .cloud,
+                  let model = options.pageOCRProvider.geminiModel,
                   let key = options.geminiAPIKeyProvider(),
                   !key.isEmpty
             else {
@@ -552,29 +529,14 @@ extension PDFToEPUBPipeline {
                     options: options, budget: budget, captureSink: captureSink
                 )
             }
-            // Pin `thinking_level: minimal` for 3 / 3.5 Flash since
-            // OCR doesn't benefit from reasoning and any thinking
-            // inflates output tokens. 2.5 Flash has no thinking
-            // config; leave nil.
-            let modelId: String
-            let thinking: String?
-            switch options.pageOCRProvider {
-            case .gemini3FlashPreview:
-                modelId = "gemini-3-flash-preview"
-                thinking = "minimal"
-            case .gemini35Flash:
-                modelId = "gemini-3.5-flash"
-                thinking = "minimal"
-            default:
-                modelId = "gemini-2.5-flash"
-                thinking = nil
-            }
+            // Pin `thinking_level: minimal`: OCR doesn't benefit from
+            // reasoning and any thinking inflates output tokens.
             return GeminiPageOCREngine(
                 apiKeyProvider: { key },
                 budget: budget,
-                model: modelId,
+                model: model.rawValue,
                 captureSink: captureSink,
-                thinkingLevel: thinking
+                thinkingLevel: "minimal"
             )
         }
     }

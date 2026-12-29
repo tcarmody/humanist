@@ -430,7 +430,7 @@ struct ContentView: View {
         case surya
         case claudeTypeset
         /// Same mode as `.claudeTypeset` (whole-page OCR) but routes
-        /// to Gemini 2.5 Flash via a per-conversion override on
+        /// to Gemini 3.5 Flash-Lite via a per-conversion override on
         /// `queue.pageOCRProvider`. Manuscript and Early Print stay
         /// Claude-specific — Manuscript hard-pins Opus; Early Print
         /// has a Claude-tuned normalizing prompt that hasn't been
@@ -480,7 +480,7 @@ struct ContentView: View {
                 case .claudeTypeset: queue.useWholePageOCR = true
                 case .geminiTypeset:
                     queue.useWholePageOCR = true
-                    queue.pageOCRProvider = .gemini25Flash
+                    queue.pageOCRProvider = .gemini35FlashLite
                 case .landingAITypeset:
                     queue.useWholePageOCR = true
                     queue.pageOCRProvider = .landingAI
@@ -517,7 +517,7 @@ struct ContentView: View {
         case .claudeTypeset:
             return "Sonnet OCRs each page end-to-end. Best for modern printed material with hard scripts or dense academic prose. Requires Cloud mode + API key. ≈ $15–25 per book."
         case .geminiTypeset:
-            return "Gemini 2.5 Flash OCRs each page end-to-end. Same XHTML output as Claude Typeset at ~7–10× lower cost (~$2 per book). Best on typeset prose; Sonnet still wins on dense academic layouts. Requires Cloud mode + a Google AI Studio key in Settings → AI."
+            return "Gemini 3.5 Flash-Lite OCRs each page end-to-end. Same XHTML output as Claude Typeset at ~7–10× lower cost (~$2 per book). Best suited to typeset prose; prefer Sonnet for dense academic layouts. Requires Cloud mode + a Google AI Studio key in Settings → AI."
         case .landingAITypeset:
             return "LandingAI ADE (DPT-3 Pro) OCRs each page via /v2/parse. Purpose-built for diagram-heavy documents (technical reports, multi-figure papers, dense tables-and-figures interleaved with prose). Best segmentation of the lot; billed per page plus output length (~$0.025 for a typical page, more for dense ones; ~$8–12 per book). No batch API; pages dispatch synchronously. Requires Cloud mode + a LandingAI ADE key in Settings → AI."
         case .earlyPrint:

@@ -163,15 +163,19 @@ public struct CloudModel: Sendable, Codable, Equatable, Hashable, RawRepresentab
     /// the old id still prices correctly; new calls use `opus5_5`.
     public static let opus4_7 = CloudModel(rawValue: "claude-opus-4-7")
 
-    /// Gemini 2.5 Flash — Google's fast multimodal model, used as the
-    /// budget alternative to Sonnet for page-OCR. Same XHTML output
-    /// schema; ~7-10× cheaper per page on typical book content.
+    /// Gemini 3.5 Flash-Lite — the budget alternative to Sonnet for
+    /// page-OCR. Same XHTML output schema; ~7-10× cheaper per page on
+    /// typical book content. Replaced 2.5 Flash at the same price.
+    public static let gemini35FlashLite = CloudModel(rawValue: "gemini-3.5-flash-lite")
+
+    /// Gemini 2.5 Flash — retired by Google. No longer called; kept so
+    /// usage recorded by past conversions still prices correctly.
     public static let gemini25Flash = CloudModel(rawValue: "gemini-2.5-flash")
 
     /// Gemini 3 Flash preview — Pro-tier reasoning at Flash latency.
     /// Preview status (May 2026); model id carries the `-preview`
     /// suffix and can change shape on short notice. ~25-67% more
-    /// expensive than 2.5 Flash; we pin `thinking_level: minimal`
+    /// expensive than 3.5 Flash-Lite; we pin `thinking_level: minimal`
     /// for OCR to keep output tokens bounded.
     public static let gemini3FlashPreview = CloudModel(rawValue: "gemini-3-flash-preview")
 
@@ -236,9 +240,9 @@ public struct CloudModel: Sendable, Codable, Equatable, Hashable, RawRepresentab
                            cacheReadPerMTokOverride: 0.20)
         case "claude-opus-4-7":
             return Pricing(inputPerMTok: 5.00, outputPerMTok: 25.00)
-        case "gemini-2.5-flash":
-            // Gemini 2.5 Flash list price as of late 2025: $0.30/M
-            // input, $2.50/M output (text + image). Cache and batch
+        case "gemini-2.5-flash", "gemini-3.5-flash-lite":
+            // 3.5 Flash-Lite (Dec 2026) kept 2.5 Flash's list price:
+            // $0.30/M input, $2.50/M output (text + image). Cache and batch
             // discounts not modelled — same posture as the Claude
             // rates above.
             return Pricing(inputPerMTok: 0.30, outputPerMTok: 2.50)

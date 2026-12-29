@@ -60,6 +60,26 @@ final class AISettingsTests: XCTestCase {
         XCTAssertEqual(loaded.perBookCallCap, 200)
     }
 
+    /// People who had picked Gemini 2.5 Flash move to its replacement.
+    func test_stored_gemini25_choice_now_uses_flash_lite() throws {
+        let stored = try JSONDecoder().decode(
+            [PageOCRProvider].self, from: Data(#"["gemini25Flash"]"#.utf8)
+        )
+        XCTAssertEqual(stored, [.gemini35FlashLite])
+        XCTAssertEqual(stored[0].geminiModel?.rawValue, "gemini-3.5-flash-lite")
+        // No selectable provider still calls the retired model.
+        XCTAssertFalse(PageOCRProvider.allCases.contains {
+            $0.geminiModel == .gemini25Flash
+        })
+    }
+
+    func test_flash_lite_is_priced() {
+        let cost = CloudModel.gemini35FlashLite.pricing.cost(
+            for: Usage(inputTokens: 1_000_000, outputTokens: 1_000_000)
+        )
+        XCTAssertEqual(cost, 2.80, accuracy: 0.0001)
+    }
+
     func test_corrupt_payload_falls_back_to_defaults() {
         let (store, defaults, suite) = makeStore()
         defer { clean(defaults, suite) }

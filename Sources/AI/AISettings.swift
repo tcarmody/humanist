@@ -9,21 +9,24 @@ import Foundation
 /// in Phase 2 onward.
 /// Which provider runs end-to-end page OCR when the user has Cloud
 /// mode + page-OCR (Claude OCR / Manuscript / Early-print) enabled.
-/// Claude was the only option through Phase 2; Gemini 2.5 Flash was
-/// added as a much-cheaper alternative — same XHTML output schema,
-/// ~7-10× lower per-page cost, comparable quality on typeset prose.
+/// Claude was the only option through Phase 2; Gemini Flash was added
+/// as a much-cheaper alternative — same XHTML output schema, ~7-10×
+/// lower per-page cost.
 /// Stored at the top level of `AISettings` (not inside `CloudFeatures`)
 /// because it picks the engine, not a feature toggle.
 public enum PageOCRProvider: String, Sendable, Codable, Equatable, CaseIterable {
     case claude
-    case gemini25Flash
-    /// Gemini 3 Flash preview — newer than 2.5 Flash, but **preview**
+    /// Gemini 3.5 Flash-Lite — Google's replacement for 2.5 Flash, at
+    /// the same per-token price. The stored value keeps the old name so
+    /// people who had picked 2.5 Flash move over without touching
+    /// Settings, and queued jobs still decode.
+    case gemini35FlashLite = "gemini25Flash"
+    /// Gemini 3 Flash preview — **preview**
     /// status (API id `gemini-3-flash-preview`). Adds Pro-tier
     /// reasoning at Flash latency, ~25% more expensive on input and
-    /// ~20% more on output than 2.5 Flash. `thinking_level` is pinned
+    /// ~20% more on output than Flash-Lite. `thinking_level` is pinned
     /// to `minimal` for OCR — transcription doesn't benefit from
     /// reasoning and would otherwise inflate output token count.
-    /// Opt-in: 2.5 Flash stays default until 3 Flash hits GA.
     case gemini3FlashPreview
     /// Gemini 3.5 Flash — stable model released at Google I/O 2026
     /// (API id `gemini-3.5-flash`). Marketed as the strongest
@@ -33,7 +36,7 @@ public enum PageOCRProvider: String, Sendable, Codable, Equatable, CaseIterable 
     /// 50% cheaper than Sonnet on per-page cost. `thinking_level`
     /// pinned to `minimal` for OCR for the same reason as 3 Flash.
     /// Experimental for our workload — wired so users can A/B
-    /// against 2.5 Flash and Sonnet on real corpora.
+    /// against Flash-Lite and Sonnet on real corpora.
     case gemini35Flash
     /// LandingAI ADE (Gen2 `/v2/parse`, DPT-3 Pro) wired as a
     /// whole-page OCR engine. ~$0.025 for a typical page (~5× Gemini
@@ -54,10 +57,20 @@ public enum PageOCRProvider: String, Sendable, Codable, Equatable, CaseIterable 
     /// new variants don't go silently mis-classified.
     public var isGeminiFamily: Bool {
         switch self {
-        case .gemini25Flash, .gemini3FlashPreview, .gemini35Flash:
+        case .gemini35FlashLite, .gemini3FlashPreview, .gemini35Flash:
             return true
         case .claude, .landingAI:
             return false
+        }
+    }
+
+    /// The Google model behind a Gemini pick; nil for other vendors.
+    public var geminiModel: CloudModel? {
+        switch self {
+        case .gemini35FlashLite: return .gemini35FlashLite
+        case .gemini3FlashPreview: return .gemini3FlashPreview
+        case .gemini35Flash: return .gemini35Flash
+        case .claude, .landingAI: return nil
         }
     }
 }
