@@ -17,7 +17,7 @@ import Document
 /// against `/opt/homebrew/lib/libtesseract.dylib`. Phase 3.5b will
 /// switch to vendored dylibs + bundled tessdata so the .app
 /// distributes self-contained.
-public struct TesseractOCREngine: OCREngine {
+public struct TesseractOCREngine: OCREngine, WordReader {
     /// Directory containing `eng.traineddata`, `grc.traineddata`, etc.
     public let dataPath: String
 
@@ -113,6 +113,31 @@ public struct TesseractOCREngine: OCREngine {
         }
     }
 
+    public func readWords(image: CGImage, hints: OCRHints) async throws -> [[ReadWord]] {
+        try await withCheckedThrowingContinuation { cont in
+            DispatchQueue.global(qos: .userInitiated).async {
+                cont.resume(with: Result {
+                    let size = CGSize(width: image.width, height: image.height)
+                    var lines: [[ReadWord]] = []
+                    for hit in try Self.readHits(image: image, hints: hints, dataPath: dataPath) {
+                        let word = ReadWord(text: hit.text, box: CGRect(
+                            x: hit.bbox.minX / size.width,
+                            y: 1 - hit.bbox.maxY / size.height,
+                            width: hit.bbox.width / size.width,
+                            height: hit.bbox.height / size.height
+                        ))
+                        if hit.startsLine || lines.isEmpty {
+                            lines.append([word])
+                        } else {
+                            lines[lines.count - 1].append(word)
+                        }
+                    }
+                    return lines
+                })
+            }
+        }
+    }
+
     // MARK: - synchronous core
 
     /// One recognized word with its pixel-space bounding box and the
@@ -123,14 +148,15 @@ public struct TesseractOCREngine: OCREngine {
         let bbox: CGRect       // pixel coords, top-left origin
         let isItalic: Bool
         let isBold: Bool
+        /// True for the first word of a line, as Tesseract sees lines.
+        let startsLine: Bool
         var lineIdx: Int = 0
     }
 
-    private static func recognizeSync(
-        image: CGImage,
-        hints: OCRHints,
-        dataPath: String
-    ) throws -> OCRResult {
+    /// Every word on the page in Tesseract's own reading order.
+    private static func readHits(
+        image: CGImage, hints: OCRHints, dataPath: String
+    ) throws -> [WordHit] {
         let langCodes = hints.languages.compactMap(Self.tesseractLangCode)
         let langArg = langCodes.isEmpty ? "eng" : langCodes.joined(separator: "+")
 
@@ -152,15 +178,17 @@ public struct TesseractOCREngine: OCREngine {
             throw TesseractError.recognizeFailed(recognizeStatus)
         }
 
-        guard let resultIter = TessBaseAPIGetIterator(engine.api) else {
-            return OCRResult(text: "", meanConfidence: .nan, observations: [])
-        }
+        guard let resultIter = TessBaseAPIGetIterator(engine.api) else { return [] }
         defer { TessResultIteratorDelete(resultIter) }
 
         var words: [WordHit] = []
+        var startsLine = true
         let level = RIL_WORD
         let pageIter = TessResultIteratorGetPageIterator(resultIter)
         repeat {
+            if TessPageIteratorIsAtBeginningOf(pageIter, RIL_TEXTLINE) != 0 {
+                startsLine = true
+            }
             var x1: Int32 = 0, y1: Int32 = 0, x2: Int32 = 0, y2: Int32 = 0
             let gotBox = TessPageIteratorBoundingBox(pageIter, level, &x1, &y1, &x2, &y2)
             guard gotBox != 0 else { continue }
@@ -201,10 +229,18 @@ public struct TesseractOCREngine: OCREngine {
             words.append(WordHit(
                 text: text, conf: conf, bbox: bbox,
                 isItalic: isItalicRaw != 0,
-                isBold: isBoldRaw != 0
+                isBold: isBoldRaw != 0,
+                startsLine: startsLine
             ))
+            startsLine = false
         } while TessPageIteratorNext(pageIter, level) != 0
+        return words
+    }
 
+    private static func recognizeSync(
+        image: CGImage, hints: OCRHints, dataPath: String
+    ) throws -> OCRResult {
+        let words = try readHits(image: image, hints: hints, dataPath: dataPath)
         let lineWords = assignLineIndices(words)
 
         // Convert pixel coords → Vision normalized coords + emit per-line obs.

@@ -119,3 +119,21 @@ public struct OCRResult: Sendable, Equatable {
 public protocol OCREngine: Sendable {
     func recognize(image: CGImage, hints: OCRHints) async throws -> OCRResult
 }
+
+/// One word and where it stands on the page, in `TextObservation`'s
+/// coordinates.
+public struct ReadWord: Sendable, Equatable {
+    public var text: String
+    public var box: CGRect
+
+    public init(text: String, box: CGRect) {
+        self.text = text
+        self.box = box
+    }
+}
+
+/// An engine that can say where each word stands, for proofreading.
+public protocol WordReader: Sendable {
+    /// The words of each line, left to right.
+    func readWords(image: CGImage, hints: OCRHints) async throws -> [[ReadWord]]
+}

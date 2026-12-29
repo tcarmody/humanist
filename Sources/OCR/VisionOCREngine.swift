@@ -14,7 +14,7 @@ import Vision
 /// cover the same text as a pass-1 observation. Pass-1 stays authoritative
 /// (it benefits from the language model on long lines); pass-2 is a
 /// gap-filler.
-public struct VisionOCREngine: OCREngine {
+public struct VisionOCREngine: OCREngine, WordReader {
     public init() {}
 
     public func recognize(image: CGImage, hints: OCRHints) async throws -> OCRResult {
@@ -112,6 +112,38 @@ public struct VisionOCREngine: OCREngine {
             let mean = collected.isEmpty ? .nan : confidenceSum / Double(collected.count)
             let text = collected.map(\.text).joined(separator: "\n")
             return OCRResult(text: text, meanConfidence: mean, observations: collected)
+        }
+    }
+
+    // MARK: - words
+
+    public func readWords(image: CGImage, hints: OCRHints) async throws -> [[ReadWord]] {
+        try await withCheckedThrowingContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                continuation.resume(with: Result {
+                    try autoreleasepool {
+                        let request = VNRecognizeTextRequest()
+                        request.recognitionLevel = .accurate
+                        request.usesLanguageCorrection = true
+                        request.recognitionLanguages = hints.languages.map(\.rawValue)
+                        try VNImageRequestHandler(cgImage: image).perform([request])
+                        return (request.results ?? []).compactMap { line in
+                            line.topCandidates(1).first.map { Self.words(of: $0, in: line) }
+                        }
+                    }
+                })
+            }
+        }
+    }
+
+    private static func words(
+        of line: VNRecognizedText, in observation: VNRecognizedTextObservation
+    ) -> [ReadWord] {
+        line.string.split(whereSeparator: \.isWhitespace).map { word in
+            let box = try? line.boundingBox(for: word.startIndex..<word.endIndex)
+            return ReadWord(
+                text: String(word), box: box?.boundingBox ?? observation.boundingBox
+            )
         }
     }
 
