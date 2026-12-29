@@ -1120,20 +1120,10 @@ public actor PDFToEPUBPipeline {
         guard !layoutAvailable else { return [] }
 
         // Step A: PDFKit image XObject placements (born-digital).
-        let xobjects = pdfImageXObjectDetector.detect(
-            in: pdf, pageIndex: pageIndex
-        )
-        if !xobjects.isEmpty {
-            let syntheticRegions = xobjects.enumerated().map { idx, x in
-                LayoutRegion(
-                    kind: .picture, box: x.box,
-                    readingOrder: idx, confidence: 1.0
-                )
-            }
+        let placed = placedPictures(in: pdf, pageIndex: pageIndex)
+        if !placed.isEmpty {
             return FigureExtractor().extract(
-                pageIndex: pageIndex,
-                regions: syntheticRegions,
-                pageImage: pageImage
+                pageIndex: pageIndex, regions: placed, pageImage: pageImage
             )
         }
 
@@ -1153,6 +1143,40 @@ public actor PDFToEPUBPipeline {
             pageIndex: pageIndex,
             regions: saliencyRegions,
             pageImage: pageImage
+        )
+    }
+
+    /// The pictures the PDF itself places on a page. Empty when they
+    /// cover the page between them, which is a scan stored in strips.
+    nonisolated func placedPictures(
+        in pdf: LoadedPDF, pageIndex: Int
+    ) -> [LayoutRegion] {
+        var boxes: [CGRect] = []
+        for image in pdfImageXObjectDetector.detect(in: pdf, pageIndex: pageIndex)
+        where !boxes.contains(image.box) {
+            boxes.append(image.box)
+        }
+        let coverage = boxes.reduce(0) { $0 + $1.width * $1.height }
+        guard coverage <= PDFImageXObjectDetector.fullPageCoverageThreshold
+        else { return [] }
+        return boxes.enumerated().map { order, box in
+            LayoutRegion(
+                kind: .picture, box: box, readingOrder: order, confidence: 1
+            )
+        }
+    }
+
+    /// Pictures on a page whose own text is used in place of cloud OCR.
+    /// The page is only rendered when it has some.
+    nonisolated func trustedPageFigures(
+        pdf: LoadedPDF, pageIndex: Int, options: Options
+    ) throws -> [FigureExtractor.ExtractedFigure] {
+        let placed = placedPictures(in: pdf, pageIndex: pageIndex)
+        guard !placed.isEmpty else { return [] }
+        let image = try PDFRenderer(dpi: options.dpi)
+            .renderPage(at: pageIndex, of: pdf)
+        return FigureExtractor().extract(
+            pageIndex: pageIndex, regions: placed, pageImage: image
         )
     }
 
@@ -1908,6 +1932,11 @@ public actor PDFToEPUBPipeline {
                     debugLogURL: claudeBatchLogURL,
                     pendingByIndex: &pageOCRPendingByIndex
                 )
+                try await readPagesLeftByBatch(
+                    pdf: pdf, options: options,
+                    debugLogURL: claudeBatchLogURL,
+                    pendingByIndex: &pageOCRPendingByIndex
+                )
             } else if options.cloudFeatures.useBatchAPI && !freshIndices.isEmpty,
                       let geminiBatchEngine = geminiBatchPageEngine,
                       let key = options.geminiAPIKeyProvider(),
@@ -1933,6 +1962,11 @@ public actor PDFToEPUBPipeline {
                     modelId: geminiBatchEngine.model,
                     progress: progress,
                     totalPages: totalPages,
+                    debugLogURL: batchLogURL,
+                    pendingByIndex: &pageOCRPendingByIndex
+                )
+                try await readPagesLeftByBatch(
+                    pdf: pdf, options: options,
                     debugLogURL: batchLogURL,
                     pendingByIndex: &pageOCRPendingByIndex
                 )
@@ -2158,12 +2192,19 @@ public actor PDFToEPUBPipeline {
                 figureExtractions: figureExtractionsByPage,
                 tableExtractions: tableExtractionsByKey,
                 mathExtractions: mathExtractionsByKey,
+                diagramExtractions: diagramExtractionsByKey,
                 captionAssociations: captionAssociations
             )
         }
 
+        // The model cleanup only reads pages with layout regions.
+        let modelCleanedText = cloudEngines.postProcessor != nil
+            && pageResults.contains { $0.layoutRegions?.isEmpty == false }
         let assembled = await Self.assembleBook(
             reflowed: reflowed,
+            // Whole-page readers use context, so a word list would do
+            // more harm than good to their text.
+            useDictionary: activePageEngine == nil && !modelCleanedText,
             parsedTOC: await parsedTOCTask?.value,
             pdfOutline: pdfOutline,
             dictionaryCorrector: dictionaryCorrector,

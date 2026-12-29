@@ -577,8 +577,8 @@ final class EPUBImporter: ObservableObject {
     // MARK: - AFM metadata pass
 
     /// Run on-device metadata extraction over the book's front
-    /// matter and write title + author into `book.metadata` when
-    /// the model returns usable values. Silently skipped when the
+    /// matter and fill in the details `book.metadata` is missing.
+    /// Silently skipped when the
     /// user has the toggle off, when AFM isn't available on this
     /// device, or when there isn't enough front-matter text to
     /// extract anything reliably (`BookMetadataExtractor` itself
@@ -601,37 +601,31 @@ final class EPUBImporter: ObservableObject {
         guard let result = await extractor.extract(
             frontMatterText: frontMatter
         ) else { return }
-        applyMetadata(result, to: book)
+        let updated = filling(book.metadata, with: result)
+        // Setting it marks the book changed and saves it again.
+        if updated != book.metadata { book.metadata = updated }
     }
 
-    private static func applyMetadata(
-        _ result: ClaudeMetadataExtractor.Result,
-        to book: EPUBBook
-    ) {
-        // Prefer extracted values when present; preserve whatever
-        // the OPF originally carried otherwise. The user can
-        // always rename / re-author the book in the editor if AFM
-        // gets it wrong.
-        //
-        // Year / publisher / ISBN flow through too now that
-        // `OPFReader.Metadata` carries them and the saver knows
-        // how to upsert each (ISBN as a separate
-        // `<dc:identifier>urn:isbn:…</dc:identifier>` so the
-        // package's unique-identifier stays untouched).
-        let existing = book.metadata
-        let updated = OPFReader.Metadata(
-            title: result.title ?? existing.title,
-            author: result.author ?? existing.author,
-            language: existing.language,
-            year: result.year ?? existing.year,
-            publisher: result.publisher ?? existing.publisher,
-            isbn: result.isbn ?? existing.isbn
+    /// The book's own details, with only the missing ones taken from
+    /// the model. What the publisher wrote is more reliable than a guess
+    /// from the first pages.
+    static func filling(
+        _ own: OPFReader.Metadata, with found: ClaudeMetadataExtractor.Result
+    ) -> OPFReader.Metadata {
+        func pick(_ own: String?, _ found: String?) -> String? {
+            let isBlank = own?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true
+            return isBlank ? found ?? own : own
+        }
+        return OPFReader.Metadata(
+            title: pick(own.title, found.title),
+            author: pick(own.author, found.author),
+            language: own.language,
+            year: pick(own.year, found.year),
+            publisher: pick(own.publisher, found.publisher),
+            isbn: pick(own.isbn, found.isbn),
+            source: own.source,
+            bookID: own.bookID
         )
-        // No-op when nothing actually changed — avoid marking the
-        // book dirty (and triggering a save) when the OPF already
-        // had the right values.
-        if updated == existing { return }
-        book.metadata = updated
     }
 
     /// Strip XHTML to plain text and concatenate the first ~4KB of
@@ -828,7 +822,11 @@ final class EPUBImporter: ObservableObject {
         let raw = await analyzer.analyze(chapters: chapters)
         guard !raw.isEmpty else { return }
 
-        let docText = ClaudeCoherenceAnalyzer.docText(for: chapters)
+        // The rewrites below reach the whole book, so the check that a
+        // correct spelling isn't already in use must read all of it.
+        let docText = ClaudeCoherenceAnalyzer.docText(
+            for: CoherenceDigestSampler.sampleChapters(from: book, bodyCharCap: .max)
+        )
         let accepted = ClaudeCoherenceAnalyzer.filterByGuardrails(
             suggestions: raw, docText: docText
         )

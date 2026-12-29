@@ -106,6 +106,9 @@ extension PDFToEPUBPipeline {
             classification = HeaderFooterClassifier().classifyWithReasons(pageResults)
             let drop = classification.dropSet
 
+            let figures = RegionAwareReflow.FigureAssets(
+                extractions: figureExtractions, diagrams: diagramExtractions
+            )
             var blocks: [Block] = []
             var notes: [Footnote] = []
             var unlinked: [String: [Block]] = [:]
@@ -118,7 +121,10 @@ extension PDFToEPUBPipeline {
                     PageTable.prose(in: kept, tables: page.tables)
                 )
                 let linked = pageNotes.link(
-                    in: PageTable.reflow(pageNotes.body, tables: page.tables),
+                    in: PageTable.reflow(
+                        pageNotes.body, tables: page.tables,
+                        figures: figures.blocks(onPage: page.pageIndex)
+                    ),
                     pageIndex: page.pageIndex
                 )
                 blocks += linked.blocks
@@ -138,8 +144,8 @@ extension PDFToEPUBPipeline {
             }
             footnotes = notes
             pageAnchors = []
-            figureAssets = []
-            figureMetadata = [:]
+            figureAssets = figures.assets
+            figureMetadata = figures.metadata
         }
 
         if let debugLogURL {

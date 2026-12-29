@@ -102,22 +102,30 @@ public struct PageTable: Sendable, Equatable, Codable {
         observations.filter { line in !tables.contains { covers($0.box, line) } }
     }
 
-    /// Reflow a page's lines with each table in its place. Lines inside
-    /// a table are left out, because its cells already hold their text.
+    /// Reflow a page's lines with each table and figure in its place.
+    /// Lines inside a table are left out, because its cells already hold
+    /// their text. So is a figure that is a picture of a table.
     static func reflow(
-        _ observations: [TextObservation], tables: [PageTable]
+        _ observations: [TextObservation], tables: [PageTable],
+        figures: [(block: Block, box: CGRect)] = []
     ) -> [Block] {
-        guard !tables.isEmpty else { return ParagraphReflow().reflow(observations) }
         var placed = ParagraphReflow().reflowWithBoxes(prose(in: observations, tables: tables))
-        for table in tables.sorted(by: { $0.box.midY > $1.box.midY }) {
-            // Blocks in another column don't say where the table goes.
+        let objects = tables.map { table -> (block: Block, box: CGRect) in
+            (.table(rows: table.rows, caption: []), table.box)
+        } + figures.filter { figure in
+            !tables.contains {
+                $0.box.contains(CGPoint(x: figure.box.midX, y: figure.box.midY))
+            }
+        }
+        for object in objects.sorted(by: { $0.box.midY > $1.box.midY }) {
+            // Blocks in another column don't say where the object goes.
             let sameColumn = placed.indices.filter { i in
                 let box = placed[i].bbox
-                return min(box.maxX, table.box.maxX) > max(box.minX, table.box.minX)
+                return min(box.maxX, object.box.maxX) > max(box.minX, object.box.minX)
             }
-            let next = sameColumn.first { placed[$0].bbox.midY < table.box.midY }
+            let next = sameColumn.first { placed[$0].bbox.midY < object.box.midY }
             let index = next ?? sameColumn.last.map { $0 + 1 } ?? placed.count
-            placed.insert((.table(rows: table.rows, caption: []), table.box), at: index)
+            placed.insert((object.block, object.box), at: index)
         }
         return placed.map(\.block)
     }
