@@ -609,7 +609,7 @@ final class EPUBImporter: ObservableObject {
     /// The book's own details, with only the missing ones taken from
     /// the model. What the publisher wrote is more reliable than a guess
     /// from the first pages.
-    static func filling(
+    nonisolated static func filling(
         _ own: OPFReader.Metadata, with found: ClaudeMetadataExtractor.Result
     ) -> OPFReader.Metadata {
         func pick(_ own: String?, _ found: String?) -> String? {
