@@ -24,6 +24,7 @@ cp "$(swift build --show-bin-path -c release)/humanist-cli" ~/.local/bin/humanis
 ```
 humanist-cli convert  <input> [options]   Convert a file to EPUB/MD/HTML/DOCX/TXT/searchable-PDF
 humanist-cli compare  <left> <right>      Diff two EPUBs at chapter/paragraph level
+humanist-cli compare-corpus --dir <dir>   Score OCR accuracy against reference texts
 humanist-cli validate <epub>              Run epubcheck and report issues
 ```
 
@@ -126,6 +127,35 @@ humanist-cli compare old.epub new.epub --summary-only
 ```
 
 Exit code 0 when the EPUBs are identical at the paragraph level, 1 when they differ. Useful in CI to gate "did this conversion change?" checks.
+
+## Compare corpus
+
+Scores converted text against references you trust. Put each PDF in a folder next to an EPUB, DOCX, RTF, HTML, Markdown or plain-text file with the same name.
+
+```sh
+# Compare on-device engines on 10 pages from the middle of each book (free)
+humanist-cli compare-corpus --dir ~/corpus --mode local,surya --sample-pages 10
+
+# See what a cloud comparison would cost; nothing is sent
+humanist-cli compare-corpus --dir ~/corpus --mode claude,gemini-flash-lite --sample-pages 10
+
+# Run it, spending at most about $5
+humanist-cli compare-corpus --dir ~/corpus --mode claude,gemini-flash-lite --sample-pages 10 --max-cost 5
+```
+
+| Column | Meaning |
+|---|---|
+| `CER`, `WER` | Character and word errors as a share of the reference. Case, accents and punctuation count; quote and dash styles don't |
+| `miss`, `extra` | Words lost or added anywhere, ignoring order |
+| `repeat` | Words in passages that appear more often than in the reference |
+| `order` | Share of matching passages in the reference's order |
+| `fallbk` | Pages the chosen engine failed on, which were read on-device instead |
+
+Modes: `local`, `surya`, `cascade`, `claude`, `gemini-flash-lite`, `gemini-3-flash`, `gemini-3.5-flash`, `landingai`, `early-print`, `manuscript`. Each reads the pages as images and skips cleanup, table and math passes, so scores compare the OCR engines alone. Without `--mode`, books are converted once with your saved app settings, which use a PDF's text layer when it is good.
+
+Whole-book scores also include real differences between the PDF and the reference, such as an index that only one of them has. Page samples avoid most of that. A PDF exported by the publisher is cleaner than a scan, so expect higher error rates on scans.
+
+Cloud modes read their keys from `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` and `VISION_AGENT_API_KEY` (LandingAI). `--max-cost` is checked against estimates before each book, so actual spending can run slightly over on dense pages.
 
 ## Validate
 
