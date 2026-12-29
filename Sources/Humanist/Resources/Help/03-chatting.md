@@ -2,7 +2,7 @@
 
 Humanist has three chat surfaces, all sharing one engine:
 
-- **Editor chat pane** (⌘5 in any editor window) — per-book by default; a scope picker flips to library-wide.
+- **Editor chat pane** (⌃⌘5 in any editor window) — per-book by default; a scope picker flips to library-wide.
 - **Library chat pane** (⌘/ in the Library window) — library-wide. First-class citations open the cited book in the reader.
 - **Reader chat sidebar** (⌥⌘C toggles) — locked to the current book.
 

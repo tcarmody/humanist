@@ -98,11 +98,11 @@ Every produced EPUB opens in a five-pane editor:
 
 | Pane | Key | Description |
 |---|---|---|
-| Original | ⌘1 | PDF source, synced to the source cursor via page anchors |
-| Source | ⌘2 | XHTML markup in CodeMirror — formatting toolbar, find/replace, spell check |
-| Preview | ⌘3 | Live rendered EPUB preview, auto-updates on save |
-| WYSIWYG | ⌘4 | Contenteditable WebView rendered with the book's own CSS — formatting toolbar, syncs with Source on save |
-| Chat | ⌘5 | Per-book chat with hybrid retrieval — see [Chat-with-book](#chat-with-book) below |
+| Original | ⌃⌘1 | PDF source, synced to the source cursor via page anchors |
+| Source | ⌃⌘2 | XHTML markup in CodeMirror — formatting toolbar, find/replace, spell check |
+| Preview | ⌃⌘3 | Live rendered EPUB preview, auto-updates on save |
+| WYSIWYG | ⌃⌘4 | Contenteditable WebView rendered with the book's own CSS — formatting toolbar, syncs with Source on save |
+| Chat | ⌃⌘5 | Per-book chat with hybrid retrieval — see [Chat-with-book](#chat-with-book) below |
 
 **Source pane** features:
 - Formatting toolbar: Bold, Italic, Code, Sup/Sub, H1–H3, Blockquote, Lists, HR, Link, Language tag, Smart Quotes
@@ -188,7 +188,7 @@ Each editor's chat pane and the dedicated library chat window share one engine. 
 
 **Chat surfaces:**
 
-- **Per-book chat** (`⌘5` in the editor) — scoped to the open EPUB. A scope picker flips between "Current book" and "Whole library" without leaving the editor.
+- **Per-book chat** (`⌃⌘5` in the editor) — scoped to the open EPUB. A scope picker flips between "Current book" and "Whole library" without leaving the editor.
 - **Library chat** (`⌘2` to show the Library, `⌘/` to reveal its chat pane) — first-class corpus chat. Citations carry the book + chapter, and one click opens the cited book in a new editor window. Multi-selection in the library table feeds a "Chat with Selected (n)" action that scopes the next session to those rows.
 
 **Per-conversation features (full chrome parity across editor / library / reader):**
@@ -223,7 +223,7 @@ The library window is a primary surface, not a sidebar. Every conversion lands h
 - **Reading column** — alongside title / language / added / last-opened, every row carries a Reading-progress cell sourced from the reader's per-book `ReadingPositionStore`: *Not started* / *Started* / *Ch. N · 2 d ago*. Updates in real time as the reader scrolls.
 - **Find Missing Files…** (File menu) — books whose file can't be found stay in the library marked *File not available*; this is where you remove the ones that are gone for good. It walks the catalog, runs `fileExists` and `EPUBPackage.open` against each entry, and opens a review sheet listing the broken ones (badge: *Missing* or *Won't open*, with the error message for unopenable files, last-opened date, full path). Default-checked checkbox per row so users on temporarily-offline volumes can uncheck and keep their entries. Apply removes via the standard `LibraryStore.remove(_:)` so collection memberships clean up alongside.
 - **Embedded chat pane** (`⌘/` to toggle) — see [Chat-with-book](#chat-with-book).
-- **Window-switcher chords** — `⌘1` / `⌘2` / `⌘3` / `⌘4` reveal Converter / Library / most-recent Editor / Queue.
+- **Window-switcher chords** — `⌘1` to `⌘6` reveal Converter / Library / most-recent Editor / Queue / most-recent Reader / Notes and Highlights.
 
 ## File Tools
 
