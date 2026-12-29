@@ -3,8 +3,8 @@ import Document
 
 /// Parses the XHTML fragment a page-OCR cloud model returns into a
 /// `[Block]` + `[Footnote]` slice. Shared by `ClaudePageOCREngine`
-/// (Sonnet 5.5 / Opus 5.5) and `GeminiPageOCREngine` (Gemini 3 /
-/// 3 Flash Preview / 3.5 Flash) — both engines emit the same
+/// (Sonnet 5.5 / Opus 5.6) and `GeminiPageOCREngine` (Gemini 3 /
+/// 3 Flash Preview / Helium) — both engines emit the same
 /// XHTML output contract from the shared base system prompt.
 /// Previously named `ClaudePageXHTMLParser` from the era when only
 /// Sonnet existed; renamed when Gemini joined.

@@ -164,7 +164,7 @@ enum BackendResolver {
         let raw = UserDefaults.standard.string(
             forKey: "humanist.chat.voyageModel"
         ) ?? ""
-        return raw.isEmpty ? "voyage-3" : raw
+        return raw.isEmpty ? "voyage-4" : raw
     }
 
     private static func geminiModel() -> String {

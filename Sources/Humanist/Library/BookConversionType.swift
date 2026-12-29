@@ -24,7 +24,7 @@ public enum BookConversionType: String, Sendable, Codable,
     /// books with period orthography.
     case earlyPrint
 
-    /// PDF → EPUB via E-Vision-Modes Manuscript mode (Opus 5.5
+    /// PDF → EPUB via E-Vision-Modes Manuscript mode (Opus 5.6
     /// + hand-specific prompt). Handwritten material.
     case manuscript
 

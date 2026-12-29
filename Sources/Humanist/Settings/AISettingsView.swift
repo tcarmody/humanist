@@ -134,11 +134,11 @@ struct AISettingsView: View {
                 Text("Claude Sonnet 5.5").tag(PageOCRProvider.claude)
                 Text("Gemini 3.5 Flash-Lite (lower cost)").tag(PageOCRProvider.gemini35FlashLite)
                 Text("Gemini 3 Flash (preview)").tag(PageOCRProvider.gemini3FlashPreview)
-                Text("Gemini 3.5 Flash (experimental)").tag(PageOCRProvider.gemini35Flash)
+                Text("Gemini Helium (experimental)").tag(PageOCRProvider.geminiHelium)
                 Text("LandingAI ADE (diagram-heavy, expensive)").tag(PageOCRProvider.landingAI)
             }
             .pickerStyle(.menu)
-            caption("Drives every cloud-vision step: whole-page OCR (when the launcher's OCR Engine is set to a page-OCR mode), the cascade's hard-region OCR tier, and table extraction. Gemini 3.5 Flash-Lite is ~7–10× cheaper than Sonnet; it replaced the retired Gemini 3.5 Flash-Lite, so try a few of your own pages before a big run. Gemini 3.5 Flash (released May 2026) sits between the two — half Sonnet's cost, 3× the cost of 3 Flash Preview; no published document-OCR benchmarks yet, so try it against your own corpus before committing. LandingAI ADE is purpose-built for diagram-heavy documents (technical reports, multi-figure papers) — best segmentation of the lot but most expensive (~$0.03/page, no batch API). Picks the LandingAI ADE key from Settings → Keys; falls back to Claude when the key isn't configured. Manuscript mode always uses Claude Opus regardless of this picker.")
+            caption("Drives every cloud-vision step: whole-page OCR (when the launcher's OCR Engine is set to a page-OCR mode), the cascade's hard-region OCR tier, and table extraction. Gemini 3.5 Flash-Lite is ~7–10× cheaper than Sonnet; try a few of your own pages before a big run. Gemini Helium sits between the two at a little under half Sonnet's cost. It replaced Gemini 3.5 Flash, which Google has deprecated, and its OCR hasn't been compared with the others yet. LandingAI ADE is purpose-built for diagram-heavy documents (technical reports, multi-figure papers) — best segmentation of the lot but most expensive (~$0.03/page, no batch API). Picks the LandingAI ADE key from Settings → Keys; falls back to Claude when the key isn't configured. Manuscript mode always uses Claude Opus regardless of this picker.")
 
             Picker("Parallel page OCR",
                    selection: $vm.settings.cloudFeatures.parallelPageOCRConcurrency) {

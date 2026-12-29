@@ -171,22 +171,22 @@ final class AnthropicMessageRequestTests: XCTestCase {
         }
     }
 
-    func test_opus_5_5_omits_thinking_and_runs_low_effort() throws {
+    func test_opus_5_6_omits_thinking_and_runs_low_effort() throws {
         let r = AnthropicMessageRequest(
-            model: .opus5_5,
+            model: .opus5_6,
             maxTokens: 256,
             messages: [Message(role: .user, content: .plain("Hi"))],
             thinking: .disabled
         )
         let json = try encode(r)
-        XCTAssertNil(json["thinking"], "disabled is a 400 on Opus 5.5")
+        XCTAssertNil(json["thinking"], "disabled is a 400 on Opus 5.6")
         let out = json["output_config"] as? [String: Any]
         XCTAssertEqual(out?["effort"] as? String, "low")
         XCTAssertEqual(json["fallbacks"] as? String, "default")
         XCTAssertEqual(r.requiredBetaHeaders, ["server-side-fallback-2026-07-01"])
     }
 
-    func test_only_opus_5_5_opts_into_fallbacks() throws {
+    func test_only_opus_opts_into_fallbacks() throws {
         for model in [CloudModel.haiku5_5, .sonnet5_5, .sonnet4_6, .opus4_7] {
             let r = AnthropicMessageRequest(
                 model: model,

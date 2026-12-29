@@ -8,7 +8,7 @@ import OCR
 
 /// `OCREngine` impl backed by Google Gemini Flash multimodal. Cascade-
 /// tier per-region OCR sibling of `ClaudeOCREngine`; picked by
-/// `pageOCRProvider == .gemini35FlashLite / .gemini3FlashPreview / .gemini35Flash`
+/// `pageOCRProvider == .gemini35FlashLite / .gemini3FlashPreview / .geminiHelium`
 /// so the same Settings choice that controls page-OCR routing also
 /// controls which Cloud provider answers hard regions in the cascade.
 ///
@@ -115,7 +115,6 @@ public struct GeminiOCREngine: OCREngine {
             ],
             generationConfig: GenerationConfig(
                 maxOutputTokens: maxOutputTokens,
-                temperature: 0.1,
                 thinkingConfig: thinkingLevel.map {
                     ThinkingConfig(thinkingLevel: $0)
                 }
@@ -159,7 +158,7 @@ public struct GeminiOCREngine: OCREngine {
             await budget.recordUsage(
                 Usage(
                     inputTokens: usage.promptTokenCount ?? 0,
-                    outputTokens: usage.candidatesTokenCount ?? 0
+                    outputTokens: usage.billedOutputTokens
                 ),
                 for: CloudModel(rawValue: model)
             )
@@ -232,6 +231,10 @@ public struct GeminiOCREngine: OCREngine {
         let systemInstruction: SystemInstruction
         let contents: [Content]
         let generationConfig: GenerationConfig
+        /// Google keeps request logs for up to 55 days by default on
+        /// projects created since 2026-10-26. Opt out on every request
+        /// so book pages aren't retained.
+        let store = false
     }
 
     private struct SystemInstruction: Encodable {
@@ -274,17 +277,15 @@ public struct GeminiOCREngine: OCREngine {
 
     private struct GenerationConfig: Encodable {
         let maxOutputTokens: Int
-        let temperature: Double
         let thinkingConfig: ThinkingConfig?
 
         enum CodingKeys: String, CodingKey {
-            case maxOutputTokens, temperature, thinkingConfig
+            case maxOutputTokens, thinkingConfig
         }
 
         func encode(to encoder: Encoder) throws {
             var c = encoder.container(keyedBy: CodingKeys.self)
             try c.encode(maxOutputTokens, forKey: .maxOutputTokens)
-            try c.encode(temperature, forKey: .temperature)
             if let t = thinkingConfig {
                 try c.encode(t, forKey: .thinkingConfig)
             }
@@ -316,5 +317,12 @@ public struct GeminiOCREngine: OCREngine {
     private struct UsageMetadata: Decodable {
         let promptTokenCount: Int?
         let candidatesTokenCount: Int?
+        let thoughtsTokenCount: Int?
+
+        /// Thinking tokens bill as output but are counted separately
+        /// from `candidatesTokenCount`.
+        var billedOutputTokens: Int {
+            (candidatesTokenCount ?? 0) + (thoughtsTokenCount ?? 0)
+        }
     }
 }

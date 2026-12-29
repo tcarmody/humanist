@@ -55,7 +55,7 @@ struct APIKeysSettingsView: View {
             Section("Google AI Studio (Gemini)") {
                 geminiEntry
                 testResultRow(vm.geminiTestResult)
-                caption("Powers Gemini 3.5 Flash-Lite, Gemini 3 Flash preview, and Gemini 3.5 Flash in the Page OCR Provider picker. Get one at aistudio.google.com → API keys. Test Connection lists models — free.")
+                caption("Powers Gemini 3.5 Flash-Lite, Gemini 3 Flash preview, and Gemini Helium in the Page OCR Provider picker. Get one at aistudio.google.com → API keys. Test Connection lists models — free.")
             }
 
             Section("Google Cloud Vision") {

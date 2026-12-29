@@ -46,7 +46,7 @@ final class ClaudePageImageResizeTests: XCTestCase {
         // so the long edge lands exactly on the model max. Flat image
         // compresses well, so the 5 MB cap never forces a step down.
         let image = makeFlatImage(width: 5152, height: 2576)
-        for model in [CloudModel.sonnet5_5, .opus5_5] {
+        for model in [CloudModel.sonnet5_5, .opus5_6] {
             let result = try XCTUnwrap(ClaudePageOCREngine.encodeForAnthropic(
                 image,
                 maxLongEdge: model.maxImageLongEdge,
@@ -60,7 +60,7 @@ final class ClaudePageImageResizeTests: XCTestCase {
         // A4-ish portrait at scan DPI: 2576 px long edge would be
         // ~4.7 MP, so the pixel cap wins (~2300 px long edge).
         let image = makeFlatImage(width: 4960, height: 7016)
-        for model in [CloudModel.sonnet5_5, .opus5_5] {
+        for model in [CloudModel.sonnet5_5, .opus5_6] {
             let result = try XCTUnwrap(ClaudePageOCREngine.encodeForAnthropic(
                 image,
                 maxLongEdge: model.maxImageLongEdge,

@@ -28,7 +28,7 @@ final class OCRBenchmarkModeTests: XCTestCase {
                 XCTAssertNil(engine, mode.rawValue)
             case .claude, .earlyPrint, .manuscript:
                 XCTAssertTrue(engine is ClaudePageOCREngine, mode.rawValue)
-            case .geminiFlashLite, .gemini3Flash, .gemini35Flash:
+            case .geminiFlashLite, .gemini3Flash, .geminiHelium:
                 XCTAssertTrue(engine is GeminiPageOCREngine, mode.rawValue)
             case .landingAI:
                 XCTAssertTrue(engine is LandingAIPageOCREngine, mode.rawValue)
