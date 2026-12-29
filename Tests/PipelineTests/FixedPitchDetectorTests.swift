@@ -139,6 +139,14 @@ final class FixedPitchDetectorTests: XCTestCase {
         )
     }
 
+    func test_a_few_equally_wide_letters_are_not_code() {
+        // Measured in a book set in a proportional font.
+        let pitch = FixedPitchDetector.classify(
+            [("r", 368.82), ("s", 372.56), ("t", 376.29)]
+        )
+        guard case .unclear = pitch else { return XCTFail("\(pitch)") }
+    }
+
     func test_invisible_text_layer_is_never_code() throws {
         let source = tempDir.appendingPathComponent("source.pdf")
         XCTAssertTrue(try pdf(page).document.write(to: source))

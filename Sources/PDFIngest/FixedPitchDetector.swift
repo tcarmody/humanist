@@ -85,7 +85,10 @@ struct FixedPitchDetector {
             }
         }
         text.append(characters[visible[visible.count - 1]].character)
-        guard sawNarrow, sawRegular else { return .unclear(advance: advance) }
+        // Two or three letters can happen to be equally wide ("rst").
+        guard sawNarrow, sawRegular, visible.count >= 5 else {
+            return .unclear(advance: advance)
+        }
         return .fixed(advance: advance, text: text)
     }
 
