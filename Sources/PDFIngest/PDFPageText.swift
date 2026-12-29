@@ -51,6 +51,26 @@ public struct PDFPageText: Sendable {
 
     public var isEmpty: Bool { folded.isEmpty }
 
+    /// Text copied from a page, without the page's line ends: each is a
+    /// space, or nothing inside a word hyphenated to fit its line.
+    public static func flowing(_ text: String) -> String {
+        let characters = Array(text)
+        var out = ""
+        for (index, character) in characters.enumerated() {
+            if character == "\u{00AD}" { continue }
+            if character.isWhitespace {
+                if out.isEmpty || out.last == " " || isInsideBrokenWord(characters, index) {
+                    continue
+                }
+                out.append(" ")
+            } else if character != "-" || !isBrokenWordHyphen(characters, index) {
+                out.append(character)
+            }
+        }
+        if out.last == " " { out.removeLast() }
+        return out
+    }
+
     /// Where `query` appears, as ranges in the page's text (UTF-16, as
     /// PDFKit counts).
     public func ranges(

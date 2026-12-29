@@ -21,6 +21,29 @@ final class HighlightColorTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode([HighlightColor].self, from: data), [.green])
     }
 
+    func test_passageTextLeavesOutLineEnds() {
+        func passage(_ text: String?, pdf: Bool) -> String? {
+            Annotation(
+                chapterIdx: 0, selectedText: text, kind: .highlight,
+                pageRegions: pdf ? [] : nil
+            ).passageText
+        }
+        XCTAssertEqual(
+            passage("the great\r\nwhite whale, un-\nharmed\n \nand well-known", pdf: true),
+            "the great white whale, unharmed and well-known"
+        )
+        XCTAssertEqual(
+            passage("Call me\n      Ish\u{AD}mael.\n\n  Some years", pdf: false),
+            "Call me Ishmael. Some years"
+        )
+        XCTAssertEqual(
+            passage("the Investigations\n            , and\n             (which we", pdf: false),
+            "the Investigations, and (which we"
+        )
+        XCTAssertNil(passage(" \n", pdf: true))
+        XCTAssertNil(passage(nil, pdf: false))
+    }
+
     /// Runs the EPUB reader's scripts on a real page.
     func test_epubPageShowsAndChangesColors() async throws {
         let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 400, height: 400))

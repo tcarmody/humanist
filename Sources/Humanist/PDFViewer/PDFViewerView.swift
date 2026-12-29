@@ -323,7 +323,7 @@ private struct PDFMarkRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Page \(mark.chapterIdx + 1)")
                     .font(.callout.weight(.medium))
-                if let text = mark.selectedText {
+                if let text = mark.passageText {
                     Text(text)
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -359,7 +359,7 @@ struct MarkNoteSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Note").font(.headline)
-            if let text = mark.selectedText {
+            if let text = mark.passageText {
                 Text(text)
                     .foregroundStyle(.secondary)
                     .lineLimit(4)

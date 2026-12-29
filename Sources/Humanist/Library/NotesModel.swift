@@ -45,7 +45,7 @@ final class NotesModel {
                     .contains { $0.localizedStandardContains(text) }
                 var book = book
                 book.marks = book.marks.filter { mark in
-                    includes(mark) && (isNamed || [mark.selectedText, mark.note]
+                    includes(mark) && (isNamed || [mark.passageText, mark.note]
                         .contains { $0?.localizedStandardContains(text) == true })
                 }
                 return book.marks.isEmpty ? nil : book
