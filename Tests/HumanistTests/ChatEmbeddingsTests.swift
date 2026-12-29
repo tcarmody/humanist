@@ -48,6 +48,40 @@ final class ChatEmbeddingsTests: XCTestCase {
         XCTAssertEqual(paragraphs, [#"Foo & bar <tag> with "quotes"."#])
     }
 
+    /// Extraction numbers headings and list items; the reader's
+    /// `hu-p` ids number only `<p>`. Jumps must land on the text.
+    func test_anchor_lookup_matches_extracted_paragraph() {
+        let xhtml = """
+        <h1>Chapter Title</h1>
+        <p id="hu-p-3-0">First paragraph.</p>
+        <p id="hu-p-3-1"> </p>
+        <ul><li>A bullet</li></ul>
+        <blockquote class="q"><p id="hu-p-3-2">Quoted words.</p></blockquote>
+        <p class="x" id='custom'>Last paragraph.</p>
+        """
+        let texts = ParagraphExtractor.paragraphs(in: xhtml)
+        func anchor(_ text: String) -> String? {
+            texts.firstIndex(of: text).flatMap {
+                ParagraphExtractor.anchorID(in: xhtml, paragraphIdx: $0)
+            }
+        }
+        XCTAssertEqual(anchor("First paragraph."), "hu-p-3-0")
+        XCTAssertEqual(anchor("Quoted words."), "hu-p-3-2")
+        XCTAssertEqual(anchor("Last paragraph."), "custom")
+        // No id of their own: the closest block that has one.
+        XCTAssertEqual(anchor("Chapter Title"), "hu-p-3-0")
+        XCTAssertEqual(anchor("A bullet"), "hu-p-3-1")
+    }
+
+    func test_anchor_lookup_without_a_target() {
+        XCTAssertNil(ParagraphExtractor.anchorID(
+            in: "<p>No ids here.</p>", paragraphIdx: 0
+        ))
+        XCTAssertNil(ParagraphExtractor.anchorID(
+            in: "<p id=\"a\">Only one.</p>", paragraphIdx: 1
+        ))
+    }
+
     func test_paragraph_extractor_hash_changes_with_text() {
         let a = ParagraphExtractor.hash("hello")
         let b = ParagraphExtractor.hash("hello")

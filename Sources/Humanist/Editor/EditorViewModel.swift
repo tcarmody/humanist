@@ -3,6 +3,7 @@ import SwiftUI
 import AppKit
 import Document
 import EPUB
+import LibraryIndexing
 import OCR
 import PDFKit
 import Pipeline
@@ -687,26 +688,29 @@ final class EditorViewModel: ObservableObject {
         alignOthers(to: anchorId, drivingPane: .wysiwyg)
     }
 
-    /// Programmatically navigate to a specific paragraph anchor —
+    /// Programmatically navigate to a specific paragraph —
     /// fired by chat citation chips when the citation carries a
-    /// paragraph index. Selects the chapter file (if not already
-    /// selected) and posts a scroll request to land both source +
-    /// preview panes on `<p id="hu-p-{chapterIdx}-{paragraphIdx}">`.
+    /// paragraph index (`ParagraphExtractor`'s numbering). Selects
+    /// the chapter file (if not already selected) and posts a scroll
+    /// request to land both source + preview panes on it.
     /// The PDF pane stays put; per-paragraph PDF coordinates aren't
     /// always available, and the chat path doesn't need them anyway.
     func requestParagraphScroll(resourceID: String, paragraphIdx: Int) {
         guard let book = book,
               let resource = book.resourcesByID[resourceID],
-              let tree = fileTree,
-              let chapterIdx = book.spine.firstIndex(of: resourceID)
+              let tree = fileTree
         else { return }
         let url = book.absoluteURL(for: resource).canonicalForFile
-        let anchorId = "hu-p-\(chapterIdx)-\(paragraphIdx)"
         // Switch chapter only when the citation points elsewhere.
         if selectedFile?.id.canonicalForFile != url,
            let node = Self.findLeaf(in: tree, matching: url) {
             select(node)
         }
+        guard let xhtml = resource.text,
+              let anchorId = ParagraphExtractor.anchorID(
+                  in: xhtml, paragraphIdx: paragraphIdx
+              )
+        else { return }
         scrollNonce &+= 1
         let req = AnchorScrollRequest(
             anchorId: anchorId,
