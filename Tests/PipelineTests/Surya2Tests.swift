@@ -260,6 +260,28 @@ final class Surya2Tests: XCTestCase {
         await surya.stop()
     }
 
+    /// `install-cli.sh` puts the tool in `bin` and its helper in `share`.
+    func test_installedToolFindsItsHelper() throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory
+            .appendingPathComponent("installed-cli-\(UUID().uuidString)")
+        defer { try? files.removeItem(at: root) }
+        let tool = root.appendingPathComponent("bin/humanist-cli")
+        XCTAssertNil(Surya2Installation.bundledScript(resources: nil, executable: tool))
+
+        let helper = root
+            .appendingPathComponent("share/humanist-cli/surya2-sidecar/sidecar.py")
+        try files.createDirectory(
+            at: helper.deletingLastPathComponent(), withIntermediateDirectories: true
+        )
+        try Data().write(to: helper)
+        XCTAssertEqual(
+            Surya2Installation.bundledScript(resources: nil, executable: tool)?
+                .resolvingSymlinksInPath().path,
+            helper.resolvingSymlinksInPath().path
+        )
+    }
+
     func test_a_sidecar_that_quit_is_started_again() async throws {
         let (surya, folder) = try connection()
         let page = try await surya.readPage(imageURL: folder.appendingPathComponent("quit"))

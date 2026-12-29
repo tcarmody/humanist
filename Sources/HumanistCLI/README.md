@@ -192,7 +192,7 @@ Capitals and accents are ignored. Each run first indexes books that are new or c
 
 The CLI inherits the same external dependencies as the SwiftUI app, with the same setup model — install when you need them, skip when you don't:
 
-- **Surya 2.5** (optional) — for `--surya-2.5`. The app shows the install command: OCR Engine → Surya 2.5. `--surya-2.5` works from the source folder or the copy inside the app; the lone file that `install-cli.sh` installs cannot find its helper script yet.
+- **Surya 2.5** (optional) — for `--surya-2.5`. The app shows the install command: OCR Engine → Surya 2.5. `install-cli.sh` puts Surya's helper script in `~/.local/share/humanist-cli`. If you copy the tool by hand, copy `Sidecars/surya2/sidecar.py` to `../share/humanist-cli/surya2-sidecar/` next to the folder the tool is in.
 - **Tesseract** (optional) — `brew install tesseract tesseract-lang`. Without it, Greek, Latin and Hebrew are read by Apple Vision alone.
 - **epubcheck** (optional) — `brew install epubcheck`. Required for `humanist-cli validate`.
 - **Anthropic API key** (optional) — set `ANTHROPIC_API_KEY` for cloud features.
