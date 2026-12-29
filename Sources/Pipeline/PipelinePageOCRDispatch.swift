@@ -267,10 +267,11 @@ extension PDFToEPUBPipeline {
         pendingByIndex: inout [Int: PendingPageOCR],
         request: @escaping @Sendable (CGImage, Int) -> Request?
     ) async throws -> [(pageIndex: Int, request: Request)] {
-        let prepare = self.preparePage
         var requests: [Int: Request] = [:]
         try await Self.forEachPage(indices, atOnce: Self.concurrentPages) { i in
-            let (page, image) = try prepare(i, pdf, options, engine)
+            let (page, image) = try self.preparePage(
+                i, pdf: pdf, options: options, engine: engine
+            )
             return (page, image.flatMap { request($0, i) })
         } each: { (page: PendingPageOCR, request: Request?) in
             pendingByIndex[page.pageIndex] = page
