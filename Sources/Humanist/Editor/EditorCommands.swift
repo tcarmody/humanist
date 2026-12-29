@@ -456,7 +456,7 @@ private struct EditorAlignFromSourceCommand: View {
         Button("Align Others to Source Cursor") {
             vm?.alignOthersToSourceCursor()
         }
-        .keyboardShortcut("1", modifiers: [.command, .shift])
+        .keyboardShortcut(EditorPane.source.key, modifiers: EditorPane.alignModifiers)
         .disabled(vm?.currentSourceAnchor == nil)
     }
 }
@@ -469,7 +469,7 @@ private struct EditorAlignFromPDFCommand: View {
         Button("Align Others to PDF Page") {
             vm?.alignOthersToPDFPage()
         }
-        .keyboardShortcut("2", modifiers: [.command, .shift])
+        .keyboardShortcut(EditorPane.pdf.key, modifiers: EditorPane.alignModifiers)
         .disabled(vm?.currentPDFPage == nil)
     }
 }
@@ -482,7 +482,7 @@ private struct EditorAlignFromPreviewCommand: View {
         Button("Align Others to Preview Top") {
             vm?.alignOthersToPreviewTop()
         }
-        .keyboardShortcut("3", modifiers: [.command, .shift])
+        .keyboardShortcut(EditorPane.preview.key, modifiers: EditorPane.alignModifiers)
         .disabled(vm?.currentPreviewAnchor == nil)
     }
 }
@@ -498,7 +498,7 @@ private struct EditorAlignFromWYSIWYGCommand: View {
         Button("Align Others to WYSIWYG Top") {
             vm?.alignOthersToWYSIWYGTop()
         }
-        .keyboardShortcut("4", modifiers: [.command, .shift])
+        .keyboardShortcut(EditorPane.wysiwyg.key, modifiers: EditorPane.alignModifiers)
         .disabled(vm?.currentWYSIWYGAnchor == nil)
     }
 }
@@ -696,7 +696,7 @@ private struct EditorPaneToggle: View {
         Button(label) {
             vm?.togglePane(pane)
         }
-        .keyboardShortcut(shortcut, modifiers: .command)
+        .keyboardShortcut(pane.key, modifiers: EditorPane.toggleModifiers)
         .disabled(vm == nil)
     }
 
@@ -711,16 +711,29 @@ private struct EditorPaneToggle: View {
         case .chat:    return "\(action) Chat"
         }
     }
+}
 
-    private var shortcut: KeyEquivalent {
-        switch pane {
-        case .pdf:     return "1"
-        case .source:  return "2"
-        case .preview: return "3"
-        case .wysiwyg: return "4"
-        case .chat:    return "5"
+/// Each pane has one number, used with different modifiers. ⌘ and a
+/// number alone opens a window (`ShowWindowCommands`), and ⇧⌘3 to ⇧⌘5
+/// belong to the Mac's own screenshots.
+extension EditorPane {
+    static let toggleModifiers: EventModifiers = [.control, .command]
+    static let alignModifiers: EventModifiers = [.control, .option, .command]
+
+    var number: Int {
+        switch self {
+        case .pdf:     return 1
+        case .source:  return 2
+        case .preview: return 3
+        case .wysiwyg: return 4
+        case .chat:    return 5
         }
     }
+
+    var key: KeyEquivalent { KeyEquivalent(Character("\(number)")) }
+
+    /// The toggle shortcut as shown in help text.
+    var toggleHint: String { "⌃⌘\(number)" }
 }
 
 private struct EditorAttachPDFCommand: View {

@@ -711,7 +711,7 @@ struct EditorView: View {
                 .font(.system(size: 36))
                 .foregroundStyle(.secondary)
             Text("All panes hidden").foregroundStyle(.secondary)
-            Text("Use the toolbar toggles or ⌘1 / ⌘2 / ⌘3 to show a pane.")
+            Text("Use the toolbar toggles or ⌃⌘1 to ⌃⌘5 to show a pane.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -750,27 +750,27 @@ struct EditorView: View {
             Toggle(isOn: paneBinding(.pdf)) {
                 Label("Show PDF", systemImage: "doc.richtext")
             }
-            .help("Toggle the PDF source pane (⌘1)")
+            .help("Toggle the PDF source pane (\(EditorPane.pdf.toggleHint))")
 
             Toggle(isOn: paneBinding(.source)) {
                 Label("Show Source", systemImage: "chevron.left.forwardslash.chevron.right")
             }
-            .help("Toggle the XHTML source pane (⌘2)")
+            .help("Toggle the XHTML source pane (\(EditorPane.source.toggleHint))")
 
             Toggle(isOn: paneBinding(.preview)) {
                 Label("Show Preview", systemImage: "eye")
             }
-            .help("Toggle the rendered preview pane (⌘3)")
+            .help("Toggle the rendered preview pane (\(EditorPane.preview.toggleHint))")
 
             Toggle(isOn: paneBinding(.wysiwyg)) {
                 Label("Show WYSIWYG", systemImage: "text.alignleft")
             }
-            .help("Toggle the WYSIWYG editor pane (⌘4)")
+            .help("Toggle the WYSIWYG editor pane (\(EditorPane.wysiwyg.toggleHint))")
 
             Toggle(isOn: paneBinding(.chat)) {
                 Label("Show Chat", systemImage: "bubble.left.and.text.bubble.right")
             }
-            .help("Toggle the chat-with-book pane (⌘5)")
+            .help("Toggle the chat-with-book pane (\(EditorPane.chat.toggleHint))")
         }
         ToolbarItem(placement: .primaryAction) {
             Button {
