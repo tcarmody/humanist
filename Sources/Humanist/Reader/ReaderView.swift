@@ -1691,6 +1691,29 @@ struct WebReaderPane: NSViewRepresentable {
       }
       return ('00000000' + h.toString(16)).slice(-8);
     }
+    // Where `text` is in `content` when only their whitespace differs,
+    // as {start, end}: the place closest to `near`, or null.
+    function huFindIgnoringSpaces(content, text, near) {
+      var target = text.replace(/\\s+/g, '');
+      if (!target) return null;
+      var packed = '', places = [];
+      for (var i = 0; i < content.length; i++) {
+        if (/\\s/.test(content[i])) continue;
+        packed += content[i];
+        places.push(i);
+      }
+      var best = null;
+      for (var at = packed.indexOf(target); at !== -1;
+           at = packed.indexOf(target, at + 1)) {
+        var found = {
+          start: places[at], end: places[at + target.length - 1] + 1
+        };
+        if (!best || Math.abs(found.start - near) < Math.abs(best.start - near)) {
+          best = found;
+        }
+      }
+      return best;
+    }
     function huWrapRangeSplit(root, start, end, id, color, isPassage) {
       var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
       // Highlight each paragraph on its own: a span around several
@@ -2511,6 +2534,7 @@ struct WebReaderPane: NSViewRepresentable {
                 var hasOffsets = typeof e.startOffset === 'number'
                   && typeof e.endOffset === 'number';
                 var start = -1;
+                var end = -1;
                 // Prefer the exact stored offsets when they still
                 // frame the same text — this pins the highlight to
                 // the right occurrence when the phrase repeats in
@@ -2521,16 +2545,23 @@ struct WebReaderPane: NSViewRepresentable {
                   start = e.startOffset;
                 } else {
                   // Offsets drifted (paragraph edited / re-OCR'd);
-                  // fall back to a verbatim text search, then to the
-                  // raw offsets as a last resort.
+                  // fall back to a verbatim text search, then to one
+                  // that ignores spacing (the source was tidied),
+                  // then to the raw offsets as a last resort.
                   start = content.indexOf(e.text);
-                  if (start === -1) {
+                  var loose = start === -1
+                    ? huFindIgnoringSpaces(content, e.text, e.startOffset || 0)
+                    : null;
+                  if (loose) {
+                    start = loose.start;
+                    end = loose.end;
+                  } else if (start === -1) {
                     if (!hasOffsets || !e.anchorId) return;
                     if (e.endOffset > content.length) return;
                     start = e.startOffset;
                   }
                 }
-                var end = start + e.text.length;
+                if (end === -1) end = start + e.text.length;
                 huWrapRangeSplit(para, start, end, e.id, e.color, e.isPassage);
               });
             })();
