@@ -7,6 +7,8 @@ import Foundation
 /// side has replaced, so the result is the same in any order, and a
 /// change made on one Mac without seeing the other's never overwrites it:
 /// - Notes written on two Macs at once are both kept, one after the other.
+/// - A color changed on one Mac while the note changes on another stays
+///   changed. Of two new colors, the later one wins.
 /// - A mark edited on one Mac while deleted on another stays.
 /// - A mark missing from one copy is kept. Only a recorded deletion
 ///   removes a mark.
@@ -49,9 +51,9 @@ struct MarkHistory: Codable, Sendable {
             update(mark, shown: nil)
             return
         }
-        entries.append(Entry(
-            id: mark.id, versions: [Version(mark.wholeSeconds)], replaced: []
-        ))
+        var entry = Entry(id: mark.id, versions: [], replaced: [])
+        entry.insert(Version(mark.wholeSeconds), replacing: [])
+        entries.append(entry)
     }
 
     /// Replace a mark. `shown` is the mark as it was when the user began
@@ -64,6 +66,9 @@ struct MarkHistory: Codable, Sendable {
         }
         var changed = mark
         changed.updatedAt = entries[index].time(for: mark.updatedAt)
+        if changed.color != (shown ?? entries[index].current)?.color {
+            changed.colorChangedAt = changed.updatedAt
+        }
         entries[index].replace(shown, with: Version(changed.wholeSeconds))
     }
 
@@ -79,16 +84,21 @@ struct MarkHistory: Codable, Sendable {
     /// Take in marks from a plain list, such as one written by a version
     /// of Humanist without histories. That app may have written a list it
     /// read before other changes arrived, so a mark missing from the list
-    /// is not a deletion.
+    /// is not a deletion. If that app has no colors either, the marks in
+    /// the list have lost theirs, and keep the ones they have here.
     mutating func adopt(_ marks: [Annotation]) {
-        for mark in marks {
-            let version = Version(mark.wholeSeconds)
+        for var mark in marks {
             guard let index = index(of: mark.id) else {
                 add(mark)
                 continue
             }
             let entry = entries[index]
-            if entry.knows(version.id) { continue }
+            if entry.knows(Version(mark.wholeSeconds).id) { continue }
+            if mark.color == nil {
+                mark.color = entry.current?.color
+                mark.colorChangedAt = entry.current?.colorChangedAt
+            }
+            let version = Version(mark.wholeSeconds)
             entries[index].insert(version, replacing: entry.versions
                 .filter { $0.changedAt < version.changedAt }.map(\.id))
         }
@@ -123,9 +133,15 @@ extension MarkHistory: Equatable {
 extension MarkHistory.Version {
     init(_ mark: Annotation) {
         // Only what can change after the mark is made.
+        var look = mark.kind.rawValue
+        // Marks without a color keep the ids they had before colors.
+        if let color = mark.color {
+            let changedAt = mark.colorChangedAt?.timeIntervalSince1970 ?? 0
+            look += "/\(color.rawValue)/\(Int(changedAt))"
+        }
         let contents = [
             mark.id.uuidString, "\(Int(mark.updatedAt.timeIntervalSince1970))",
-            mark.kind.rawValue, mark.note ?? "",
+            look, mark.note ?? "",
         ]
         self.init(
             id: Self.id(contents), mark: mark, changedAt: mark.updatedAt
@@ -139,6 +155,16 @@ extension MarkHistory.Version {
             ]),
             mark: nil, changedAt: date
         )
+    }
+
+    /// The id of `mark`, and the id it has in a list written by a version
+    /// of Humanist that drops the color.
+    fileprivate static func ids(of mark: Annotation) -> [String] {
+        guard mark.color != nil else { return [Self(mark).id] }
+        var colorless = mark
+        colorless.color = nil
+        colorless.colorChangedAt = nil
+        return [Self(mark).id, Self(colorless).id]
     }
 
     private static func id(_ contents: [String]) -> String {
@@ -161,13 +187,18 @@ extension MarkHistory.Entry {
         if mark.kind != .bookmark {
             mark.kind = notes.isEmpty ? .highlight : .passage
         }
+        for other in live
+        where (other.colorChangedAt ?? .distantPast) > (mark.colorChangedAt ?? .distantPast) {
+            mark.color = other.color
+            mark.colorChangedAt = other.colorChangedAt
+        }
         return mark
     }
 
     /// True for a version this entry already accounts for.
     fileprivate func knows(_ id: String) -> Bool {
         replaced.contains(id) || versions.contains { $0.id == id }
-            || current.map { MarkHistory.Version($0).id } == id
+            || current.map(MarkHistory.Version.ids)?.contains(id) == true
     }
 
     /// A time later than every version here, so that a change is never
@@ -184,7 +215,8 @@ extension MarkHistory.Entry {
         let shownID = shown.map { MarkHistory.Version($0.wholeSeconds).id }
         if shownID == nil || shownID == currentID {
             // The combined text of several versions has an id too.
-            insert(version, replacing: versions.map(\.id) + [currentID].compactMap(\.self))
+            insert(version, replacing: versions.map(\.id)
+                + (current.map(MarkHistory.Version.ids) ?? []))
         } else {
             insert(version, replacing: [shownID].compactMap(\.self))
         }
@@ -193,7 +225,9 @@ extension MarkHistory.Entry {
     fileprivate mutating func insert(
         _ version: MarkHistory.Version, replacing ids: [String]
     ) {
-        combine(versions: [version], replaced: ids)
+        // Its colorless copy is no news either.
+        let copies = version.mark.map(MarkHistory.Version.ids)?.dropFirst() ?? []
+        combine(versions: [version], replaced: ids + copies)
     }
 
     fileprivate mutating func merge(_ other: MarkHistory.Entry) {
@@ -205,7 +239,10 @@ extension MarkHistory.Entry {
     ) {
         let gone = Set(replaced).union(ids)
         var seen = gone
-        versions = (versions + more)
+        // A Mac whose Humanist has no colors passes versions on without
+        // them, so of two copies take the one with a color.
+        let all = versions + more
+        versions = (all.filter { $0.mark?.color != nil } + all.filter { $0.mark?.color == nil })
             .filter { seen.insert($0.id).inserted }
             .sorted { ($0.changedAt, $0.id) < ($1.changedAt, $1.id) }
         replaced = gone.sorted()
@@ -225,6 +262,7 @@ extension Annotation {
         var copy = self
         copy.createdAt = createdAt.wholeSeconds
         copy.updatedAt = updatedAt.wholeSeconds
+        copy.colorChangedAt = colorChangedAt?.wholeSeconds
         return copy
     }
 }

@@ -144,10 +144,10 @@ Opening an `.epub` (Library double-click, File → Open, drag-drop, Recents) rou
 **Annotations** (all keyed by content hash; sidecar at `Application Support/Humanist/Annotations/<sha256>.json`):
 
 - **Bookmarks** (⌘D) — chapter + nearest paragraph anchor, no selection required.
-- **Highlights** (⌃⌘H) — yellow span wrapped around the selection; restored on chapter reload via the persisted text + char-offsets (text match first, offsets second so minor edits don't strand the highlight).
+- **Highlights** (⌃⌘H) — span wrapped around the selection in one of five colors (yellow, green, blue, pink, purple; the toolbar's *Highlight Color* menu sets it for new highlights in both readers); restored on chapter reload via the persisted text + char-offsets (text match first, offsets second so minor edits don't strand the highlight).
 - **Passages** — a highlight with a note attached; gets an additional underline accent and persists the note alongside.
-- **Annotations sidebar** — per-chapter rows with kind icon, preview text, jump-to action; right-click *Add Note…* / *Edit Note…* / *Delete* on any row.
-- **Right-click in the reading pane** — when text is selected, the WKWebView's context menu adds *Highlight* / *Add Note…* / *Copy with Citation* above the system items. *Add Note…* creates the highlight and opens the note editor immediately, so selection → passage with note is one gesture.
+- **Annotations sidebar** — per-chapter rows with kind icon, preview text, jump-to action; right-click *Highlight Color* / *Add Note…* / *Edit Note…* / *Delete* on any row.
+- **Right-click in the reading pane** — when text is selected, the WKWebView's context menu adds *Highlight* / *Highlight Color* / *Add Note…* / *Copy with Citation* above the system items; on a highlight, it offers its color, its note, and *Remove Highlight*. *Add Note…* creates the highlight and opens the note editor immediately, so selection → passage with note is one gesture.
 
 **Find:**
 

@@ -215,6 +215,30 @@ final class PDFLibraryTests: XCTestCase {
         XCTAssertTrue(last.marks.isEmpty)
     }
 
+    func test_highlightsKeepTheirColorAndCanChangeIt() async throws {
+        await add(try makePDF("paper", pages: ["The white whale"]))
+        let url = try XCTUnwrap(library.entries.first?.epubURL)
+        let usual = HighlightColor.latest
+        defer { HighlightColor.latest = usual }
+
+        let model = await openReader(url)
+        func drawn() -> [NSColor] {
+            model.controller.document?.page(at: 0)?.annotations.map(\.color) ?? []
+        }
+        try select("white", page: 0, in: model)
+        model.highlightSelection(in: .blue)
+        XCTAssertEqual(model.marks.first?.color, .blue)
+        XCTAssertEqual(HighlightColor.latest, .blue)
+        let blue = drawn()
+        XCTAssertEqual(blue.count, 1)
+
+        model.setColor(.pink, on: try XCTUnwrap(model.marks.first))
+        XCTAssertEqual(drawn().count, 1)
+        XCTAssertNotEqual(drawn(), blue)
+        let again = await openReader(url)
+        XCTAssertEqual(again.marks.first?.color, .pink)
+    }
+
     func test_marksSurviveTheFileChanging() async throws {
         await add(try makePDF("paper", pages: ["One"]))
         let url = try XCTUnwrap(library.entries.first?.epubURL)

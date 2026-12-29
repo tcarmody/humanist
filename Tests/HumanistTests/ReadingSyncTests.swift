@@ -62,6 +62,18 @@ final class ReadingSyncTests: XCTestCase {
         mac.sync.changed(book)
     }
 
+    private func setColor(_ color: HighlightColor, on mark: Annotation, _ mac: Mac) {
+        var changed = mark
+        changed.color = color
+        changed.updatedAt = Date()
+        mac.store.changeMarks(for: book) { $0.update(changed, shown: mark) }
+        mac.sync.changed(book)
+    }
+
+    private func colors(_ mac: Mac) -> [HighlightColor?] {
+        mac.store.marks(for: book).map(\.color)
+    }
+
     private func remove(_ mark: Annotation, on mac: Mac) {
         mac.store.changeMarks(for: book) { $0.remove(id: mark.id, shown: mark) }
         mac.sync.changed(book)
@@ -176,6 +188,61 @@ final class ReadingSyncTests: XCTestCase {
         XCTAssertEqual(notes(a), ["later"])
     }
 
+    // MARK: - Colors
+
+    func test_colorReachesTheOtherMac() async {
+        let a = makeMac("a"), b = makeMac("b")
+        let mark = highlight("one")
+        add(mark, on: a)
+        await syncAll(a, b)
+        setColor(.green, on: mark, a)
+        await syncAll(a, b)
+        XCTAssertEqual(colors(b), [.green])
+        // And back to yellow.
+        setColor(.yellow, on: b.store.marks(for: book)[0], b)
+        await syncAll(b, a)
+        XCTAssertEqual(colors(a), [.yellow])
+    }
+
+    func test_newColorAndNewNoteFromTwoMacsAreBothKept() async {
+        for colorFirst in [true, false] {
+            let id = colorFirst ? "1" : "2"
+            let a = makeMac("a\(id)"), b = makeMac("b\(id)")
+            var mark = highlight("one")
+            mark.color = .pink
+            add(mark, on: a)
+            await syncAll(a, b)
+            // The color changed before or after the note was written.
+            var recolored = mark, noted = mark
+            recolored.color = .blue
+            recolored.updatedAt = Date(timeIntervalSince1970: colorFirst ? 2000 : 3000)
+            noted.note = "from b"
+            noted.kind = .passage
+            noted.updatedAt = Date(timeIntervalSince1970: colorFirst ? 3000 : 2000)
+            a.store.changeMarks(for: book) { $0.update(recolored, shown: mark) }
+            b.store.changeMarks(for: book) { $0.update(noted, shown: mark) }
+            a.sync.changed(book)
+            b.sync.changed(book)
+            await syncAll(a, b)
+            for mac in [a, b] {
+                XCTAssertEqual(colors(mac), [.blue])
+                XCTAssertEqual(notes(mac), ["from b"])
+            }
+            XCTAssertEqual(a.store.marks(for: book), b.store.marks(for: book))
+            try? FileManager.default.removeItem(at: folder)
+        }
+    }
+
+    func test_colorFromALaterVersionIsKept() async {
+        let a = makeMac("a"), b = makeMac("b")
+        var mark = highlight("one")
+        mark.color = HighlightColor(rawValue: "teal")
+        add(mark, on: a)
+        await syncAll(a, b)
+        XCTAssertEqual(colors(b), [HighlightColor(rawValue: "teal")])
+        XCTAssertEqual(b.store.marks(for: book)[0].shownColor, .yellow)
+    }
+
     // MARK: - Files that are missing, damaged or not downloaded
 
     func test_missingFilesDeleteNothing() async throws {
@@ -283,6 +350,47 @@ final class ReadingSyncTests: XCTestCase {
         XCTAssertEqual(marks.first { $0.id == edited.id }?.note, "second")
         // Missing from the list isn't proof that the user deleted it.
         XCTAssertEqual(Set(marks.compactMap(\.selectedText)), ["one", "two", "three"])
+    }
+
+    /// The plain list as a version without colors writes it.
+    private func writeWithoutColors(_ marks: [Annotation], on mac: Mac) throws {
+        try ReadingFile.write(
+            AnnotationsBundle(contentHash: book, annotations: marks.map {
+                var mark = $0
+                mark.color = nil
+                mark.colorChangedAt = nil
+                return mark
+            }),
+            to: mac.store.fileURL(.marks, book)
+        )
+    }
+
+    func test_olderVersionDoesNotRemoveColors() throws {
+        let a = makeMac("a")
+        let mark = highlight("one", note: "first")
+        add(mark, on: a)
+        setColor(.green, on: mark, a)
+        let green = a.store.marks(for: book)[0]
+
+        // It saves the list, having changed nothing in this mark.
+        try writeWithoutColors([green], on: a)
+        XCTAssertEqual(a.store.marks(for: book), [green])
+
+        // It changes the note.
+        var changed = green
+        changed.note = "second"
+        changed.updatedAt = green.updatedAt.addingTimeInterval(60)
+        try writeWithoutColors([changed], on: a)
+        XCTAssertEqual(colors(a), [.green])
+        XCTAssertEqual(notes(a), ["second"])
+
+        // A list from before the last changes brings nothing back.
+        setNote("third", on: a.store.marks(for: book)[0], a)
+        for old in [mark, green, changed] {
+            try writeWithoutColors([old], on: a)
+            XCTAssertEqual(notes(a), ["third"])
+            XCTAssertEqual(colors(a), [.green])
+        }
     }
 
     func test_deletedMarkStaysDeletedWhenAnOldListReturns() throws {
