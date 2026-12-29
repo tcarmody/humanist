@@ -101,20 +101,42 @@ extension PDFToEPUBPipeline {
             reflowDiagnostics = result.diagnostics
         } else {
             // Heuristic-only path (Phase 1.5 behavior). No layout
-            // regions means no footnote regions, so no popups either.
+            // regions means no footnote regions, so `PageNotes` looks
+            // for the marks that open footnotes instead.
             classification = HeaderFooterClassifier().classifyWithReasons(pageResults)
             let drop = classification.dropSet
 
             var blocks: [Block] = []
+            var notes: [Footnote] = []
+            var unlinked: [String: [Block]] = [:]
             for page in pageResults {
                 let kept = page.observations.enumerated().compactMap { (idx, obs) -> TextObservation? in
                     let key = ObservationKey(pageIndex: page.pageIndex, observationIndex: idx)
                     return drop.contains(key) ? nil : obs
                 }
-                blocks.append(contentsOf: PageTable.reflow(kept, tables: page.tables))
+                let pageNotes = PageNotes(
+                    PageTable.prose(in: kept, tables: page.tables)
+                )
+                let linked = pageNotes.link(
+                    in: PageTable.reflow(pageNotes.body, tables: page.tables),
+                    pageIndex: page.pageIndex
+                )
+                blocks += linked.blocks
+                notes += linked.footnotes
+                // The paragraph above may go on over the page. An anchor
+                // doesn't stop the two halves being joined, so it holds
+                // the place until then.
+                if !linked.unlinked.isEmpty {
+                    let place = "unlinked-notes-p\(page.pageIndex)"
+                    unlinked[place] = linked.unlinked
+                    blocks.append(.anchor(id: place, label: ""))
+                }
             }
-            merged = Self.bridgeBoundaries(blocks)
-            footnotes = []
+            merged = Self.bridgeBoundaries(blocks).flatMap { block -> [Block] in
+                guard case .anchor(let id, _) = block else { return [block] }
+                return unlinked[id] ?? [block]
+            }
+            footnotes = notes
             pageAnchors = []
             figureAssets = []
             figureMetadata = [:]

@@ -147,6 +147,37 @@ enum FootnoteLinker {
         return InlineMathSplitter.split(base)
     }
 
+    /// Link the marks in a paragraph or heading to `notes`, and add the
+    /// ids of the notes that were found to `linked`.
+    static func link(
+        _ block: Block, to notes: [Parsed], linked: inout Set<String>
+    ) -> Block {
+        guard !notes.isEmpty else { return block }
+        func linkRuns(_ runs: [InlineRun]) -> [InlineRun] {
+            runs.flatMap { run -> [InlineRun] in
+                guard !run.isCode else { return [run] }
+                return splice(
+                    text: run.text, footnotes: notes,
+                    isItalic: run.isItalic, isBold: run.isBold
+                )
+            }
+        }
+        let out: Block
+        let runs: [InlineRun]
+        switch block {
+        case .paragraph(let old):
+            runs = linkRuns(old)
+            out = .paragraph(runs: runs)
+        case .heading(let level, let old):
+            runs = linkRuns(old)
+            out = .heading(level: level, runs: runs)
+        default:
+            return block
+        }
+        linked.formUnion(runs.compactMap(\.noterefId))
+        return out
+    }
+
     /// Build chapter-level Footnote values from per-page Parsed lists.
     /// Footnote bodies go through the same math-markup splitter as
     /// body paragraphs — an inline `<math>w_m</math>` in a footnote

@@ -102,7 +102,7 @@ enum Surya2PageConverter {
         }
 
         var linked: Set<String> = []
-        body = body.map { link($0, to: notes, linked: &linked) }
+        body = body.map { FootnoteLinker.link($0, to: notes, linked: &linked) }
         // A note that nothing points to would be hidden in the EPUB.
         for note in notes where !linked.contains(note.id) {
             body.append(.paragraph(runs: [InlineRun("\(note.marker) \(note.body)")]))
@@ -114,35 +114,6 @@ enum Surya2PageConverter {
             },
             pictures: page.blocks.filter { pictures.contains($0.label) }.map(\.box)
         )
-    }
-
-    private static func link(
-        _ block: Block, to notes: [FootnoteLinker.Parsed], linked: inout Set<String>
-    ) -> Block {
-        guard !notes.isEmpty else { return block }
-        func splice(_ runs: [InlineRun]) -> [InlineRun] {
-            runs.flatMap { run -> [InlineRun] in
-                guard !run.isCode else { return [run] }
-                return FootnoteLinker.splice(
-                    text: run.text, footnotes: notes,
-                    isItalic: run.isItalic, isBold: run.isBold
-                )
-            }
-        }
-        let out: Block
-        let runs: [InlineRun]
-        switch block {
-        case .paragraph(let old):
-            runs = splice(old)
-            out = .paragraph(runs: runs)
-        case .heading(let level, let old):
-            runs = splice(old)
-            out = .heading(level: level, runs: runs)
-        default:
-            return block
-        }
-        linked.formUnion(runs.compactMap(\.noterefId))
-        return out
     }
 
     // MARK: - HTML

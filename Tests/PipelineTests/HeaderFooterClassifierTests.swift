@@ -203,81 +203,18 @@ final class HeaderFooterClassifierTests: XCTestCase {
         }
     }
 
-    // MARK: - Rule 3: footnote drop
+    // MARK: - Footnotes
 
-    func test_drops_footnote_starting_with_asterisk_in_lower_zone() {
-        // Single-page document with a footnote at the bottom. Even
-        // below the recurrence threshold, Rule 3 should fire.
-        let pages: [PageObservations] = [
-            PageObservations(
-                pageIndex: 0,
-                pageBounds: .init(width: 612, height: 792),
-                observations: [
-                    obs("body line one of the page",
-                        at: CGRect(x: 0.1, y: 0.7, width: 0.7, height: 0.025)),
-                    obs("body line two of the page",
-                        at: CGRect(x: 0.1, y: 0.5, width: 0.7, height: 0.025)),
-                    obs("*This translation, by Catherine Porter, has been amended.",
-                        at: CGRect(x: 0.1, y: 0.20, width: 0.7, height: 0.020)),
-                ]
-            )
-        ]
-        let drop = HeaderFooterClassifier().classify(pages)
-        XCTAssertTrue(drop.contains(.init(pageIndex: 0, observationIndex: 2)),
-                      "Footnote starting with * in lower zone should be dropped")
-        XCTAssertFalse(drop.contains(.init(pageIndex: 0, observationIndex: 0)))
-        XCTAssertFalse(drop.contains(.init(pageIndex: 0, observationIndex: 1)))
-    }
-
-    func test_footnote_drop_cascades_to_observations_below_marker() {
-        // Multi-line footnote: marker on the first footnote line, body
-        // continues for several more lines below. Drop everything below
-        // the marker on this page.
-        let pages: [PageObservations] = [
-            PageObservations(
-                pageIndex: 0,
-                pageBounds: .init(width: 612, height: 792),
-                observations: [
-                    obs("body content above the footnote",
-                        at: CGRect(x: 0.1, y: 0.50, width: 0.7, height: 0.025)),
-                    obs("*A long footnote that spans",
-                        at: CGRect(x: 0.1, y: 0.20, width: 0.7, height: 0.020)),
-                    obs("multiple lines of small print",
-                        at: CGRect(x: 0.1, y: 0.16, width: 0.7, height: 0.020)),
-                    obs("and concludes with this remark.",
-                        at: CGRect(x: 0.1, y: 0.12, width: 0.7, height: 0.020)),
-                ]
-            )
-        ]
-        let drop = HeaderFooterClassifier().classify(pages)
-        XCTAssertFalse(drop.contains(.init(pageIndex: 0, observationIndex: 0)),
-                       "Body above the footnote stays")
-        XCTAssertTrue(drop.contains(.init(pageIndex: 0, observationIndex: 1)),
-                      "Footnote marker line dropped")
-        XCTAssertTrue(drop.contains(.init(pageIndex: 0, observationIndex: 2)),
-                      "Footnote continuation line 1 dropped")
-        XCTAssertTrue(drop.contains(.init(pageIndex: 0, observationIndex: 3)),
-                      "Footnote continuation line 2 dropped")
-    }
-
-    func test_does_not_drop_asterisk_starts_in_body_zone() {
-        // An asterisk-starting line that's high on the page (body zone)
-        // is not a footnote — leave it.
-        let pages: [PageObservations] = [
-            PageObservations(
-                pageIndex: 0,
-                pageBounds: .init(width: 612, height: 792),
-                observations: [
-                    obs("*starred body emphasis at top of page",
-                        at: CGRect(x: 0.1, y: 0.80, width: 0.7, height: 0.025)),
-                    obs("more body text",
-                        at: CGRect(x: 0.1, y: 0.50, width: 0.7, height: 0.025)),
-                ]
-            )
-        ]
-        let drop = HeaderFooterClassifier().classify(pages)
-        XCTAssertFalse(drop.contains(.init(pageIndex: 0, observationIndex: 0)),
-                       "Asterisk in body zone should not trigger footnote drop")
+    func test_keeps_footnotes_and_everything_below_them() {
+        let page = PageObservations(
+            pageIndex: 0, pageBounds: .init(width: 612, height: 792),
+            observations: [
+                obs("body content", at: CGRect(x: 0.1, y: 0.50, width: 0.7, height: 0.025)),
+                obs("*A long footnote that", at: CGRect(x: 0.1, y: 0.25, width: 0.7, height: 0.020)),
+                obs("spans several lines", at: CGRect(x: 0.1, y: 0.22, width: 0.7, height: 0.020)),
+            ]
+        )
+        XCTAssertTrue(HeaderFooterClassifier().classify([page]).isEmpty)
     }
 
     // MARK: - short corpus

@@ -2,11 +2,11 @@ import Foundation
 import CoreGraphics
 import OCR
 
-/// Identify running headers, running footers, page numbers, and
-/// footnote bodies across a multi-page document. Returns the set of
+/// Identify running headers, running footers, and page numbers
+/// across a multi-page document. Returns the set of
 /// observations to drop.
 ///
-/// Three complementary signals:
+/// Two complementary signals:
 ///
 ///   1. **Page-number rule.** An observation in the upper or lower 20%
 ///      of the page that is purely numeric, a roman numeral, or a short
@@ -29,16 +29,9 @@ import OCR
 ///      (e.g. a recurring quote) by demanding the recurrence happens at
 ///      consistent vertical position.
 ///
-///   3. **Footnote drop.** An observation in the lower
-///      `footnoteZoneFraction` of the page whose first non-whitespace
-///      character is a footnote marker (`*`, `†`, `‡`, `§`, `¶`) is
-///      treated as a footnote starter. Everything visually at-or-below
-///      that marker on the same page is dropped, since multi-line
-///      footnotes wrap below the marker line. Real footnote linking
-///      lives in Phase 5; for now we just keep them out of the body
-///      flow so they don't shred paragraphs.
+/// Footnotes are kept: see `PageNotes`.
 ///
-/// For documents below the recurrence threshold, only Rules 1 and 3 fire.
+/// For documents below the recurrence threshold, only Rule 1 fires.
 struct HeaderFooterClassifier {
     /// How many distinct pages a (text, y-band) cluster must appear on
     /// to be classified as a running head/footer.
@@ -52,19 +45,11 @@ struct HeaderFooterClassifier {
     /// Skip very short normalized strings when clustering — single
     /// characters and noise would over-cluster.
     var minNormalizedLengthForClustering: Int = 3
-    /// Lower N% of the page within which a leading-marker observation
-    /// triggers footnote-drop and cascades through everything below it.
-    var footnoteZoneFraction: CGFloat = 0.30
-    /// Characters that, when leading an observation in the footnote zone,
-    /// mark the start of a footnote.
-    static let footnoteMarkers: Set<Character> = ["*", "†", "‡", "§", "¶"]
 
     /// Why a particular observation was dropped. Surfaced in debug logs.
     enum DropReason: String, Sendable {
         case pageNumberZone        = "R1:pagenumber"
         case clusterRecurrence     = "R2:recurrence"
-        case footnoteMarker        = "R3:footnote_marker"
-        case footnoteCascade       = "R3:footnote_cascade"
     }
 
     struct Result: Sendable {
@@ -83,7 +68,7 @@ struct HeaderFooterClassifier {
         var reasons: [ObservationKey: DropReason] = [:]
 
         // Code is body text wherever it sits. "x = 10" near the edge of a
-        // page isn't a page number, and "*ptr" doesn't open a footnote.
+        // page isn't a page number.
         // One such line alone on a page proves less: a running head can
         // happen to be evenly spaced.
         let code = Set(pages.flatMap { page -> [ObservationKey] in
@@ -113,34 +98,6 @@ struct HeaderFooterClassifier {
                 if Self.isPageNumberLike(trimmed) ||
                    (trimmed.count <= maxShortPageNumberLength && containsDigit) {
                     mark(.init(pageIndex: page.pageIndex, observationIndex: i), .pageNumberZone)
-                }
-            }
-        }
-
-        // Rule 3 — footnote drop. Find the topmost observation in the
-        // footnote zone whose first non-whitespace character is a
-        // footnote marker; drop it and everything visually below.
-        for page in pages {
-            var footnoteTopY: CGFloat? = nil
-            var markerKey: ObservationKey? = nil
-            for (i, obs) in page.observations.enumerated() {
-                guard obs.box.midY < footnoteZoneFraction, !obs.isCodeLine
-                else { continue }
-                let trimmed = obs.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard let first = trimmed.first,
-                      Self.footnoteMarkers.contains(first) else { continue }
-                if footnoteTopY == nil || obs.box.midY > footnoteTopY! {
-                    footnoteTopY = obs.box.midY
-                    markerKey = .init(pageIndex: page.pageIndex, observationIndex: i)
-                }
-            }
-            if let topY = footnoteTopY {
-                for (i, obs) in page.observations.enumerated() {
-                    let key = ObservationKey(pageIndex: page.pageIndex, observationIndex: i)
-                    if obs.box.midY <= topY + 0.005 {
-                        let reason: DropReason = (key == markerKey) ? .footnoteMarker : .footnoteCascade
-                        mark(key, reason)
-                    }
                 }
             }
         }
