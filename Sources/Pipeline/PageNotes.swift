@@ -37,9 +37,12 @@ struct PageNotes {
         let raised = Self.raisedNumbers(
             in: observations.map(\.text) + tables.flatMap(\.texts)
         )
-        func opening(of line: TextObservation) -> (mark: String, words: String)? {
+        func opening(of line: TextObservation, after last: String?) -> (mark: String, words: String)? {
+            // The number after the last note's opens a note of its own, even
+            // if its mark was not found.
             if let numbered = Self.numberedOpening(of: line.text),
-               raised.contains(numbered.number) {
+               raised.contains(numbered.number)
+                || last.flatMap(Int.init) == numbered.number - 1 {
                 return (String(numbered.number), numbered.words)
             }
             return Self.opening(of: line.text)
@@ -49,7 +52,7 @@ struct PageNotes {
         for (index, line) in Self.rows(of: observations).joined() {
             guard !line.isCodeLine else { continue }
             let isAtFoot = line.box.midY < Self.zone
-            if let (mark, words) = opening(of: line),
+            if let (mark, words) = opening(of: line, after: notes.last?.mark),
                isAtFoot || tables.contains(where: { $0.isRightAbove(line, mark: mark) }) {
                 notes.append(Note(mark: mark, words: words, lines: [line], box: line.box))
                 taken.insert(index)

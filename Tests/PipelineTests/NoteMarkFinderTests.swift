@@ -4,7 +4,8 @@ import OCR
 import XCTest
 @testable import Pipeline
 
-/// Pages here are drawn with a black box for each letter.
+/// Pages here are drawn with a black box for each letter, and a mark with
+/// the outline of its digit, because the shape decides what counts.
 final class NoteMarkFinderTests: XCTestCase {
     private let size = CGSize(width: 1000, height: 1400)
 
@@ -72,6 +73,55 @@ final class NoteMarkFinderTests: XCTestCase {
         XCTAssertEqual(numbers(["See above."]), [])
     }
 
+    func test_apostrophes_areNotTakenForAOne() async {
+        let out = await mark(
+            [Line("the ships’ crews of the sea,", marks: [1: "’", 5: "1"], y: 600, drawn: "the ships crews of the sea,")],
+            notes: ["1 See the report."]
+        )
+        XCTAssertEqual(out.first, "the ships’ crews of the sea,¹")
+    }
+
+    func test_twoMarksAndOneFalseTwo_onlyTheOneIsMatched() async {
+        let out = await mark(
+            [Line("the ships of the sea", marks: [1: "1", 2: "2", 3: "2"], y: 600)],
+            notes: ["1 See the report.", "2 See below."]
+        )
+        XCTAssertEqual(out.first, "the ships¹ of the sea")
+    }
+
+    func test_oneReadAsAnExclamationMark_isReplaced() {
+        XCTAssertEqual(NoteMarkFinder.marked("Voyages.!", with: 1), "Voyages.¹")
+        XCTAssertEqual(NoteMarkFinder.marked("Stop!", with: 1), "Stop!¹")
+    }
+
+    func test_shortFigure_keepsItsMark() async {
+        let out = await mark(
+            [Line("401", marks: [0: "1"], y: 600, drawn: "40")], notes: ["1 Estimated."]
+        )
+        XCTAssertEqual(out.first, "40¹")
+    }
+
+    func test_tableCell_getsItsMark_howeverTheTableWasRead() {
+        let box = CGRect(x: 0.1, y: 0.4, width: 0.6, height: 0.2)
+        func table(_ cells: [String]) -> PageTable {
+            PageTable(box: box, rows: [cells.map { TableCell(runs: [InlineRun($0)]) }])
+        }
+        func cells(_ cells: [String], word: String) -> [String]? {
+            let words = word.components(separatedBy: " ").enumerated().map {
+                ReadWord(text: $0.element, box: CGRect(x: 0.2 + Double($0.offset) * 0.03, y: 0.5, width: 0.02, height: 0.01))
+            }
+            return NoteMarkFinder.write(
+                [.init(line: 0, word: words.count - 1, number: 1)], of: [words],
+                into: [], tables: [table(cells)]
+            ).tables.first?.texts
+        }
+        XCTAssertEqual(cells(["220", "64 ½", "836"], word: "64 1"), ["220", "64¹", "836"])
+        XCTAssertEqual(cells(["220", "40 1", "836"], word: "401"), ["220", "40¹", "836"])
+        XCTAssertEqual(cells(["220", "512", "836"], word: "5121"), ["220", "512¹", "836"])
+        // Which of the two is meant is not known.
+        XCTAssertEqual(cells(["64", "64", "836"], word: "641"), ["64", "64", "836"])
+    }
+
     // MARK: - Helpers
 
     private struct Line {
@@ -121,8 +171,19 @@ final class NoteMarkFinderTests: XCTestCase {
                     x += isSmall ? 8 : 18
                 }
                 if let digit = line.marks[index] {
-                    let width: CGFloat = digit == "1" ? 5 : 10
-                    context.fill(CGRect(x: x, y: base + 12, width: width, height: 14))
+                    let width: CGFloat = digit == "1" ? 9 : 11
+                    if digit == "1" {
+                        context.fill(CGRect(x: x + 3, y: base + 11, width: 4, height: 16))
+                        context.fill(CGRect(x: x, y: base + 11, width: 9, height: 3))
+                        context.fill(CGRect(x: x, y: base + 23, width: 5, height: 3))
+                    } else if digit == "’" {
+                        // A ball with a tail to the left.
+                        context.fill(CGRect(x: x + 1, y: base + 19, width: 8, height: 8))
+                        context.fill(CGRect(x: x + 4, y: base + 14, width: 4, height: 6))
+                        context.fill(CGRect(x: x, y: base + 11, width: 5, height: 4))
+                    } else {
+                        context.fill(CGRect(x: x, y: base + 11, width: width, height: 16))
+                    }
                     x += width + 4
                 }
                 ends.append(CGRect(x: start, y: base, width: x - 4 - start, height: 24))
@@ -134,7 +195,8 @@ final class NoteMarkFinderTests: XCTestCase {
                 if boxes.count < ends.count, word != "'" {
                     boxes.append(ends[boxes.count])
                 } else if let last = boxes.last {
-                    ends.insert(CGRect(x: last.maxX - 5, y: last.minY, width: 5, height: 24), at: boxes.count)
+                    boxes[boxes.count - 1].size.width -= 10
+                    ends.insert(CGRect(x: last.maxX - 9, y: last.minY, width: 9, height: 24), at: boxes.count)
                     boxes.append(ends[boxes.count])
                 }
             }

@@ -119,6 +119,16 @@ final class PageNotesTests: XCTestCase {
                        ["fn-p0-1", "fn-p0-1"])
     }
 
+    func test_nextNumber_opensItsOwnNote_evenWithoutAMark() {
+        let out = reflow([[
+            line("The price of iron,¹ and of coal, rose.", y: 0.6),
+            line("1 See the report of 1862.", y: 0.12),
+            line("2 See below.", y: 0.09),
+        ]])
+        XCTAssertEqual(out.footnotes.map(\.marker), ["1"])
+        XCTAssertEqual(text(out.blocks), ["The price of iron,1 and of coal, rose.", "2 See below."])
+    }
+
     func test_numberedListAtTheFoot_staysInTheText() {
         let lines = ["We read chapter.1 again.", "1. Iron rose.", "2. Copper fell."]
         let out = reflow([[
