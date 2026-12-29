@@ -13,11 +13,25 @@ import Vision
 /// auto-detection on, then merge any pass-2 observations that don't
 /// cover the same text as a pass-1 observation. Pass-1 stays authoritative
 /// (it benefits from the language model on long lines); pass-2 is a
-/// gap-filler.
+/// gap-filler. Passages that both leave out are read once more on their
+/// own: see `SkippedText`.
 public struct VisionOCREngine: OCREngine, WordReader {
     public init() {}
 
     public func recognize(image: CGImage, hints: OCRHints) async throws -> OCRResult {
+        var lines = try await read(image, hints: hints)
+        lines = try await readingSqueezed(lines, in: image, hints: hints)
+        lines += try await skippedLines(in: image, among: lines, hints: hints)
+        let mean = lines.isEmpty
+            ? .nan : lines.map(\.confidence).reduce(0, +) / Double(lines.count)
+        return OCRResult(
+            text: lines.map(\.text).joined(separator: "\n"),
+            meanConfidence: mean, observations: lines
+        )
+    }
+
+    /// Both passes over one picture.
+    private func read(_ image: CGImage, hints: OCRHints) async throws -> [TextObservation] {
         async let pass1 = recognizeOnePass(
             image: image, hints: hints,
             usesLanguageCorrection: true,
@@ -28,22 +42,61 @@ public struct VisionOCREngine: OCREngine, WordReader {
             usesLanguageCorrection: false,
             automaticallyDetectsLanguage: true
         )
-
-        let primary = try await pass1
-        let secondary = try await pass2
-
-        let merged = Self.merge(
-            primary: primary.observations, secondary: secondary.observations
+        return try await Self.merge(
+            primary: pass1.observations, secondary: pass2.observations
         )
+    }
 
-        let mean: Double
-        if merged.isEmpty {
-            mean = .nan
-        } else {
-            mean = merged.map(\.confidence).reduce(0, +) / Double(merged.count)
+    /// The lines, with the ones that are several lines read as one read
+    /// again on their own.
+    private func readingSqueezed(
+        _ lines: [TextObservation], in image: CGImage, hints: OCRHints
+    ) async throws -> [TextObservation] {
+        var lines = lines
+        for line in SkippedText.squeezed(in: lines) {
+            let others = lines.filter { $0 != line }
+            let found = try await read(line.box, of: image, among: lines, hints: hints)
+            let passage = SkippedText.passage(found, in: line.box, among: others)
+            if !passage.isEmpty { lines = others + passage }
         }
-        let text = merged.map(\.text).joined(separator: "\n")
-        return OCRResult(text: text, meanConfidence: mean, observations: merged)
+        return lines
+    }
+
+    /// The passages both passes left out, read again on their own.
+    private func skippedLines(
+        in image: CGImage, among lines: [TextObservation], hints: OCRHints
+    ) async throws -> [TextObservation] {
+        var out: [TextObservation] = []
+        for hole in SkippedText.holes(in: lines) {
+            let found = try await read(hole, of: image, among: lines, hints: hints)
+            out += SkippedText.passage(found, in: hole, among: lines + out)
+        }
+        return out
+    }
+
+    /// One place on the page, read alone. The boxes are those of the page.
+    private func read(
+        _ place: CGRect, of image: CGImage, among lines: [TextObservation], hints: OCRHints
+    ) async throws -> [TextObservation] {
+        let size = CGSize(width: image.width, height: image.height)
+        let part = SkippedText.crop(
+            for: place, lineHeight: SkippedText.median(lines.map(\.box.height))
+        )
+        let pixels = CGRect(
+            x: part.minX * size.width, y: (1 - part.maxY) * size.height,
+            width: part.width * size.width, height: part.height * size.height
+        ).integral.intersection(CGRect(origin: .zero, size: size))
+        guard !pixels.isEmpty, let crop = image.cropping(to: pixels) else { return [] }
+        return try await read(crop, hints: hints).map { line in
+            var line = line
+            line.box = CGRect(
+                x: (pixels.minX + line.box.minX * pixels.width) / size.width,
+                y: 1 - (pixels.minY + (1 - line.box.minY) * pixels.height) / size.height,
+                width: line.box.width * pixels.width / size.width,
+                height: line.box.height * pixels.height / size.height
+            )
+            return line
+        }
     }
 
     // MARK: - one pass
