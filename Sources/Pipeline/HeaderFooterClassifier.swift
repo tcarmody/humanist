@@ -84,10 +84,15 @@ struct HeaderFooterClassifier {
 
         // Code is body text wherever it sits. "x = 10" near the edge of a
         // page isn't a page number, and "*ptr" doesn't open a footnote.
-        let code = Set(pages.flatMap { page in
-            page.observations.indices
+        // One such line alone on a page proves less: a running head can
+        // happen to be evenly spaced.
+        let code = Set(pages.flatMap { page -> [ObservationKey] in
+            let lines = page.observations.indices
                 .filter { page.observations[$0].isCodeLine }
-                .map { ObservationKey(pageIndex: page.pageIndex, observationIndex: $0) }
+            guard lines.count > 1 else { return [] }
+            return lines.map {
+                ObservationKey(pageIndex: page.pageIndex, observationIndex: $0)
+            }
         })
 
         func mark(_ key: ObservationKey, _ reason: DropReason) {

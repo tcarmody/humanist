@@ -197,8 +197,23 @@ final class CodeAndCalloutTests: XCTestCase {
                 ]
             )
         }
-        let dropped = HeaderFooterClassifier().classify(pages)
+        // Alone on its page, such a line could be a running head.
+        XCTAssertEqual(HeaderFooterClassifier().classify(pages).count, 4)
+
+        let listings = pages.map { page in
+            PageObservations(
+                pageIndex: page.pageIndex, pageBounds: page.pageBounds,
+                observations: page.observations + [TextObservation(
+                    text: "print(\(String(repeating: "a", count: page.pageIndex + 1)))",
+                    confidence: 0.95,
+                    box: CGRect(x: 0.1, y: 0.5, width: 0.2, height: 0.015),
+                    source: .embedded, fixedPitch: .line(columnWidth: column)
+                )]
+            )
+        }
+        let dropped = HeaderFooterClassifier().classify(listings)
         XCTAssertEqual(dropped.map(\.pageIndex), [3])
+        XCTAssertEqual(dropped.map(\.observationIndex), [0])
     }
 
     func test_saved_observations_without_pitch_still_decode() throws {
