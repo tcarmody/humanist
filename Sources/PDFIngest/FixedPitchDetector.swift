@@ -61,13 +61,19 @@ struct FixedPitchDetector {
         var text = ""
         var sawNarrow = false
         var sawRegular = false
+        var previous: Character?
         for (from, to) in steps {
             let distance = characters[to].x - characters[from].x
             let columns = (distance / advance).rounded()
-            guard columns >= 1,
-                  abs(distance - columns * advance) <= 0.04 * advance
-            else { return .proportional }
+            let excess = distance - columns * advance
             let character = characters[from].character
+            // Some books pad an empty "()" so the two don't touch.
+            let isPadded = character == "(" && characters[to].character == ")"
+                || previous == "(" && character == ")"
+            previous = character
+            guard columns >= 1, excess >= -0.04 * advance,
+                  excess <= (isPadded ? 0.25 : 0.04) * advance
+            else { return .proportional }
             text.append(character)
             text += String(repeating: " ", count: min(Int(columns) - 1, 200))
             if columns == 1 {
@@ -128,6 +134,9 @@ struct FixedPitchDetector {
     /// its order.
     func analyze(_ lines: [PDFSelection]) -> [Result] {
         var results = [Result](repeating: Result(), count: lines.count)
+        if let content = page.pageRef, InvisibleTextProbe.hasInvisibleText(content) {
+            return results
+        }
         let ranges = lines.map(textRange)
         let sizes = lines.map(typeSize)
         let pitches = zip(ranges, sizes).map { range, size in
@@ -191,8 +200,13 @@ struct FixedPitchDetector {
             let lead = styled.string.prefix(while: \.isWhitespace).count
             for run in runs {
                 let text = string.substring(with: run.range)
-                let trimmed = text.trimmingCharacters(in: .whitespaces)
-                guard trimmed.count >= 2 else { continue }
+                var trimmed = text.trimmingCharacters(in: .whitespaces)
+                // The sentence's own punctuation is often set in the
+                // code font.
+                while let last = trimmed.last, ".,".contains(last) {
+                    trimmed.removeLast()
+                }
+                guard trimmed.count >= 2, trimmed.first != "," else { continue }
                 let skipped = (text as NSString).range(of: trimmed).location
                 let start = string.substring(to: run.range.location + skipped).count
                     - lead

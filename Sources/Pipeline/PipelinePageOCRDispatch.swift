@@ -117,10 +117,8 @@ extension PDFToEPUBPipeline {
             let extracted = autoreleasepool {
                 embeddedExtractor.extract(from: pdf, pageIndex: i)
             }
-            let combined = extracted.lines
-                .map(\.text).joined(separator: " ")
             let score = qualityScorer.score(
-                text: combined,
+                lines: extracted.lines,
                 expectedLanguages: options.languages.map(\.rawValue)
             )
             routingScore = score
@@ -707,10 +705,8 @@ extension PDFToEPUBPipeline {
             let extracted = autoreleasepool {
                 embeddedExtractor.extract(from: pdf, pageIndex: i)
             }
-            let combined = extracted.lines
-                .map(\.text).joined(separator: " ")
             let score = qualityScorer.score(
-                text: combined,
+                lines: extracted.lines,
                 expectedLanguages: options.languages.map(\.rawValue)
             )
             routingScore = score
@@ -1100,10 +1096,8 @@ extension PDFToEPUBPipeline {
             let extracted = autoreleasepool {
                 embeddedExtractor.extract(from: pdf, pageIndex: i)
             }
-            let combined = extracted.lines
-                .map(\.text).joined(separator: " ")
             let score = qualityScorer.score(
-                text: combined,
+                lines: extracted.lines,
                 expectedLanguages: options.languages.map(\.rawValue)
             )
             routingScore = score

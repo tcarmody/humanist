@@ -115,6 +115,70 @@ final class FixedPitchDetectorTests: XCTestCase {
         }
     }
 
+    func test_padding_inside_empty_parentheses_is_allowed() {
+        // One book sets "()" with a sixth of a column on each side of
+        // the ")".
+        func positions(_ text: String, pad: CGFloat) -> [(character: Character, x: CGFloat)] {
+            var x: CGFloat = 0
+            var out: [(character: Character, x: CGFloat)] = []
+            for character in text {
+                if character == ")" { x += pad }
+                out.append((character, x))
+                x += 4
+                if character == ")" { x += pad }
+            }
+            return out
+        }
+        XCTAssertEqual(
+            FixedPitchDetector.classify(positions("void setup() {", pad: 0.67)),
+            .fixed(advance: 4, text: "void setup() {")
+        )
+        XCTAssertEqual(
+            FixedPitchDetector.classify(positions("void setup(int) {", pad: 0.67)),
+            .proportional
+        )
+    }
+
+    func test_invisible_text_layer_is_never_code() throws {
+        let source = tempDir.appendingPathComponent("source.pdf")
+        XCTAssertTrue(try pdf(page).document.write(to: source))
+        let output = tempDir.appendingPathComponent("searchable.pdf")
+        try SearchablePDFWriter().write(
+            sourcePDFURL: source,
+            pages: [.init(pageIndex: 0, observations: [TextObservation(
+                text: "overlay", confidence: 1,
+                box: CGRect(x: 0.1, y: 0.1, width: 0.3, height: 0.02)
+            )])],
+            to: output
+        )
+        let lines = EmbeddedTextExtractor()
+            .extractLines(from: try PDFLoader().load(output), pageIndex: 0)
+        XCTAssertFalse(lines.isEmpty)
+        XCTAssertTrue(lines.allSatisfy { $0.fixedPitch == nil })
+    }
+
+    func test_code_does_not_count_against_text_quality() {
+        let listing = (0..<20).map { row in
+            EmbeddedTextExtractor.Line(
+                text: "for (i = 0; i < n; i++) { x = y * \(row) ; }",
+                box: CGRect(x: 0, y: 0, width: 1, height: 0.01),
+                fixedPitch: .line(columnWidth: 0.01)
+            )
+        }
+        let scorer = EmbeddedTextQualityScorer()
+        XCTAssertEqual(scorer.score(lines: listing, expectedLanguages: ["en"]).verdict, .trust)
+        let unmarked = listing.map { EmbeddedTextExtractor.Line(text: $0.text, box: $0.box) }
+        XCTAssertEqual(scorer.score(lines: unmarked, expectedLanguages: ["en"]).verdict, .reocr)
+        let broken = listing.map {
+            EmbeddedTextExtractor.Line(
+                text: "\u{FFFD}\u{FFFD}" + $0.text, box: $0.box, fixedPitch: $0.fixedPitch
+            )
+        } + [EmbeddedTextExtractor.Line(
+            text: String(repeating: "\u{FFFD}", count: 80), box: .zero
+        )]
+        XCTAssertEqual(scorer.score(lines: broken, expectedLanguages: ["en"]).verdict, .reocr)
+    }
+
     func test_typescript_is_prose() throws {
         let loaded = try pdf((0..<20).map { _ in
             [("The quick brown fox jumps over it all.", "Courier", 12)]

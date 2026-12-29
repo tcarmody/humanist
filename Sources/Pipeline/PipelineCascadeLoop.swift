@@ -102,9 +102,8 @@ extension PDFToEPUBPipeline {
         let expectedLanguages = options.languages.map(\.rawValue)
         let (extracted, quality) = autoreleasepool { () -> ((lines: [EmbeddedTextExtractor.Line], diagnostics: EmbeddedTextExtractor.Diagnostics), EmbeddedTextQualityScorer.Score) in
             let e = embeddedExtractor.extract(from: pdf, pageIndex: i)
-            let combined = e.lines.map(\.text).joined(separator: " ")
             let q = qualityScorer.score(
-                text: combined, expectedLanguages: expectedLanguages
+                lines: e.lines, expectedLanguages: expectedLanguages
             )
             return (e, q)
         }
