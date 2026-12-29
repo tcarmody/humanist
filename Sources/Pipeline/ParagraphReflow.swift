@@ -50,63 +50,6 @@ struct ParagraphReflow {
         return columns.flatMap { reflowColumnWithBoxes($0) }
     }
 
-    /// Reflow a single column's worth of observations.
-    private func reflowColumn(_ observations: [TextObservation]) -> [Block] {
-        guard !observations.isEmpty else { return [] }
-        let lines = sortedReadingOrder(observations)
-
-        // Establish line metrics from the data we have.
-        let lineHeights = lines.map(\.box.height)
-        let medianLineHeight = median(lineHeights)
-        // Body left margin: minimum left edge across lines (excluding clear outliers).
-        let leftEdges = lines.map(\.box.minX).sorted()
-        let bodyLeft = quantile(leftEdges, 0.10)  // 10th percentile, robust to indent outliers
-
-        // Walk the lines, accumulating paragraphs.
-        var paragraphs: [[TextObservation]] = []
-        var current: [TextObservation] = []
-        var previousBaselineY: CGFloat? = nil
-        var previousText: String? = nil
-
-        for line in lines {
-            let baselineY = line.box.minY
-            var startsNewParagraph = false
-
-            if let prevY = previousBaselineY {
-                let gap = prevY - line.box.maxY  // positive when this line is below the previous
-                if gap > paragraphGapMultiplier * medianLineHeight {
-                    startsNewParagraph = true
-                } else if line.box.minX > bodyLeft + indentThreshold,
-                          gap > 0 {
-                    startsNewParagraph = true
-                } else if let prev = previousText,
-                          endsWithSentenceTerminator(prev),
-                          line.text.first?.isUppercase == true,
-                          gap > softParagraphGapMultiplier * medianLineHeight {
-                    startsNewParagraph = true
-                } else if Self.startsWithListMarker(line.text) {
-                    // "1. ", "12) " etc. are paragraph starters even at
-                    // normal line spacing — books rarely insert blank
-                    // lines between numbered list items.
-                    startsNewParagraph = true
-                }
-            }
-
-            if startsNewParagraph, !current.isEmpty {
-                paragraphs.append(current)
-                current = []
-            }
-            current.append(line)
-            previousBaselineY = baselineY
-            previousText = line.text
-        }
-        if !current.isEmpty { paragraphs.append(current) }
-
-        return paragraphs.map { lines in
-            .paragraph(runs: [Self.makeInlineRun(joinLines(lines), from: lines)])
-        }
-    }
-
     /// Build an `InlineRun` for a paragraph, propagating italic /
     /// bold from the observations when **all** observations agree.
     /// Strict consensus avoids accidentally bolding/italicizing a
@@ -123,14 +66,69 @@ struct ParagraphReflow {
         return InlineRun(text, isItalic: italic, isBold: bold)
     }
 
-    /// Same as `reflowColumn` but emits `(Block, bbox)` per
-    /// paragraph. Bbox is the union of all observations that
-    /// landed in that paragraph.
+    /// Reflow lines already known to share a column.
+    func reflowColumn(_ observations: [TextObservation]) -> [Block] {
+        reflowColumnWithBoxes(observations).map(\.block)
+    }
+
+    /// Reflow one column: listings line by line, everything between
+    /// them as prose.
     private func reflowColumnWithBoxes(
         _ observations: [TextObservation]
     ) -> [(block: Block, bbox: CGRect)] {
-        guard !observations.isEmpty else { return [] }
+        var out: [(block: Block, bbox: CGRect)] = []
+        var prose: [TextObservation] = []
+        var code: [TextObservation] = []
+        func flushProse() {
+            out += reflowProse(prose)
+            prose = []
+        }
+        func flushCode() {
+            guard !code.isEmpty else { return }
+            if let listing = CodeListing.block(from: code) {
+                out.append((listing, Self.union(code)))
+            }
+            code = []
+        }
         let lines = sortedReadingOrder(observations)
+        for (i, line) in lines.enumerated() {
+            let continuesProse = code.isEmpty
+                && !(i + 1 < lines.count && lines[i + 1].isCodeLine)
+                && prose.last.map { Self.isWrappedLine(line, after: $0) } == true
+            if line.isCodeLine, !continuesProse {
+                flushProse()
+                code.append(line)
+            } else {
+                flushCode()
+                prose.append(line)
+            }
+        }
+        flushCode()
+        flushProse()
+        return out
+    }
+
+    /// True when a line that is all code is really the end of a
+    /// sentence, wrapped so that only a function name is left on it.
+    private static func isWrappedLine(
+        _ line: TextObservation, after previous: TextObservation
+    ) -> Bool {
+        let height = max(line.box.height, previous.box.height)
+        return abs(line.box.minX - previous.box.minX) < 0.01
+            && previous.box.midY - line.box.midY < 1.8 * height
+            && ![".", ":", "?", "!"].contains(previous.text.last)
+    }
+
+    private static func union(_ observations: [TextObservation]) -> CGRect {
+        observations.dropFirst().reduce(observations[0].box) { $0.union($1.box) }
+    }
+
+    /// Group prose lines into paragraphs. Bbox is the union of all
+    /// observations that landed in that paragraph.
+    private func reflowProse(
+        _ lines: [TextObservation]
+    ) -> [(block: Block, bbox: CGRect)] {
+        guard !lines.isEmpty else { return [] }
         let lineHeights = lines.map(\.box.height)
         let medianLineHeight = median(lineHeights)
         let leftEdges = lines.map(\.box.minX).sorted()
@@ -171,11 +169,10 @@ struct ParagraphReflow {
         if !current.isEmpty { paragraphs.append(current) }
 
         return paragraphs.map { obs in
-            let block = Block.paragraph(
-                runs: [Self.makeInlineRun(joinLines(obs), from: obs)]
-            )
-            let union = obs.dropFirst().reduce(obs[0].box) { $0.union($1.box) }
-            return (block, union)
+            let runs = obs.contains { $0.fixedPitch != nil }
+                ? CodeListing.joinRuns(obs)
+                : [Self.makeInlineRun(joinLines(obs), from: obs)]
+            return (Block.paragraph(runs: runs), Self.union(obs))
         }
     }
 

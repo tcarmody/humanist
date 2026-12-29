@@ -210,7 +210,7 @@ public struct EPUBDiffer {
     }
 
     private static let paragraphRegex: NSRegularExpression? = try? NSRegularExpression(
-        pattern: #"<p\b[^>]*>([\s\S]*?)</p>"#,
+        pattern: #"<(?:p|pre)\b[^>]*>([\s\S]*?)</(?:p|pre)>"#,
         options: [.caseInsensitive]
     )
 }

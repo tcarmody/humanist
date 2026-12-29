@@ -44,4 +44,44 @@ public enum Block: Sendable, Equatable, Codable {
     /// `RegionAwareReflow` / `ParagraphReflow` prose-paragraph
     /// joining is bypassed for these regions.
     case verse(lines: [VerseLine])
+
+    /// `<pre><code>`. A listing whose line breaks and indentation carry
+    /// meaning. `text` is the whole listing with `\n` between lines and
+    /// no newline at either end. `language` is the programming language
+    /// when the source names it ("python"). Prose clean-up (smart
+    /// dashes, spelling, sentence joining) must leave it alone.
+    case code(text: String, language: String?)
+
+    /// A boxed note, tip, warning or sidebar. Holds ordinary blocks, so
+    /// a listing inside a tip stays a listing. Titles inside the box are
+    /// bold paragraphs, not headings, so they never start a chapter.
+    case callout(kind: CalloutKind, blocks: [Block])
+}
+
+extension Block {
+    /// Every inline run in the block, in reading order, including runs
+    /// inside a callout. Listings and page anchors have none.
+    public var inlineRuns: [InlineRun] {
+        switch self {
+        case .heading(_, let runs), .paragraph(let runs): return runs
+        case .figure(_, _, let caption): return caption
+        case .table(let rows, let caption):
+            return caption + rows.flatMap { $0.flatMap(\.runs) }
+        case .verse(let lines): return lines.flatMap(\.runs)
+        case .callout(_, let blocks): return blocks.flatMap(\.inlineRuns)
+        case .code, .anchor: return []
+        }
+    }
+
+    /// The words of a listing or callout on one line, for prompts and
+    /// checks that only need to know what the text says.
+    public var plainText: String {
+        switch self {
+        case .code(let text, _): return text
+        case .callout(_, let blocks):
+            return blocks.map(\.plainText)
+                .filter { !$0.isEmpty }.joined(separator: " ")
+        default: return inlineRuns.map(\.text).joined()
+        }
+    }
 }

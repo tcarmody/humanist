@@ -43,7 +43,22 @@ public enum PlainTextWriter {
             out.append(String(repeating: "=", count: min(title.count, 60)))
             out.append("\n\n")
         }
-        for block in chapter.blocks {
+        renderBlocks(chapter.blocks, into: &out)
+        if !chapter.footnotes.isEmpty {
+            out.append("Notes\n")
+            out.append(String(repeating: "-", count: 5))
+            out.append("\n")
+            for fn in chapter.footnotes {
+                let text = renderRuns(fn.runs)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                out.append("\(fn.marker). \(text)\n")
+            }
+            out.append("\n")
+        }
+    }
+
+    private static func renderBlocks(_ blocks: [Block], into out: inout String) {
+        for block in blocks {
             switch block {
             case .heading(_, let runs):
                 let text = renderRuns(runs)
@@ -89,18 +104,21 @@ public enum PlainTextWriter {
                     out.append("\n")
                 }
                 out.append("\n")
+            case .code(let text, _):
+                out.append(text)
+                out.append("\n\n")
+            case .callout(let kind, let inner):
+                var body = ""
+                renderBlocks(inner, into: &body)
+                while body.last?.isNewline == true { body.removeLast() }
+                guard !body.isEmpty else { continue }
+                // Indented, so it is clear where the box ends.
+                out.append("[\(kind.label)]\n")
+                for line in body.components(separatedBy: "\n") {
+                    out.append(line.isEmpty ? "\n" : "    \(line)\n")
+                }
+                out.append("\n")
             }
-        }
-        if !chapter.footnotes.isEmpty {
-            out.append("Notes\n")
-            out.append(String(repeating: "-", count: 5))
-            out.append("\n")
-            for fn in chapter.footnotes {
-                let text = renderRuns(fn.runs)
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                out.append("\(fn.marker). \(text)\n")
-            }
-            out.append("\n")
         }
     }
 

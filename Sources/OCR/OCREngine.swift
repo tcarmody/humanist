@@ -53,6 +53,9 @@ public struct TextObservation: Sendable, Equatable, Codable {
     /// Bold detection. Same posture as `isItalic` — set only by
     /// engines that surface per-word font traits.
     public var isBold: Bool
+    /// Where the line is set in fixed-width type. Known only for text
+    /// read from a PDF's own text layer.
+    public var fixedPitch: FixedPitch?
 
     public init(
         text: String,
@@ -60,7 +63,8 @@ public struct TextObservation: Sendable, Equatable, Codable {
         box: CGRect,
         source: ObservationSource = .vision,
         isItalic: Bool = false,
-        isBold: Bool = false
+        isBold: Bool = false,
+        fixedPitch: FixedPitch? = nil
     ) {
         self.text = text
         self.confidence = confidence
@@ -68,6 +72,13 @@ public struct TextObservation: Sendable, Equatable, Codable {
         self.source = source
         self.isItalic = isItalic
         self.isBold = isBold
+        self.fixedPitch = fixedPitch
+    }
+
+    /// True when the whole line is code.
+    public var isCodeLine: Bool {
+        if case .line = fixedPitch { return true }
+        return false
     }
 }
 

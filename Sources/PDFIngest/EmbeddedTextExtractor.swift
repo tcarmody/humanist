@@ -1,6 +1,7 @@
 import Foundation
 import CoreGraphics
 import PDFKit
+import Document
 
 /// Pulls per-line text + bounding boxes out of a PDF's embedded text
 /// layer (the selectable/copyable text under the visible glyphs).
@@ -26,9 +27,13 @@ public struct EmbeddedTextExtractor: Sendable {
     public struct Line: Sendable, Equatable {
         public var text: String
         public var box: CGRect
-        public init(text: String, box: CGRect) {
+        /// Set when some or all of the line is code. Only the
+        /// selection-based path can tell.
+        public var fixedPitch: FixedPitch?
+        public init(text: String, box: CGRect, fixedPitch: FixedPitch? = nil) {
             self.text = text
             self.box = box
+            self.fixedPitch = fixedPitch
         }
     }
 
@@ -70,7 +75,10 @@ public struct EmbeddedTextExtractor: Sendable {
         if let pageSelection = page.selection(for: pageRect) {
             let lineSels = pageSelection.selectionsByLine()
             diag.selectionByLineCount = lineSels.count
-            for lineSel in lineSels {
+            let pitches = pdf.isTypescript
+                ? [] : FixedPitchDetector(page: page, geometry: geometry)
+                    .analyze(lineSels)
+            for (index, lineSel) in lineSels.enumerated() {
                 guard let raw = lineSel.string else { continue }
                 let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
                 if text.isEmpty { continue }
@@ -79,7 +87,19 @@ public struct EmbeddedTextExtractor: Sendable {
                     boundsInPage.applying(geometry.toDisplay),
                     in: geometry.displaySize
                 ) else { continue }
-                lines.append(Line(text: text, box: normalized))
+                var line = Line(text: text, box: normalized)
+                if pitches.indices.contains(index) {
+                    let pitch = pitches[index]
+                    if let advance = pitch.advance {
+                        line.text = pitch.text ?? text
+                        line.fixedPitch = .line(
+                            columnWidth: advance / geometry.displaySize.width
+                        )
+                    } else if !pitch.spans.isEmpty {
+                        line.fixedPitch = .spans(pitch.spans)
+                    }
+                }
+                lines.append(line)
             }
             diag.selectionByLineKept = lines.count
         }

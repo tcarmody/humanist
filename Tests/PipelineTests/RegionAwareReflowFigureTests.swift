@@ -153,6 +153,8 @@ final class RegionAwareReflowFigureTests: XCTestCase {
             case .figure: return "f"
             case .table: return "t"
             case .verse: return "v"
+            case .code: return "c"
+            case .callout: return "b"
             }
         }
         XCTAssertTrue(kinds.contains("f"), "Should have a figure block")

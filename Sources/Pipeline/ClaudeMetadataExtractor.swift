@@ -132,7 +132,9 @@ public struct ClaudeMetadataExtractor: Sendable {
                 case .verse(let lines):
                     text = lines.flatMap(\.runs).map(\.text)
                         .joined(separator: " ")
-                case .anchor, .table:
+                case .callout:
+                    text = block.plainText
+                case .anchor, .table, .code:
                     continue
                 }
                 let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)

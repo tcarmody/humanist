@@ -82,7 +82,16 @@ struct HeaderFooterClassifier {
         var drop = Set<ObservationKey>()
         var reasons: [ObservationKey: DropReason] = [:]
 
+        // Code is body text wherever it sits. "x = 10" near the edge of a
+        // page isn't a page number, and "*ptr" doesn't open a footnote.
+        let code = Set(pages.flatMap { page in
+            page.observations.indices
+                .filter { page.observations[$0].isCodeLine }
+                .map { ObservationKey(pageIndex: page.pageIndex, observationIndex: $0) }
+        })
+
         func mark(_ key: ObservationKey, _ reason: DropReason) {
+            if code.contains(key) { return }
             drop.insert(key)
             // Don't downgrade an earlier-assigned reason.
             if reasons[key] == nil { reasons[key] = reason }
@@ -110,7 +119,8 @@ struct HeaderFooterClassifier {
             var footnoteTopY: CGFloat? = nil
             var markerKey: ObservationKey? = nil
             for (i, obs) in page.observations.enumerated() {
-                guard obs.box.midY < footnoteZoneFraction else { continue }
+                guard obs.box.midY < footnoteZoneFraction, !obs.isCodeLine
+                else { continue }
                 let trimmed = obs.text.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard let first = trimmed.first,
                       Self.footnoteMarkers.contains(first) else { continue }

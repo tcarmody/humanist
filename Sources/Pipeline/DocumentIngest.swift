@@ -148,7 +148,8 @@ public struct DocumentIngest {
     }
 
     /// Minimal Markdown parser: ATX `# heading` lines, paragraphs
-    /// (blank-line separated), `**bold**` / `*italic*` inline. Not a
+    /// (blank-line separated), fenced code, `> [!NOTE]` boxes, and
+    /// `**bold**` / `*italic*` / backtick code inline. Not a
     /// full CommonMark implementation — covers the commonly-used
     /// subset and keeps dependencies out of the package.
     public func parseMarkdown(_ text: String) -> [Block] {
@@ -165,7 +166,22 @@ public struct DocumentIngest {
             paragraph.removeAll(keepingCapacity: true)
         }
 
-        for raw in lines {
+        var i = 0
+        while i < lines.count {
+            let raw = lines[i]
+            if let fence = MarkdownCode.fencedBlock(in: lines, at: i) {
+                flush()
+                if let block = fence.block { blocks.append(block) }
+                i = fence.next
+                continue
+            }
+            if let callout = parseCallout(in: lines, at: i) {
+                flush()
+                blocks.append(callout.block)
+                i = callout.next
+                continue
+            }
+            i += 1
             let line = raw.trimmingCharacters(in: .whitespaces)
             if line.isEmpty {
                 flush()
@@ -183,6 +199,46 @@ public struct DocumentIngest {
         }
         flush()
         return blocks
+    }
+
+    /// A `> [!NOTE]` box, as GitHub, Obsidian and this app's own
+    /// Markdown output write them, and the index of the line after it.
+    private func parseCallout(
+        in lines: [String], at start: Int
+    ) -> (block: Block, next: Int)? {
+        func quoted(_ raw: String) -> String? {
+            let line = raw.drop { $0 == " " }
+            guard line.first == ">" else { return nil }
+            let rest = line.dropFirst()
+            return String(rest.first == " " ? rest.dropFirst() : rest)
+        }
+        guard let first = quoted(lines[start]), first.hasPrefix("[!"),
+              let end = first.firstIndex(of: "]"),
+              let kind = CalloutKind(
+                classTokens: String(first[first.startIndex..<end])
+              )
+        else { return nil }
+        var inner: [String] = []
+        // Obsidian allows a title after the marker.
+        let title = first[first.index(after: end)...]
+            .trimmingCharacters(in: .whitespaces)
+        if !title.isEmpty { inner += ["**\(title)**", ""] }
+        var i = start + 1
+        while i < lines.count, let line = quoted(lines[i]) {
+            inner.append(line)
+            i += 1
+        }
+        let blocks = parseMarkdown(inner.joined(separator: "\n")).map { block in
+            guard case .heading(_, let runs) = block else { return block }
+            // A box title must not start a chapter.
+            return Block.paragraph(runs: runs.map { run in
+                var bold = run
+                bold.isBold = true
+                return bold
+            })
+        }
+        guard !blocks.isEmpty else { return nil }
+        return (.callout(kind: kind, blocks: blocks), i)
     }
 
     /// Match ATX-style heading: 1–6 `#` chars followed by a space
@@ -208,11 +264,15 @@ public struct DocumentIngest {
 
     /// Parse `***bold-italic***`, `**bold**`, `*italic*` spans (no
     /// nesting beyond the combined-emphasis triple). Anything else
-    /// passes through as plain. We deliberately ignore lists, code
-    /// fences, blockquotes, and link syntax for this iteration —
-    /// those land in the EPUB as plain prose and we can extend
+    /// passes through as plain. We deliberately ignore lists,
+    /// blockquotes, and link syntax for this iteration — those land in the EPUB as plain prose and we can extend
     /// later if needed.
     func parseInlineMarkdown(_ text: String) -> [InlineRun] {
+        // Code first: asterisks inside backticks are not emphasis.
+        MarkdownCode.splitInlineCode(text, prose: parseEmphasis)
+    }
+
+    private func parseEmphasis(_ text: String) -> [InlineRun] {
         guard !text.isEmpty else { return [] }
         var spans: [Span] = []
 
@@ -330,21 +390,44 @@ public struct DocumentIngest {
         var blocks: [Block] = []
         let str = attr.string as NSString
         let fullRange = NSRange(location: 0, length: str.length)
+        // Fixed-width type means code only when it stands out. In a
+        // typescript everything is Courier and nothing is code.
+        let detectCode = !Self.isMostlyFixedPitch(attr)
+        var listing: [String] = []
+        func flushListing() {
+            let text = listing.joined(separator: "\n").trimmingBlankEdges()
+            if !text.isEmpty { blocks.append(.code(text: text, language: nil)) }
+            listing.removeAll()
+        }
         str.enumerateSubstrings(
             in: fullRange,
             options: [.byParagraphs]
         ) { _, paragraphRange, _, _ in
-            guard paragraphRange.length > 0 else { return }
-            let paragraph = attr.attributedSubstring(from: paragraphRange)
-            if paragraph.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            guard paragraphRange.length > 0 else {
+                if !listing.isEmpty { listing.append("") }
                 return
             }
-            let runs = inlineRuns(from: paragraph)
+            let paragraph = attr.attributedSubstring(from: paragraphRange)
+            if paragraph.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if !listing.isEmpty { listing.append("") }
+                return
+            }
+            let runs = inlineRuns(from: paragraph, detectCode: detectCode)
             if runs.isEmpty { return }
             let pStyle = paragraph.attribute(
                 .paragraphStyle, at: 0, effectiveRange: nil
             ) as? NSParagraphStyle
             let level = pStyle?.headerLevel ?? 0
+            if level == 0, runs.allSatisfy(\.isCode) {
+                // Word and HTML put each line of a listing in its own
+                // paragraph, or separate lines with U+2028.
+                listing += paragraph.string
+                    .replacingOccurrences(of: "\u{2028}", with: "\n")
+                    .replacingOccurrences(of: "\u{00A0}", with: " ")
+                    .components(separatedBy: "\n")
+                return
+            }
+            flushListing()
             if level > 0 {
                 blocks.append(.heading(
                     level: max(1, min(6, level)),
@@ -354,10 +437,23 @@ public struct DocumentIngest {
                 blocks.append(.paragraph(runs: runs))
             }
         }
+        flushListing()
         return blocks
     }
 
-    private func inlineRuns(from paragraph: NSAttributedString) -> [InlineRun] {
+    private static func isMostlyFixedPitch(_ attr: NSAttributedString) -> Bool {
+        var fixed = 0
+        attr.enumerateAttribute(
+            .font, in: NSRange(location: 0, length: attr.length)
+        ) { value, range, _ in
+            if (value as? NSFont)?.isFixedPitch == true { fixed += range.length }
+        }
+        return fixed * 2 > attr.length
+    }
+
+    private func inlineRuns(
+        from paragraph: NSAttributedString, detectCode: Bool
+    ) -> [InlineRun] {
         var runs: [InlineRun] = []
         let fullRange = NSRange(location: 0, length: paragraph.length)
         paragraph.enumerateAttribute(
@@ -367,6 +463,7 @@ public struct DocumentIngest {
             let traits = font?.fontDescriptor.symbolicTraits ?? []
             let isItalic = traits.contains(.italic)
             let isBold = traits.contains(.bold)
+            let isCode = detectCode && font?.isFixedPitch == true
             var text = (paragraph.string as NSString).substring(with: range)
             // Squash hard-wrap inside a paragraph; paragraph splits
             // already happened upstream via .byParagraphs.
@@ -378,10 +475,13 @@ public struct DocumentIngest {
             // changes that didn't actually change the visible style.
             if let last = runs.last,
                last.isItalic == isItalic, last.isBold == isBold,
+               last.isCode == isCode,
                last.language == nil, last.noterefId == nil {
                 runs[runs.count - 1].text += text
             } else {
-                runs.append(InlineRun(text, isItalic: isItalic, isBold: isBold))
+                runs.append(InlineRun(
+                    text, isItalic: isItalic, isBold: isBold, isCode: isCode
+                ))
             }
         }
         // Strip leading/trailing whitespace from the boundary runs.

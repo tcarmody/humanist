@@ -137,12 +137,7 @@ extension PDFToEPUBPipeline {
             // Bbox lookup hits PDFKit page accessor (autoreleased).
             let trustResult = autoreleasepool { () -> (obs: [TextObservation], bounds: CGSize) in
                 let obs = extracted.lines.map { line in
-                    TextObservation(
-                        text: line.text,
-                        confidence: 0.95,
-                        box: line.box,
-                        source: .embedded
-                    )
+                    TextObservation(line, confidence: 0.95)
                 }
                 let bounds: CGSize
                 if let pdfPage = pdf.document.page(at: i) {

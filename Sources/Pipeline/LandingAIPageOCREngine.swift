@@ -113,6 +113,8 @@ public struct LandingAIPageOCREngine: PageOCREngine, Sendable {
     /// the constructs ADE actually emits:
     ///   * ATX headings (`#`, `##`, `###`)
     ///   * Paragraphs (blank-line separated)
+    ///   * Fenced code blocks. Single backticks stay text: on a scan
+    ///     they are more often an old-style quotation mark.
     ///   * Pipe tables (header row + `|---|---|` separator + body)
     ///   * HTML `<table>` blocks (DPT-3's default table markup), with
     ///     `rowspan` / `colspan`, via `LandingAIParse.parseHTMLTable`
@@ -147,6 +149,12 @@ public struct LandingAIPageOCREngine: PageOCREngine, Sendable {
             if line.isEmpty {
                 flushParagraph()
                 i += 1
+                continue
+            }
+            if let fence = MarkdownCode.fencedBlock(in: lines, at: i) {
+                flushParagraph()
+                if let block = fence.block { blocks.append(block) }
+                i = fence.next
                 continue
             }
             // HTML table: consume from `<table` through the line that

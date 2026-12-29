@@ -25,11 +25,15 @@ public struct CorpusMetrics: Sendable, Equatable {
     public var inlineEmCount: Int
     /// `<strong>` occurrences.
     public var inlineStrongCount: Int
-    /// `<code>` occurrences (inline code).
+    /// `<code>` occurrences outside `<pre>` (inline code). Tags inside
+    /// a listing are left out: publishers differ on whether a listing
+    /// has one, none, or one per line.
     public var inlineCodeCount: Int
     /// `<pre>` occurrences (code blocks). Empty `<pre>` blocks
     /// don't count.
     public var preCount: Int
+    /// Boxed notes, tips, warnings and sidebars.
+    public var calloutCount: Int
     /// Map of spine-resource id → `epub:type` label from `<body>`.
     /// Absent labels stay out of the map. Used to compare
     /// classification accuracy chapter-by-chapter against the
@@ -56,6 +60,7 @@ public struct CorpusMetrics: Sendable, Equatable {
         inlineStrongCount: Int = 0,
         inlineCodeCount: Int = 0,
         preCount: Int = 0,
+        calloutCount: Int = 0,
         epubTypeByResourceID: [String: String] = [:],
         wordCount: Int = 0,
         characterCount: Int = 0,
@@ -70,6 +75,7 @@ public struct CorpusMetrics: Sendable, Equatable {
         self.inlineStrongCount = inlineStrongCount
         self.inlineCodeCount = inlineCodeCount
         self.preCount = preCount
+        self.calloutCount = calloutCount
         self.epubTypeByResourceID = epubTypeByResourceID
         self.wordCount = wordCount
         self.characterCount = characterCount
@@ -145,10 +151,15 @@ public enum CorpusMetricsExtractor {
                 pattern: "<strong\\b[^>]*>", in: xhtml
             )
             m.inlineCodeCount += Self.countMatches(
-                pattern: "<code\\b[^>]*>", in: xhtml
+                pattern: "<code\\b[^>]*>", in: Self.removingListings(xhtml)
             )
             m.preCount += Self.countMatches(
                 pattern: "<pre\\b[^>]*>", in: xhtml
+            )
+            m.calloutCount += Self.countMatches(
+                pattern: "<(?:aside|div|section)\\b[^>]*\\bepub:type\\s*=\\s*[\"']"
+                    + "(?:note|notice|tip|warning|caution|important|help|sidebar)[\"']",
+                in: xhtml
             )
 
             // <body epub:type="..."> label, when present.
@@ -174,6 +185,13 @@ public enum CorpusMetricsExtractor {
     }
 
     // MARK: - Helpers
+
+    static func removingListings(_ xhtml: String) -> String {
+        xhtml.replacingOccurrences(
+            of: "<pre\\b[^>]*>[\\s\\S]*?</pre>", with: " ",
+            options: [.regularExpression, .caseInsensitive]
+        )
+    }
 
     static func countMatches(
         pattern: String, in xhtml: String

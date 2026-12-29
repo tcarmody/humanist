@@ -128,10 +128,7 @@ extension PDFToEPUBPipeline {
 
             if score.verdict == .trust {
                 let observations = extracted.lines.map { line in
-                    TextObservation(
-                        text: line.text, confidence: 0.95,
-                        box: line.box, source: .embedded
-                    )
+                    TextObservation(line, confidence: 0.95)
                 }
                 let trustBlocks = ParagraphReflow().reflow(observations)
                 let bounds: CGSize = autoreleasepool {
@@ -720,10 +717,7 @@ extension PDFToEPUBPipeline {
             routingDiagnostics = extracted.diagnostics
             if score.verdict == .trust {
                 let observations = extracted.lines.map { line in
-                    TextObservation(
-                        text: line.text, confidence: 0.95,
-                        box: line.box, source: .embedded
-                    )
+                    TextObservation(line, confidence: 0.95)
                 }
                 let trustBlocks = ParagraphReflow().reflow(observations)
                 let bounds: CGSize = autoreleasepool {
@@ -1116,10 +1110,7 @@ extension PDFToEPUBPipeline {
             routingDiagnostics = extracted.diagnostics
             if score.verdict == .trust {
                 let observations = extracted.lines.map { line in
-                    TextObservation(
-                        text: line.text, confidence: 0.95,
-                        box: line.box, source: .embedded
-                    )
+                    TextObservation(line, confidence: 0.95)
                 }
                 let trustBlocks = ParagraphReflow().reflow(observations)
                 let bounds: CGSize = autoreleasepool {

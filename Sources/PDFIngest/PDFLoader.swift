@@ -23,7 +23,8 @@ public enum PDFIngestError: Error, LocalizedError {
 /// path). The invariant defending the assertion:
 ///
 ///   * The class's stored properties are all `let` (immutable after
-///     init), so the Swift-level binding is race-free.
+///     init), so the Swift-level binding is race-free. The one
+///     exception, `cachedIsTypescript`, is guarded by a lock.
 ///   * Every PDFKit call (`document.page(at:)`, render via
 ///     `PDFRenderer`) runs on the `PDFToEPUBPipeline` actor's
 ///     serializing executor. The actor's `async let` and TaskGroup
@@ -40,6 +41,20 @@ public final class LoadedPDF: @unchecked Sendable {
     public let document: PDFDocument
     public let pageCount: Int
     public let title: String?
+
+    private let typescriptLock = NSLock()
+    private var cachedIsTypescript: Bool?
+
+    /// Whether the whole document is set in fixed-width type. Measured
+    /// on a sample of pages the first time it's asked for.
+    var isTypescript: Bool {
+        typescriptLock.withLock {
+            if let cachedIsTypescript { return cachedIsTypescript }
+            let answer = FixedPitchDetector.isTypescript(document)
+            cachedIsTypescript = answer
+            return answer
+        }
+    }
 
     init(url: URL, document: PDFDocument) {
         self.url = url

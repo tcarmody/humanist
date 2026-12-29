@@ -622,6 +622,7 @@ struct CompareCorpusCommand: AsyncParsableCommand {
         out += String(repeating: "─", count: 80) + "\n"
         let retained: [(String, KeyPath<CorpusMetrics, Int>)] = [
             ("<code>", \.inlineCodeCount), ("<pre>", \.preCount),
+            ("callout", \.calloutCount),
             ("<em>", \.inlineEmCount), ("<strong>", \.inlineStrongCount),
         ]
         out += String(
@@ -669,6 +670,7 @@ struct CompareCorpusCommand: AsyncParsableCommand {
                 out["delta_tables"] = r.tableDelta
                 out["code_retention"] = r.retention(\.inlineCodeCount) ?? -1
                 out["pre_retention"] = r.retention(\.preCount) ?? -1
+                out["callout_retention"] = r.retention(\.calloutCount) ?? -1
                 out["em_retention"] = r.retention(\.inlineEmCount) ?? -1
                 out["strong_retention"] = r.retention(\.inlineStrongCount) ?? -1
             }

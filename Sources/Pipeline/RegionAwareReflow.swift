@@ -669,6 +669,25 @@ enum RegionAwareReflow {
                     return a.box.minX < b.box.minX
                 }
 
+                // Text with measured code in it goes through the code-
+                // aware reflow, which keeps listings line by line.
+                switch region.kind {
+                case .text, .listItem, .caption, .other:
+                    guard sorted.contains(where: { $0.fixedPitch != nil })
+                    else { break }
+                    blocks += ParagraphReflow().reflowColumn(group).map { block in
+                        guard case .paragraph(let runs) = block else { return block }
+                        return .paragraph(runs: runs.flatMap { run in
+                            run.isCode ? [run] : FootnoteLinker.splice(
+                                text: run.text, footnotes: pageFootnotes,
+                                isItalic: run.isItalic, isBold: run.isBold
+                            )
+                        })
+                    }
+                    continue
+                default: break
+                }
+
                 // P-Verse-Layout: before reflowing into a prose
                 // paragraph, run the high-precision verse
                 // classifier on the group. When it fires, emit

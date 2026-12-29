@@ -147,6 +147,31 @@ public enum DOCXWriter {
             // Blank line to separate the verse block from following
             // prose, matching the prose-paragraph spacing rhythm.
             paragraph(out, "", font: bodyFont, spacingAfter: 4)
+
+        case .code(let text, _):
+            let font = styledFont(size: 10, familyName: codeFamily)
+            for line in text.components(separatedBy: "\n") {
+                paragraph(out, line, font: font)
+            }
+            paragraph(out, "", font: bodyFont, spacingAfter: 4)
+
+        case .callout(_, let inner):
+            let box = NSMutableAttributedString()
+            for block in inner { appendBlock(box, block) }
+            // Word has no callout element; set the whole box in from the
+            // left, on top of whatever indent its blocks already have.
+            box.enumerateAttribute(
+                .paragraphStyle,
+                in: NSRange(location: 0, length: box.length)
+            ) { value, range, _ in
+                let style = ((value as? NSParagraphStyle)?
+                    .mutableCopy() as? NSMutableParagraphStyle)
+                    ?? NSMutableParagraphStyle()
+                style.firstLineHeadIndent += 24
+                style.headIndent += 24
+                box.addAttribute(.paragraphStyle, value: style, range: range)
+            }
+            out.append(box)
         }
     }
 
@@ -161,7 +186,7 @@ public enum DOCXWriter {
                 size: base.pointSize,
                 bold: run.isBold,
                 italic: run.isItalic,
-                familyName: base.familyName
+                familyName: run.isCode ? codeFamily : base.familyName
             )
             out.append(NSAttributedString(string: run.text, attributes: [.font: f]))
         }
@@ -169,6 +194,8 @@ public enum DOCXWriter {
     }
 
     // MARK: - Font helpers
+
+    private static let codeFamily = "Menlo"
 
     /// Computed (not stored) so the property doesn't trip Swift 6's
     /// non-Sendable-static check — NSFont isn't Sendable, and a
