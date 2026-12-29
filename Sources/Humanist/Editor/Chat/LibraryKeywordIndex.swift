@@ -50,7 +50,8 @@ struct LibraryKeywordIndex: Sendable {
         var docs: [Document] = []
         var df: [String: Int] = [:]
         var totalLen = 0
-        for entry in libraryEntries {
+        // Chat doesn't cover PDFs yet.
+        for entry in libraryEntries where !entry.isPDF {
             // Build the per-book "document" text. Sidecar's hierarchy
             // contributes chapter / section titles when present;
             // unindexed books contribute just title + author so they

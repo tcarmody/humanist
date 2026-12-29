@@ -97,7 +97,8 @@ struct SearchCommand: AsyncParsableCommand {
             for passage in try await fullText.passages(
                 matching: query, in: match.libraryID, limit: passages
             ) {
-                print("  ch. \(passage.chapterIdx + 1): \(excerpt(passage.text, query: query))")
+                let place = entry.epubURL.pathExtension.lowercased() == "pdf" ? "p." : "ch."
+                print("  \(place) \(passage.chapterIdx + 1): \(excerpt(passage.text, query: query))")
             }
         }
     }

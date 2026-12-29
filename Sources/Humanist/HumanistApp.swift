@@ -305,6 +305,7 @@ struct HumanistApp: App {
         WindowGroup("Original", id: "source-viewer", for: URL.self) { $url in
             if let url {
                 SourceViewerView(sourceURL: url)
+                    .environmentObject(library)
                     .humanistChrome()
             } else {
                 Text("No document loaded.")
@@ -528,12 +529,21 @@ enum OpenRouter {
             case .editor:
                 openWindow(id: "editor", value: url)
             }
+        case "pdf":
+            library?.recordOpen(url)
+            openWindow(id: readerWindowID(for: url), value: url)
         default:
-            // PDF + every other format the SourceViewer can render
+            // Every other format the SourceViewer can render
             // (HTML / DOCX / RTF / MD / TXT / ODT / DOC) goes through
             // the unified source-viewer scene.
             openWindow(id: "source-viewer", value: url)
         }
+    }
+
+    /// PDFs are read in the source viewer's window, whether or not
+    /// they're in the library.
+    static func readerWindowID(for url: URL) -> String {
+        url.pathExtension.lowercased() == "pdf" ? "source-viewer" : "reader"
     }
 
     /// Citation-tap hand-off — always opens the reader scene
@@ -570,7 +580,7 @@ enum OpenRouter {
                 for: url
             )
         }
-        openWindow(id: "reader", value: url)
+        openWindow(id: readerWindowID(for: url), value: url)
         guard paragraphIdx != nil else { return }
         NotificationCenter.default.post(
             name: .humanistOpenAtParagraph, object: nil, userInfo: ["url": url]
@@ -579,8 +589,9 @@ enum OpenRouter {
 
     /// Where a reader window should land.
     struct PassageJump: Equatable {
+        /// For a PDF, the page, from 0.
         let chapterIdx: Int
-        /// `ParagraphExtractor`'s numbering.
+        /// `ParagraphExtractor`'s numbering, or `PDFPassages`' for a PDF.
         let paragraphIdx: Int
         /// Text to mark at the destination, as printed in the book.
         var highlights: [String] = []
@@ -645,7 +656,7 @@ private struct ConvertCommand: View {
 private struct ImportEPUBCommand: View {
     @Environment(\.openWindow) private var openWindow
     var body: some View {
-        Button("Import EPUB into Library…") {
+        Button("Add Books to Library…") {
             openWindow(id: "library")
             NotificationCenter.default.post(
                 name: .humanistImportEPUBRequested, object: nil

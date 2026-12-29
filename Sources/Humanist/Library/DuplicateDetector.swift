@@ -98,6 +98,15 @@ enum DuplicateDetector {
             cached: epubHashByID,
             progress: progress
         )
+        // A PDF and the EPUB converted from it are two ways to read a
+        // book, not duplicates, so compare each kind with itself.
+        return group(entries.filter { !$0.isPDF }, hashes: hashes)
+            + group(entries.filter(\.isPDF), hashes: hashes)
+    }
+
+    private static func group(
+        _ entries: [LibraryEntry], hashes: [UUID: String]
+    ) -> [Group] {
         var assigned = Set<UUID>()
         var groups: [Group] = []
         groups.append(contentsOf: groupByEPUBHash(

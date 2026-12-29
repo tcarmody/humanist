@@ -112,10 +112,13 @@ struct MetadataEditorSheet: View {
                 prompt: Text("Comma-separated BCP-47 (e.g. en, grc, la)")
             )
             .textFieldStyle(.roundedBorder)
-            Picker("Type", selection: $conversionType) {
-                Text("—").tag(BookConversionType?.none)
-                ForEach(BookConversionType.allCases, id: \.self) { value in
-                    Text(value.displayName).tag(BookConversionType?.some(value))
+            // The types say how an EPUB was made.
+            if !epubFilename.lowercased().hasSuffix(".pdf") {
+                Picker("Type", selection: $conversionType) {
+                    Text("—").tag(BookConversionType?.none)
+                    ForEach(BookConversionType.allCases, id: \.self) { value in
+                        Text(value.displayName).tag(BookConversionType?.some(value))
+                    }
                 }
             }
             Picker("Genre", selection: $genre) {

@@ -229,7 +229,7 @@ private struct LibrarySearchStatusView: View {
                     .help("Humanist is reading the rest of your library. Results grow as it goes.")
             } else if search.uncoveredCount > 0 {
                 Text("\(search.uncoveredCount.formatted()) not searched")
-                    .help("These books aren\u{2019}t downloaded to this Mac, or their files can\u{2019}t be read.")
+                    .help("These books aren\u{2019}t downloaded to this Mac, can\u{2019}t be read, or are scans without any text.")
             }
         }
         .font(.callout)

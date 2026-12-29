@@ -42,8 +42,21 @@ public struct Annotation: Codable, Equatable, Identifiable, Sendable {
         }
     }
 
+    /// One line of a highlight in a PDF, in the page's own coordinates.
+    public struct PageRegion: Codable, Equatable, Sendable {
+        /// Page number, from 0.
+        public let page: Int
+        public let rect: CGRect
+
+        public init(page: Int, rect: CGRect) {
+            self.page = page
+            self.rect = rect
+        }
+    }
+
     public let id: UUID
-    /// Zero-based spine index of the containing chapter.
+    /// Zero-based spine index of the containing chapter. For a PDF,
+    /// the page.
     public var chapterIdx: Int
     /// Paragraph anchor id (`hu-p-{chapterIdx}-{paragraphIdx}`).
     /// nil for bookmarks placed in EPUBs without Humanist
@@ -73,6 +86,9 @@ public struct Annotation: Codable, Equatable, Identifiable, Sendable {
     public var kind: Kind
     public let createdAt: Date
     public var updatedAt: Date
+    /// Where a highlight sits in a PDF. nil in EPUBs, and for
+    /// bookmarks.
+    public var pageRegions: [PageRegion]?
 
     public init(
         id: UUID = UUID(),
@@ -84,7 +100,8 @@ public struct Annotation: Codable, Equatable, Identifiable, Sendable {
         note: String? = nil,
         kind: Kind,
         createdAt: Date = Date(),
-        updatedAt: Date = Date()
+        updatedAt: Date = Date(),
+        pageRegions: [PageRegion]? = nil
     ) {
         self.id = id
         self.chapterIdx = chapterIdx
@@ -96,6 +113,7 @@ public struct Annotation: Codable, Equatable, Identifiable, Sendable {
         self.kind = kind
         self.createdAt = createdAt
         self.updatedAt = updatedAt
+        self.pageRegions = pageRegions
     }
 }
 

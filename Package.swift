@@ -113,7 +113,7 @@ let package = Package(
         // Humanist executable's @MainActor / SwiftUI surface.
         .target(
             name: "LibraryIndexing",
-            dependencies: ["AI", "EPUB"],
+            dependencies: ["AI", "EPUB", "PDFIngest"],
             path: "Sources/LibraryIndexing"
         ),
         .executableTarget(
@@ -193,7 +193,7 @@ let package = Package(
         ),
         .testTarget(
             name: "LibraryIndexingTests",
-            dependencies: ["LibraryIndexing", "EPUB", "ZIPFoundation"],
+            dependencies: ["LibraryIndexing", "EPUB", "PDFIngest", "ZIPFoundation"],
             path: "Tests/LibraryIndexingTests"
         ),
     ],

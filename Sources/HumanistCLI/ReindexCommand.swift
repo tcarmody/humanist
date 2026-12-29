@@ -111,6 +111,8 @@ struct ReindexCommand: AsyncParsableCommand {
         let catalogURL = try resolveCatalogURL()
         let storeURL = resolveStoreURL()
         var entries = try decodeEntries(at: catalogURL)
+            // Chat and topics don't cover PDFs yet.
+            .filter { $0.epubURL.pathExtension.lowercased() != "pdf" }
         if limit > 0 && entries.count > limit {
             entries = Array(entries.prefix(limit))
         }

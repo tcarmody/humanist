@@ -3,6 +3,7 @@ import AppKit
 import ImageIO
 import Observation
 import EPUB
+import PDFIngest
 
 /// In-memory cache of EPUB cover thumbnails keyed by canonical EPUB
 /// URL. The Library table calls `image(for:)` synchronously during
@@ -133,6 +134,17 @@ final class CoverImageCache {
         epubURL: URL,
         maxPixelSize: CGFloat
     ) -> NSImage? {
+        if epubURL.pathExtension.lowercased() == "pdf" {
+            // Drawing the page would download a PDF that is only in
+            // iCloud.
+            guard !epubURL.isDatalessFile,
+                  let page = PDFFile.coverImage(
+                    of: epubURL, maxPixelSize: maxPixelSize
+                  ) else { return nil }
+            return NSImage(
+                cgImage: page, size: NSSize(width: page.width, height: page.height)
+            )
+        }
         guard let data = (try? CoverExtractor.coverImageData(epubURL: epubURL)) ?? nil,
               let source = CGImageSourceCreateWithData(data as CFData, nil)
         else { return nil }

@@ -12,8 +12,8 @@ final class PDFViewerController: ObservableObject {
     @Published private(set) var document: PDFDocument?
     @Published private(set) var errorMessage: String?
 
-    init(pdfURL: URL) {
-        let view = PDFView()
+    /// `view` lets the reader supply one with its own context menu.
+    init(pdfURL: URL, view: PDFView = PDFView()) {
         view.autoScales = true
         view.displayMode = .singlePageContinuous
         view.displaysPageBreaks = true

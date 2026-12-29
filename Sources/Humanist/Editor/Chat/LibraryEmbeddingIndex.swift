@@ -113,7 +113,8 @@ struct LibraryEmbeddingIndex: Sendable {
         var indexed = 0
         var unindexed = 0
         var mismatch = 0
-        for entry in libraryEntries {
+        // Chat doesn't cover PDFs yet.
+        for entry in libraryEntries where !entry.isPDF {
             guard let sidecar = store.read(
                 for: entry.epubURL, libraryID: entry.id
             ) else {
