@@ -13,7 +13,7 @@ This help is structured around the surfaces you'll use most:
 ## First-launch checklist
 
 1. **Choose a Books folder.** Settings → Conversion → Output folder. Everything imported or converted lands here.
-2. **Optional: install Surya.** Strongly recommended for scanned books. Settings → AI → Set Up Surya… or the launcher banner.
+2. **Optional: install Surya.** Strongly recommended for scanned books: it finds headings, footnotes, and figures. Tables work without it. Settings → AI → Set Up Surya… or the launcher banner.
 3. **Optional: enable Cloud.** Settings → AI → Processing Mode → Cloud, then paste your Anthropic key. Cloud features are individually opt-in.
 4. **Drop a PDF or EPUB on the launcher.** A PDF runs through the conversion pipeline; an EPUB is imported into the library.
 

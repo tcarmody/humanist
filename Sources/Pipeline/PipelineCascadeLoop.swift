@@ -112,6 +112,7 @@ extension PDFToEPUBPipeline {
         let pageBounds: CGSize
         let confidenceForProgress: Double
         var layoutForPage: [LayoutRegion]? = nil
+        var pageTables: [PageTable] = []
 
         // Per-page accumulators that used to write directly to
         // outer dicts. Caller unpacks these from the outcome.
@@ -387,11 +388,18 @@ extension PDFToEPUBPipeline {
             // and map this page's OCR observations onto cells.
             // Skipped when the sidecar isn't available; reflow
             // falls back to `TableHeuristic` for those regions.
+            // Apple's document reader is tried last.
             if let regions = layoutForPage {
+                let appleExtractor = tableReader(for: options.languages).map {
+                    AppleTableExtractor(reader: $0, languages: options.languages)
+                }
                 let extractors: [any TableExtractor] = {
                     switch options.processingMode {
                     case .privateLocal:
-                        return [tableExtractor].compactMap { $0 }
+                        return [
+                            tableExtractor as (any TableExtractor)?,
+                            appleExtractor,
+                        ].compactMap { $0 }
                     case .cloud:
                         // Cloud first, Surya as offline fallback for
                         // declines / refusals / parse failures.
@@ -404,6 +412,7 @@ extension PDFToEPUBPipeline {
                             landingAITableExtractor as (any TableExtractor)?,
                             cloudTableExtractor,
                             tableExtractor as (any TableExtractor)?,
+                            appleExtractor,
                         ].compactMap { $0 }
                     }
                 }()
@@ -425,6 +434,14 @@ extension PDFToEPUBPipeline {
                         }
                     }
                 }
+            }
+            // Without layout regions (Surya missing or failed), Apple's
+            // document reader is the only source of tables.
+            if layoutForPage?.isEmpty ?? true {
+                pageTables = await readTables(
+                    in: image, languages: options.languages,
+                    observations: observations
+                )
             }
             // P-Math-Cascade. For each `.formula` region, ask
             // Sonnet for MathML. Successful results store on
@@ -458,7 +475,8 @@ extension PDFToEPUBPipeline {
                 pageIndex: i,
                 pageBounds: pageBounds,
                 observations: observations,
-                layoutRegions: layoutForPage
+                layoutRegions: layoutForPage,
+                tables: pageTables
             ),
             verdict: effectiveVerdict,
             figures: figures,

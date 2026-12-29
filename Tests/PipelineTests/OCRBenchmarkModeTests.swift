@@ -24,7 +24,7 @@ final class OCRBenchmarkModeTests: XCTestCase {
         for mode in OCRBenchmarkMode.allCases {
             let engine = pageEngine(mode, keys: allKeys)
             switch mode {
-            case .local, .surya, .cascade:
+            case .local, .vision, .appleDocument, .surya, .cascade:
                 XCTAssertNil(engine, mode.rawValue)
             case .claude, .earlyPrint, .manuscript:
                 XCTAssertTrue(engine is ClaudePageOCREngine, mode.rawValue)

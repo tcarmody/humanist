@@ -450,7 +450,8 @@ struct CompareCorpusCommand: AsyncParsableCommand {
             }
             options = savedSettingsOptions()
         }
-        let stats = try await PDFToEPUBPipeline().convert(
+        let pipeline = mode?.makePipeline() ?? PDFToEPUBPipeline()
+        let stats = try await pipeline.convert(
             pdfURL: pdf, outputURL: output, options: options, progress: nil
         )
         return Conversion(

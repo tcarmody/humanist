@@ -352,6 +352,8 @@ public actor PDFToEPUBPipeline {
     let suryaEngine: (any OCREngine)?
     let layoutAnalyzer: SuryaLayoutAnalyzer?
     let tableExtractor: SuryaTableExtractor?
+    /// Finds tables on pages that have no layout regions.
+    private nonisolated let documentReader: (any TableReader)?
     /// Born-digital figure detection — walks each PDF page's content
     /// stream for image XObject placements. Preferred over Surya for
     /// `.picture` regions when present because PDF XObjects give us
@@ -379,8 +381,10 @@ public actor PDFToEPUBPipeline {
         // pipelines (one per job in bulk runs) talk to the same Python
         // sidecar. `.detect()` here would spawn a fresh ~5-15 GB
         // interpreter per pipeline and orphan the previous one.
-        suryaConnection: SuryaConnection? = SuryaConnection.shared
+        suryaConnection: SuryaConnection? = SuryaConnection.shared,
+        tableReader: (any TableReader)? = AppleDocumentReader()
     ) {
+        self.documentReader = tableReader
         self.visionEngine = visionEngine
         self.tesseractEngine = tesseractEngine
         // Surya layout + OCR + table all share one Python process.
@@ -775,6 +779,21 @@ public actor PDFToEPUBPipeline {
         return (visionEngine, "vision")
     }
 
+    /// The table reader, or nil for languages Apple's text recognition
+    /// handles badly. Its cells would replace better text from Tesseract.
+    nonisolated func tableReader(for languages: [BCP47]) -> (any TableReader)? {
+        Self.shouldPreferTesseract(for: languages) ? nil : documentReader
+    }
+
+    /// Tables on a page that has no layout regions.
+    nonisolated func readTables(
+        in image: CGImage, languages: [BCP47], observations: [TextObservation]
+    ) async -> [PageTable] {
+        guard let reader = tableReader(for: languages) else { return [] }
+        return await PageTableReader(reader: reader, languages: languages)
+            .tables(in: image, observations: observations)
+    }
+
     /// Languages where Tesseract beats Vision in the cases the plan
     /// enumerates: ancient scripts (Greek, Latin) and non-Latin scripts
     /// (Hebrew, Syriac, Coptic, Arabic, CJK, Cyrillic).
@@ -855,7 +874,12 @@ public actor PDFToEPUBPipeline {
             pageIndex: pageIndex,
             pageBounds: pageBounds,
             observations: observations,
-            layoutRegions: layoutRegions
+            layoutRegions: layoutRegions,
+            tables: layoutRegions?.isEmpty ?? true
+                ? await readTables(
+                    in: image, languages: languages, observations: observations
+                )
+                : []
         )
         let reflowed = RegionAwareReflow.reflow(pageResults: [pageObs])
 
@@ -1526,7 +1550,8 @@ public actor PDFToEPUBPipeline {
                     pageIndex: i,
                     pageBounds: bounds,
                     observations: checkpoint.observations,
-                    layoutRegions: checkpoint.layoutRegions
+                    layoutRegions: checkpoint.layoutRegions,
+                    tables: checkpoint.pageTables ?? []
                 ))
                 // `regionsByPage` is derived from pageResults *after*
                 // this loop completes — appending the PageObservations
@@ -1660,7 +1685,8 @@ public actor PDFToEPUBPipeline {
                 figures: pageFigures,
                 tableExtractionsByRegionIndex: pageTables,
                 verdict: verdictsByPage[i]?.rawValue,
-                correctionTrailEntries: pageTrail
+                correctionTrailEntries: pageTrail,
+                pageTables: outcome.pageObservations.tables
             )
             try? resumeManager.writeCheckpoint(checkpoint)
 
@@ -1799,7 +1825,8 @@ public actor PDFToEPUBPipeline {
                             figures: pageFigures,
                             tableExtractionsByRegionIndex: pageTables,
                             verdict: verdictsByPage[i]?.rawValue,
-                            correctionTrailEntries: pageTrail
+                            correctionTrailEntries: pageTrail,
+                            pageTables: outcome.pageObservations.tables
                         )
                         try? resumeManager.writeCheckpoint(checkpoint)
 

@@ -371,7 +371,7 @@ enum RegionAwareReflow {
     // hybrid path ever wants to come back.
 
     private static func heuristicFallback(for page: PageObservations) -> [Block] {
-        ParagraphReflow().reflow(page.observations)
+        PageTable.reflow(page.observations, tables: page.tables)
     }
 
     /// Find the index of `region` within `originalRegions`. Picture /
