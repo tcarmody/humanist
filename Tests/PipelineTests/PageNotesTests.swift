@@ -94,6 +94,18 @@ final class PageNotesTests: XCTestCase {
         ])
     }
 
+    func test_sentenceOverThePage_keepsTheSpaceAfterALinkedMark() {
+        let out = reflow([
+            [
+                line("The price of iron* rose until the", y: 0.6),
+                line("* See the report.", y: 0.12),
+            ],
+            [line("end of that year.", y: 0.6)],
+        ])
+        XCTAssertEqual(text(out.blocks), ["The price of iron* rose until the end of that year."])
+        XCTAssertEqual(out.footnotes.map(\.marker), ["*"])
+    }
+
     // MARK: - Helpers
 
     private func reflow(_ pages: [[TextObservation]]) -> PDFToEPUBPipeline.ReflowOutput {
