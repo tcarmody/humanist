@@ -23,7 +23,7 @@
     <key>CFBundleVersion</key>
     <string>1</string>
     <key>LSMinimumSystemVersion</key>
-    <string>14.0</string>
+    <string>26.0</string>
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSPrincipalClass</key>
@@ -34,6 +34,20 @@
     <true/>
     <key>CFBundleDocumentTypes</key>
     <array>
+        <!-- Alternate: Finder lists Humanist under Open With, and an EPUB
+             keeps opening in Books unless the user chooses otherwise. -->
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>EPUB Book</string>
+            <key>CFBundleTypeRole</key>
+            <string>Editor</string>
+            <key>LSHandlerRank</key>
+            <string>Alternate</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>org.idpf.epub-container</string>
+            </array>
+        </dict>
         <dict>
             <key>CFBundleTypeName</key>
             <string>PDF Document</string>

@@ -6,6 +6,7 @@ import Layout  // SuryaConnection.shared for E-Warm
 
 @main
 struct HumanistApp: App {
+    @NSApplicationDelegateAdaptor(FileOpenDelegate.self) private var fileOpenDelegate
     /// Persistent job queue shared across the launcher's lifetime.
     /// `@State` (not `@StateObject`) because `JobStore` is now an
     /// `@Observable` class — SwiftUI subscribes through the
@@ -39,6 +40,9 @@ struct HumanistApp: App {
         _librarySearch = State(wrappedValue: search)
         search.start(library: lib)
         LibrarySearchModel.app = search
+        // Set here rather than when the launcher window appears: opening
+        // a book from Finder can start the app without that window.
+        OpenRouter.library = lib
         ReadingSync.shared.start()
 
         // Reap in-flight conversion claims that out-lived their Mac
@@ -162,13 +166,6 @@ struct HumanistApp: App {
                 .environmentObject(library)
                 .frame(minWidth: 620, minHeight: 520)
                 .humanistChrome()
-                .onAppear {
-                    // R-Library: stash the library on OpenRouter so
-                    // the editor-open path can bump `lastOpened`
-                    // without threading the store through every
-                    // call site.
-                    OpenRouter.library = library
-                }
                 .task(priority: .utility) {
                     // Pre-warm the LibraryConceptGraph in the
                     // background so the Topics sheet opens
@@ -185,6 +182,9 @@ struct HumanistApp: App {
                     await prewarmConceptGraph(library: library)
                 }
         }
+        // Files opened from Finder go to `FileOpenDelegate`. Without
+        // this, SwiftUI also opens another launcher window for each one.
+        .handlesExternalEvents(matching: [])
         .commands {
             FileOpenCommands()
             EditorSaveCommands()
@@ -356,7 +356,14 @@ struct HumanistApp: App {
 ///     editor on the resulting .epub. Same flow as drag-drop on the
 ///     launcher window.
 private struct FileOpenCommands: Commands {
+    @Environment(\.openWindow) private var openWindow
+
     var body: some Commands {
+        // The menu bar is built at launch whichever windows open, so this
+        // is where files opened from Finder get a way to open a window.
+        let _ = FileOpenQueue.shared.connect { [openWindow] url in
+            OpenRouter.open(url, openWindow: openWindow)
+        }
         CommandGroup(replacing: .newItem) {
             OpenCommand()
             OpenRecentMenu()
@@ -513,10 +520,8 @@ private struct OpenRecentMenu: View {
 @MainActor
 enum OpenRouter {
     /// Library catalog the open path bumps `lastOpened` against
-    /// when an EPUB is opened. Set once at app launch in
-    /// `HumanistApp.body` via the `.onAppear` modifier on the
-    /// launcher's WindowGroup; nil before that or in test
-    /// fixtures, in which case `recordOpen` is a no-op (which is
+    /// when an EPUB is opened. Set once in `HumanistApp.init`; nil in
+    /// test fixtures, in which case `recordOpen` is a no-op (which is
     /// the correct fallback — the editor still opens).
     static var library: LibraryStore?
 

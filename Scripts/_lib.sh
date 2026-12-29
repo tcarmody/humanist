@@ -14,6 +14,17 @@ if [[ -z "${DEVELOPER_DIR:-}" && -d "$XCODE_DEVELOPER_DIR" \
     export DEVELOPER_DIR="$XCODE_DEVELOPER_DIR"
 fi
 
+# Say what's missing before a long compile, not in the middle of it.
+check_build_requirements() {
+    [[ "$(uname -m)" == "arm64" ]] \
+        || die "Humanist needs a Mac with Apple silicon."
+    local xcode
+    xcode="$(xcodebuild -version 2>&1)" \
+        || die "Building Humanist needs the full Xcode 26 or later, not only the Command Line Tools. Install it from the App Store, open it once, and run this again. xcodebuild said: $xcode"
+    [[ -f /opt/homebrew/include/tesseract/capi.h ]] \
+        || die "Tesseract not found. Run \`brew install tesseract tesseract-lang\` and then this again."
+}
+
 APP_NAME="Humanist"
 BUNDLE_ID="com.tcarmody.Humanist"
 
