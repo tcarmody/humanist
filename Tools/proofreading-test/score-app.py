@@ -9,11 +9,11 @@ for p in json.load(open(sys.argv[2])):
     lines = [[w["text"] for w in q] for q in p["paragraphs"]]
     for li, i, ok in g["judge"](lines, ref.read_text()):
         w = p["paragraphs"][li][i]
-        rows.append((p["page"], not ok, {"read differently": w["reason"] == "readDifferently",
-                                         "not in dictionary": w["reason"] == "notInDictionary"}))
+        rows.append((p["page"], not ok, {"read differently": w.get("reason") == "readDifferently",
+                                         "not in dictionary": w.get("reason") == "notInDictionary"}))
         context = " ".join(lines[li][max(0, i-3):i+4])
-        if not ok and not w["reason"]: missed.append((p["page"], w["text"], context))
-        if ok and w["reason"] == "readDifferently": false.append((p["page"], w["text"], w["readings"]))
+        if not ok and not w.get("reason"): missed.append((p["page"], w["text"], context))
+        if ok and w.get("reason") == "readDifferently": false.append((p["page"], w["text"], w["readings"]))
 g["report"]("The app's flags", rows)
 books = {}
 for r in rows: books.setdefault(r[0].rsplit("-", 1)[0], []).append(r)

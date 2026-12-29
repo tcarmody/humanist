@@ -20,14 +20,11 @@ public struct PageText: Sendable, Equatable {
         else { return }
         // Only text between the last page marker and this one.
         var before = chapter.startIndex..<marker
-        if let last = chapter.range(
-            of: #"id=["']hu-page-"#, options: [.regularExpression, .backwards], range: before
-        ) {
+        if let last = Self.last(#"id=["']hu-page-"#, in: chapter, before) {
             before = last.upperBound..<marker
         }
-        guard let open = chapter.range(
-            of: #"<p[\s>]"#, options: [.regularExpression, .backwards], range: before
-        ), let close = chapter.range(of: "</p>", range: open.lowerBound..<marker)
+        guard let open = Self.last(#"<p[\s>]"#, in: chapter, before),
+              let close = chapter.range(of: "</p>", range: open.lowerBound..<marker)
         else { return }
         // A heading or picture in between means the paragraph had ended.
         let rest = chapter[close.upperBound..<marker]
@@ -35,6 +32,19 @@ public struct PageText: Sendable, Equatable {
         if rest.isEmpty || rest == "<p>" {
             carriedOver = NSRange(open.lowerBound..<close.upperBound, in: chapter)
         }
+    }
+
+    /// Foundation ignores `.backwards` for regular expressions.
+    private static func last(
+        _ pattern: String, in text: String, _ range: Range<String.Index>
+    ) -> Range<String.Index>? {
+        var found: Range<String.Index>?
+        var rest = range
+        while let next = text.range(of: pattern, options: .regularExpression, range: rest) {
+            found = next
+            rest = next.upperBound..<range.upperBound
+        }
+        return found
     }
 }
 

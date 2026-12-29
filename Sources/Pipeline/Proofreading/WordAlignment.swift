@@ -31,6 +31,7 @@ enum WordAlignment {
             if !added { break }
         }
 
+        pairLeftovers(text, reading, match: &match, used: &used)
         var out = match.map { $0.map { $0..<$0 + 1 } }
         var start = 0
         while start < text.count {
@@ -46,7 +47,7 @@ enum WordAlignment {
                     Array(text[start..<end]), Array(reading[gap.range]),
                     // Words between two matches stand in the same place. At
                     // a loose end they must also look alike.
-                    limit: gap.isClosed ? 1 : 0.6
+                    limit: gap.isClosed && gap.range.count == end - start ? 1 : 0.6
                 ).enumerated() {
                     out[start + offset] = range.map {
                         gap.range.lowerBound + $0.lowerBound..<gap.range.lowerBound + $0.upperBound
@@ -85,6 +86,27 @@ enum WordAlignment {
             above = row
         }
         return runs.sorted { ($0.length, $1.text) > ($1.length, $0.text) }
+    }
+
+    /// Table cells read in another order leave the same words over on both
+    /// sides. Pairs those that are left equally often.
+    private static func pairLeftovers(
+        _ text: [String], _ reading: [String], match: inout [Int?], used: inout [Bool]
+    ) {
+        let missing = Dictionary(
+            grouping: text.indices.filter { match[$0] == nil && !text[$0].isEmpty },
+            by: { text[$0] }
+        )
+        let spare = Dictionary(
+            grouping: reading.indices.filter { !used[$0] }, by: { reading[$0] }
+        )
+        for (word, places) in missing {
+            guard let found = spare[word], found.count == places.count else { continue }
+            for (t, r) in zip(places, found) {
+                match[t] = r
+                used[r] = true
+            }
+        }
     }
 
     /// The unused words of the reading that stand where the gap is.
@@ -162,10 +184,13 @@ enum WordAlignment {
         return out
     }
 
-    /// 0 for the same word, 1 for words with nothing in common.
+    /// 0 for the same word, 1 for words with nothing in common. In numbers,
+    /// letters count as the digits they look like: "roo6" is close to 1906.
     static func difference(_ a: String, _ b: String) -> Double {
         if a == b { return 0 }
-        let a = Array(a), b = Array(b)
+        let isNumber = a.contains(where: \.isNumber) || b.contains(where: \.isNumber)
+        let a = isNumber ? a.map { digitLike[$0] ?? $0 } : Array(a)
+        let b = isNumber ? b.map { digitLike[$0] ?? $0 } : Array(b)
         guard !a.isEmpty, !b.isEmpty else { return 1 }
         var row = Array(0...b.count)
         for i in 1...a.count {
@@ -179,4 +204,9 @@ enum WordAlignment {
         }
         return Double(row[b.count]) / Double(max(a.count, b.count))
     }
+
+    private static let digitLike: [Character: Character] = [
+        "o": "0", "i": "1", "l": "1", "r": "1", "j": "1", "s": "5",
+        "z": "2", "g": "9", "q": "9", "b": "6",
+    ]
 }

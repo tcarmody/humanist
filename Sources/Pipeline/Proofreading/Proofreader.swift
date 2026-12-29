@@ -68,6 +68,12 @@ public struct Proofreader: Sendable {
     public struct PageReading: Sendable {
         let vision: [[ReadWord]]
         let second: [[ReadWord]]?
+
+        /// The height of an ordinary word, as a share of the page's.
+        public var wordHeight: CGFloat? {
+            let heights = (vision + (second ?? [])).joined().map(\.box.height).sorted()
+            return heights.isEmpty ? nil : heights[heights.count / 2]
+        }
     }
 
     public func read(_ scan: CGImage, languages: [BCP47]) async throws -> PageReading {
@@ -91,7 +97,7 @@ public struct Proofreader: Sendable {
     }
 
     /// The text agrees with Vision this often only when it came from Vision.
-    private static let ownReading = 0.985
+    private static let ownReading = 0.975
 
     static func doubts(
         in markup: String, ranges: [NSRange], carriedOver: NSRange? = nil,
@@ -103,12 +109,20 @@ public struct Proofreader: Sendable {
         guard !words.isEmpty else { return [] }
         let keys = words.map { PageWords.key($0.text) }
         let a = Reading(vision, for: keys)
-        let b = second.map { Reading($0, for: keys) }
+        let b = second.map { lines in
+            // Place on the page says best which words belong together. Only
+            // words Vision missed are looked up by their order.
+            let inOrder = Reading(lines, for: keys).words
+            let onPage = PlacedWords(lines)
+            return keys.indices.map { i in
+                a.words[i].map { onPage.word(at: $0.pieces, for: keys[i]) } ?? inOrder[i]
+            }
+        }
 
         // The start of a paragraph from the page before isn't on this scan,
         // and neither is the end of one that runs on to the next.
         let agrees = keys.indices.map { i in
-            !keys[i].isEmpty && (a.words[i]?.key == keys[i] || b?.words[i]?.key == keys[i])
+            !keys[i].isEmpty && (a.words[i]?.key == keys[i] || b?[i]?.key == keys[i])
         }
         let body = before.count..<(before.count + (own.first?.count ?? 0))
         let onScan = Self.onScan(agrees, before: before.count, body: body)
@@ -121,23 +135,23 @@ public struct Proofreader: Sendable {
         return words.indices.compactMap { i in
             let word = words[i], key = keys[i]
             guard !key.isEmpty, onScan(i) else { return nil }
-            let others = [a.words[i], b?.words[i]].compactMap(\.self)
+            let others = [a.words[i], b?[i]].compactMap(\.self)
             let different = others.filter { $0.key != key }
-            let known = isKnown(word.text) || key.contains(where: \.isNumber)
+            let isNumber = key.contains(where: \.isNumber)
+            let known = isNumber || isKnown(word.text)
 
             let isRead: Bool
             if different.isEmpty {
                 isRead = false
-            } else if different.count == 2 || b == nil {
+            } else if different.count == 2 || b == nil || !known {
                 isRead = true
-            } else if isVisionsText {
-                // Vision only repeats itself, so the other reader decides,
-                // unless it made a sound word into nonsense.
-                isRead = !known || key.contains(where: \.isNumber)
-                    || different.contains { isKnown($0.text) }
+            } else if b?[i].map({ $0.key != key }) == true {
+                // Only the second reader differs. For numbers there is no
+                // other check. Otherwise it counts when the text is Vision's
+                // own, unless it made a sound word into nonsense.
+                isRead = isNumber || (isVisionsText && different.contains { isKnown($0.text) })
             } else {
-                // Two of three independent readings agree with the text.
-                isRead = !known
+                isRead = false
             }
             guard isRead || !known else { return nil }
             var readings: [String] = []
@@ -146,7 +160,7 @@ public struct Proofreader: Sendable {
             }
             return DoubtfulWord(
                 text: word.text, range: word.range,
-                box: a.words[i]?.box ?? b?.words[i]?.box,
+                box: a.words[i]?.box ?? b?[i]?.box,
                 readings: readings.sorted { isKnown($0) && !isKnown($1) },
                 reason: isRead ? .readDifferently : .notInDictionary,
                 canReplace: word.isWhole
@@ -171,8 +185,13 @@ public struct Proofreader: Sendable {
     }
 
     /// One reading of the page, laid against the words of the text.
-    private struct Reading {
-        struct Word { var text: String, key: String, box: CGRect }
+    fileprivate struct Reading {
+        struct Word {
+            var text: String, key: String
+            /// One box, or two when the word is broken over a line.
+            var pieces: [CGRect]
+            var box: CGRect { pieces[0] }
+        }
         /// What it has in place of each word of the text.
         let words: [Word?]
 
@@ -183,7 +202,7 @@ public struct Proofreader: Sendable {
                 return read[range].dropFirst().reduce(into: first) {
                     $0.text += " " + $1.text
                     $0.key += $1.key
-                    $0.box = $0.box.union($1.box)
+                    $0.pieces += $1.pieces
                 }
             }
         }
@@ -195,17 +214,18 @@ public struct Proofreader: Sendable {
             for l in lines.indices {
                 for w in lines[l].indices {
                     var word = lines[l][w]
+                    var pieces = [word.box]
                     if w == lines[l].count - 1, word.text.last == "-",
                        let next = lineBelow(l, in: lines),
                        let rest = lines[next].first,
                        rest.text.first?.isLowercase == true {
-                        // The box stays on the first half.
+                        pieces.append(rest.box)
                         word.text = word.text.dropLast() + rest.text
                         lines[next].removeFirst()
                     }
                     let parts = PageWords.split(word.text)
                     for part in parts {
-                        out.append(Word(text: part, key: PageWords.key(part), box: word.box))
+                        out.append(Word(text: part, key: PageWords.key(part), pieces: pieces))
                     }
                 }
             }
@@ -228,5 +248,80 @@ public struct Proofreader: Sendable {
         private static func bounds(_ line: [ReadWord]) -> CGRect {
             line.dropFirst().reduce(line[0].box) { $0.union($1.box) }
         }
+    }
+
+    /// A reading's words by where they stand.
+    private struct PlacedWords {
+        private let words: [ReadWord]
+
+        init(_ lines: [[ReadWord]]) { words = Array(lines.joined()) }
+
+        /// What stands at `places`. Nil when there's nothing there, or only
+        /// part of the word.
+        func word(at places: [CGRect], for key: String) -> Reading.Word? {
+            let around = places.map { place in
+                words.filter { Self.overlap($0.box, place, margin: 0.6) > 0 }
+                    .sorted { $0.box.minX < $1.box.minX }
+            }
+            func found(_ text: String) -> Reading.Word {
+                Reading.Word(text: text, key: PageWords.key(text), pieces: places)
+            }
+            let nearby = around.joined().flatMap { Self.parts($0.text) }
+            if let same = nearby.first(where: { PageWords.key($0) == key }) { return found(same) }
+
+            let inside = zip(around, places).map { near, place in
+                near.filter { Self.overlap($0.box, place, margin: 0) > 0.4 }
+            }
+            let hits = Array(inside.joined())
+            guard !hits.isEmpty else { return nil }
+            let whole = inside.map { $0.map(\.text).joined(separator: " ") }
+                .enumerated().map { i, text in
+                    // Both halves of a broken word, without the hyphen.
+                    i + 1 < inside.count && text.hasSuffix("-") ? String(text.dropLast()) : text
+                }.joined()
+            let joined = PageWords.split(whole).joined(separator: " ")
+            let joinedKey = PageWords.key(joined)
+            if joinedKey == key { return found(joined) }
+            // Glued to its neighbours, or cut short.
+            let width = hits.map(\.box.width).reduce(0, +)
+            let expected = places.map(\.width).reduce(0, +)
+            if joinedKey.contains(key), width > expected * 1.2 { return found(joined).asRead(key) }
+            if key.contains(joinedKey), width < expected * 0.8 { return nil }
+
+            return ([joined] + hits.flatMap { Self.parts($0.text) })
+                .map(found).filter { !$0.key.isEmpty }
+                .min {
+                    WordAlignment.difference($0.key, key) < WordAlignment.difference($1.key, key)
+                }
+        }
+
+        /// The share of the narrower box that the other covers, when both
+        /// are on the same line. `margin` widens `place`, in line heights.
+        private static func overlap(
+            _ box: CGRect, _ place: CGRect, margin: CGFloat
+        ) -> CGFloat {
+            let place = place.insetBy(dx: -margin * place.height, dy: 0)
+            let up = min(box.maxY, place.maxY) - max(box.minY, place.minY)
+            let across = min(box.maxX, place.maxX) - max(box.minX, place.minX)
+            guard up > 0.4 * min(box.height, place.height), across > 0 else { return 0 }
+            return across / max(min(box.width, place.width), .ulpOfOne)
+        }
+
+        /// The word, and its parts if punctuation glues several together.
+        private static func parts(_ text: String) -> [String] {
+            PageWords.split(text).flatMap { word -> [String] in
+                let parts = word.split { !$0.isLetter && !$0.isNumber && $0 != "'" && $0 != "\u{2019}" }
+                return parts.count > 1 ? [word] + parts.map(String.init) : [word]
+            }
+        }
+    }
+}
+
+extension Proofreader.Reading.Word {
+    /// The same place, counted as agreeing with `key`.
+    fileprivate func asRead(_ key: String) -> Self {
+        var word = self
+        word.key = key
+        return word
     }
 }

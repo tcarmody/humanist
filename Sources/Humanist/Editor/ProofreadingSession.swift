@@ -93,6 +93,9 @@ final class ProofreadingSession: ObservableObject {
         return items[itemIndex].word
     }
 
+    /// Sets the zoom, so that it stays the same for the whole page.
+    var wordHeight: CGFloat? { reading?.wordHeight }
+
     var pdfPageNumber: Int { pages[pageIndex].pdfPage + 1 }
     var checkedCount: Int {
         pages.filter { page in
@@ -107,14 +110,20 @@ final class ProofreadingSession: ObservableObject {
         guard NSMaxRange(word.range) <= markup.length else { return ("", "") }
         let from = max(0, word.range.location - 400)
         let end = min(markup.length, NSMaxRange(word.range) + 400)
-        return (
-            String(Self.plain(markup.substring(
-                with: NSRange(location: from, length: word.range.location - from)
-            ), cutAtStart: true).suffix(90)),
-            String(Self.plain(markup.substring(
-                with: NSRange(location: NSMaxRange(word.range), length: end - NSMaxRange(word.range))
-            ), cutAtStart: false).prefix(90))
-        )
+        var before = Self.plain(markup.substring(
+            with: NSRange(location: from, length: word.range.location - from)
+        ), cutAtStart: true)
+        var after = Self.plain(markup.substring(
+            with: NSRange(location: NSMaxRange(word.range), length: end - NSMaxRange(word.range))
+        ), cutAtStart: false)
+        // Cut between words.
+        if before.count > 90 {
+            before = "… " + before.suffix(90).drop { $0 != " " }.dropFirst()
+        }
+        if after.count > 90, let space = after.prefix(90).lastIndex(of: " ") {
+            after = after[..<space] + " …"
+        }
+        return (before, after)
     }
 
     /// Other readings first, then the dictionary's guesses.

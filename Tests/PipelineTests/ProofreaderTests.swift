@@ -181,10 +181,37 @@ final class ProofreaderTests: XCTestCase {
 
     func test_without_a_second_reader_the_text_is_checked_against_vision() {
         let found = doubts(
-            "<p>The ship left port in May with forty hip on board.</p>",
-            vision: reading("The ship left port in May with forty men on board."), second: nil
+            "<p>The ship left port in May with forty hip on board and sailed home.</p>",
+            vision: reading("The ship left port in May with forty men on board and sailed home."),
+            second: nil
         )
         XCTAssertEqual(found.map(\.text), ["hip"])
+    }
+
+    func test_table_cells_in_another_order_keep_their_own_place() {
+        let lines = reading("1901 25 left 31", "1902 26 port 32")
+        let found = doubts(
+            "<p>1901 1902</p><p>25 26</p><p>left port</p><p>31 32</p>",
+            vision: lines, second: reading("1901 28 left 31", "1902 26 port 32")
+        )
+        XCTAssertEqual(found.map(\.text), ["25"])
+        XCTAssertEqual(found.first?.readings, ["28"])
+        XCTAssertEqual(found.first?.box?.minX ?? 0, 0.18, accuracy: 0.001)
+    }
+
+    func test_a_neighbour_glued_on_by_the_second_reader_is_no_doubt() {
+        var second = reading("The ship left port in May with forty men.")
+        second[0][2] = ReadWord(text: "left,port", box: second[0][2].box.union(second[0][3].box))
+        second[0].remove(at: 3)
+        XCTAssertEqual(doubts(
+            "<p>The ship left port in May with forty men.</p>",
+            vision: reading("The ship left port in May with forty men."), second: second
+        ), [])
+    }
+
+    func test_letters_in_place_of_digits_are_close_to_the_number() {
+        XCTAssertLessThan(WordAlignment.difference("roo6", "1906"), 0.3)
+        XCTAssertGreaterThan(WordAlignment.difference("room", "1906"), 0.6)
     }
 
     func test_a_paragraph_that_runs_over_a_page_is_checked_on_both() {
@@ -215,7 +242,6 @@ final class ProofreaderTests: XCTestCase {
     /// HUMANIST_PROOF_IMAGES to a folder of page images and
     /// HUMANIST_PROOF_OUT to a file for the result. HUMANIST_PROOF_TEXT
     /// may name a JSON file of page name to text from another engine.
-    @MainActor
     func test_probe_on_scans() async throws {
         let env = ProcessInfo.processInfo.environment
         guard let folder = env["HUMANIST_PROOF_IMAGES"], let out = env["HUMANIST_PROOF_OUT"]

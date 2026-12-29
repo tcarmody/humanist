@@ -12,12 +12,15 @@ struct ProofreadingSheet: View {
         VStack(spacing: 0) {
             header
             Divider()
-            ScanView(image: session.image, box: session.current?.box)
+            ScanView(
+                image: session.image, box: session.current?.box, wordHeight: session.wordHeight
+            )
                 .frame(minHeight: 240, maxHeight: .infinity)
                 .overlay { if session.phase == .reading { ProgressView("Reading the page…") } }
             Divider()
             detail
-                .frame(maxWidth: .infinity, minHeight: 190, alignment: .topLeading)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .frame(height: 165, alignment: .topLeading)
                 .padding(16)
             Divider()
             footer
@@ -170,13 +173,14 @@ struct ProofreadingSheet: View {
 private struct ScanView: View {
     let image: CGImage?
     let box: CGRect?
+    let wordHeight: CGFloat?
 
     var body: some View {
         GeometryReader { space in
             if let image {
                 let view = ScanCrop(
                     page: CGSize(width: image.width, height: image.height),
-                    box: box, view: space.size
+                    box: box, wordHeight: wordHeight, view: space.size
                 )
                 ZStack(alignment: .topLeading) {
                     if let part = image.cropping(to: view.crop) {
@@ -211,10 +215,10 @@ struct ScanCrop: Equatable {
     /// The word on screen, inside `shown`.
     let mark: CGRect?
 
-    /// Printed letters come out about this tall.
+    /// An ordinary word comes out about this tall.
     private static let lineHeight: CGFloat = 30
 
-    init(page: CGSize, box: CGRect?, view: CGSize) {
+    init(page: CGSize, box: CGRect?, wordHeight: CGFloat? = nil, view: CGSize) {
         let whole = min(view.width / page.width, view.height / page.height)
         guard let box, box.height > 0, view.width > 0, view.height > 0 else {
             crop = CGRect(origin: .zero, size: page)
@@ -226,7 +230,7 @@ struct ScanCrop: Equatable {
             x: box.minX * page.width, y: (1 - box.maxY) * page.height,
             width: box.width * page.width, height: box.height * page.height
         )
-        let scale = max(whole, min(3, Self.lineHeight / word.height))
+        let scale = max(whole, min(3, Self.lineHeight / ((wordHeight ?? box.height) * page.height)))
         let size = CGSize(
             width: min(page.width, view.width / scale),
             height: min(page.height, view.height / scale)

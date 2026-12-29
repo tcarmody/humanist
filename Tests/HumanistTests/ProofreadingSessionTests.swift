@@ -65,7 +65,7 @@ final class ProofreadingSessionTests: XCTestCase {
     ]
 
     /// Vision reads what the text has; the other reader what was printed.
-    private static func lines(_ text: String) -> [[ReadWord]] {
+    nonisolated private static func lines(_ text: String) -> [[ReadWord]] {
         [text.split(separator: " ").enumerated().map {
             ReadWord(text: String($1), box: CGRect(
                 x: Double($0) * 0.06, y: 0.8, width: 0.05, height: 0.02
