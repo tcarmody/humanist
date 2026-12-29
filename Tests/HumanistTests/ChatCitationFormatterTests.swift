@@ -27,6 +27,16 @@ final class ChatCitationFormatterTests: XCTestCase {
         )
     }
 
+    func test_chicago_cites_pdf_by_page() {
+        let citation = BookChatCitation(
+            chapterIndex: 41, title: "Scan", resourceID: "",
+            bookEpubURL: URL(fileURLWithPath: "/tmp/scan.pdf"),
+            bookTitle: "Scan", paragraphIndex: 2
+        )
+        let formatted = ChatCitationFormatter.format(citation: citation, entry: nil)
+        XCTAssertEqual(formatted, "*Scan*, p. 42.")
+    }
+
     func test_chicago_without_author_uses_title_only() {
         let citation = BookChatCitation(
             chapterIndex: 0,

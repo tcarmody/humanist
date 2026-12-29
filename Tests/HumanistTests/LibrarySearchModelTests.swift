@@ -100,6 +100,80 @@ final class LibrarySearchModelTests: XCTestCase {
         XCTAssertNil(search.failure)
     }
 
+    // MARK: - Chat's find_text tool
+
+    private func findText(
+        _ json: String, scope: Set<URL>? = nil, excluded: Set<URL> = [],
+        registry: LibraryChatTools.TurnBookRegistry = .init()
+    ) async throws -> (text: String, hits: [LibraryEmbeddingIndex.Hit]) {
+        try await LibraryChatTools.findText(
+            inputJSON: Data(json.utf8), entries: library.entries,
+            scope: scope, excluded: excluded, registry: registry,
+            search: search, maxParaChars: 4_000
+        )
+    }
+
+    func test_findTextReturnsCitablePassages() async throws {
+        _ = try addBook("other", "An act of speech.")
+        let id = try addBook("austin", "Every speech act counts.")
+        await search.update()
+        let registry = LibraryChatTools.TurnBookRegistry()
+        _ = registry.index(
+            for: URL(fileURLWithPath: "/tmp/earlier.epub"), title: "Earlier", author: nil
+        )
+        let found = try await findText(#"{"query": "\"speech act\""}"#, registry: registry)
+        let hit = try XCTUnwrap(found.hits.first)
+        XCTAssertEqual(found.hits.count, 1)
+        XCTAssertEqual(hit.epubURL, library.entries.first { $0.id == id }?.epubURL)
+        XCTAssertEqual(hit.text, "Every speech act counts.")
+        XCTAssertTrue(found.text.contains(
+            "[book:1 chapter:\(hit.chapterIdx) para:\(hit.paragraphIdx)]"
+        ), found.text)
+        XCTAssertTrue(found.text.contains("matches 1 paragraphs in 1 books"), found.text)
+    }
+
+    func test_findTextMatchesWholeWordsOnly() async throws {
+        _ = try addBook("a", "An introduction.")
+        await search.update()
+        let found = try await findText(#"{"query": "intro"}"#)
+        XCTAssertTrue(found.hits.isEmpty)
+    }
+
+    func test_findTextHonoursScopeExclusionsAndBook() async throws {
+        let a = try addBook("a", "whale")
+        let b = try addBook("b", "whale")
+        await search.update()
+        func url(_ id: UUID) -> URL { library.entries.first { $0.id == id }!.epubURL }
+
+        let scoped = try await findText(#"{"query": "whale"}"#, scope: [url(a)])
+        XCTAssertEqual(scoped.hits.map(\.bookTitle), ["a"])
+        let excluding = try await findText(#"{"query": "whale"}"#, excluded: [url(a)])
+        XCTAssertEqual(excluding.hits.map(\.bookTitle), ["b"])
+
+        let registry = LibraryChatTools.TurnBookRegistry()
+        _ = registry.index(for: url(b), title: "b", author: nil)
+        let one = try await findText(#"{"query": "whale", "book": 0}"#, registry: registry)
+        XCTAssertEqual(one.hits.map(\.bookTitle), ["b"])
+        let past = try await findText(
+            #"{"query": "whale", "book": 0, "offset": 1}"#, registry: registry
+        )
+        XCTAssertTrue(past.hits.isEmpty)
+        do {
+            _ = try await findText(#"{"query": "whale", "book": 7}"#, registry: registry)
+            XCTFail("Unknown book should be an error the model can read")
+        } catch {}
+    }
+
+    func test_findTextSaysWhenBooksWerentCovered() async throws {
+        let broken = tempDir.appendingPathComponent("broken.epub")
+        try Data("not a zip".utf8).write(to: broken)
+        library.recordConversion(epubURL: broken, title: "broken", languages: [])
+        await search.update()
+        let found = try await findText(#"{"query": "whale"}"#)
+        XCTAssertTrue(found.text.contains("found no matching paragraphs"))
+        XCTAssertTrue(found.text.contains("1 books in the library couldn't be searched"), found.text)
+    }
+
     func test_queuedJumpIsTakenOnce() {
         let url = tempDir.appendingPathComponent("book.epub")
         let jump = OpenRouter.PassageJump(

@@ -171,6 +171,11 @@ struct ChatCitationFormatter {
         }
         let title = entry?.title ?? citation.bookTitle ?? "Untitled book"
         parts.append("*\(title)*")
+        if citation.bookEpubURL?.pathExtension.lowercased() == "pdf" {
+            // A PDF's "chapter" is its page.
+            parts.append("p. \(citation.chapterIndex + 1)")
+            return parts.joined(separator: ", ") + "."
+        }
         // Chapter — use chapter title when present; falls back to
         // numbered ("ch. N", 1-based). The user-visible numbering
         // matches how the chip surfaces in the chat.
