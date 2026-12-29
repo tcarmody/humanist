@@ -542,6 +542,17 @@ public actor PDFToEPUBPipeline {
         Self.shouldPreferTesseract(for: languages) ? nil : documentReader
     }
 
+    /// The lines and tables of a scanned page with the raised numbers of
+    /// its notes written in, when the engine can say where words stand.
+    nonisolated func markingNotes(
+        _ observations: [TextObservation], tables: [PageTable],
+        in image: CGImage, engine: any OCREngine, hints: OCRHints
+    ) async -> (observations: [TextObservation], tables: [PageTable]) {
+        guard let reader = engine as? any WordReader else { return (observations, tables) }
+        return await NoteMarkFinder(reader: reader, hints: hints)
+            .mark(observations, tables: tables, in: image)
+    }
+
     /// The tables on a scanned page.
     nonisolated func readTables(
         in image: CGImage, languages: [BCP47], observations: [TextObservation]
@@ -572,13 +583,18 @@ public actor PDFToEPUBPipeline {
         let observations = try await engine.recognize(
             image: image, hints: hints
         ).observations
+        let marked = await markingNotes(
+            observations,
+            tables: await readTables(
+                in: image, languages: languages, observations: observations
+            ),
+            in: image, engine: engine, hints: hints
+        )
         let page = PageObservations(
             pageIndex: pageIndex,
             pageBounds: CGSize(width: image.width, height: image.height),
-            observations: observations,
-            tables: await readTables(
-                in: image, languages: languages, observations: observations
-            )
+            observations: marked.observations,
+            tables: marked.tables
         )
         let reflowed = Self.reflow(pageResults: [page], dropsRunningHeads: false)
         return SinglePageResult(

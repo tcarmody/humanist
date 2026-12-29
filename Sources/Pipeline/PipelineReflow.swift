@@ -61,7 +61,7 @@ extension PDFToEPUBPipeline {
                 return drop.contains(key) ? nil : obs
             }
             let pageNotes = PageNotes(
-                PageTable.prose(in: kept, tables: page.tables)
+                PageTable.prose(in: kept, tables: page.tables), tables: page.tables
             )
             let linked = pageNotes.link(
                 in: PageTable.reflow(

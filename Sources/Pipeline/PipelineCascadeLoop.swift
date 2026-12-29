@@ -79,14 +79,20 @@ extension PDFToEPUBPipeline {
                 pdf: pdf, pageIndex: i, pageImage: image,
                 textObservations: observations
             )
-            page = PageObservations(
-                pageIndex: i,
-                pageBounds: CGSize(width: image.width, height: image.height),
-                observations: observations,
+            let marked = await markingNotes(
+                observations,
                 tables: await readTables(
                     in: image, languages: options.languages,
                     observations: observations
-                )
+                ),
+                in: image, engine: localEngine(for: hints.languages).engine,
+                hints: hints
+            )
+            page = PageObservations(
+                pageIndex: i,
+                pageBounds: CGSize(width: image.width, height: image.height),
+                observations: marked.observations,
+                tables: marked.tables
             )
             confidence = result.meanConfidence
         }

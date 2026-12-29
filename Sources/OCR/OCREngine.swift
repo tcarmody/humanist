@@ -132,7 +132,8 @@ public struct ReadWord: Sendable, Equatable {
     }
 }
 
-/// An engine that can say where each word stands, for proofreading.
+/// An engine that can say where each word stands, for proofreading and
+/// for finding what stands beside a word.
 public protocol WordReader: Sendable {
     /// The words of each line, left to right.
     func readWords(image: CGImage, hints: OCRHints) async throws -> [[ReadWord]]

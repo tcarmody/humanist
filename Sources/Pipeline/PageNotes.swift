@@ -4,8 +4,10 @@ import Document
 import OCR
 
 /// Finds the footnotes on a page that has no layout regions, by the mark
-/// that opens each one (`*`, `†`, `‡`, `§` or `¶`) near the foot of the
-/// page. Numbered notes are not recognised and stay in the text.
+/// that opens each one near the foot of the page or right under a table:
+/// `*`, `†`, `‡`, `§`, `¶` or a number. A number counts only when the text
+/// has it as a superscript, which `NoteMarkFinder` writes. Numbered lists
+/// and lines that happen to start with a figure stay as they are.
 ///
 /// No line is ever lost. A note whose mark also appears in the text
 /// becomes a linked footnote, and any other stays as a paragraph.
@@ -31,15 +33,27 @@ struct PageNotes {
     let body: [TextObservation]
     private let notes: [Note]
 
-    init(_ observations: [TextObservation]) {
+    init(_ observations: [TextObservation], tables: [PageTable] = []) {
+        let raised = Self.raisedNumbers(
+            in: observations.map(\.text) + tables.flatMap(\.texts)
+        )
+        func opening(of line: TextObservation) -> (mark: String, words: String)? {
+            if let numbered = Self.numberedOpening(of: line.text),
+               raised.contains(numbered.number) {
+                return (String(numbered.number), numbered.words)
+            }
+            return Self.opening(of: line.text)
+        }
         var notes: [Note] = []
         var taken: Set<Int> = []
         for (index, line) in Self.rows(of: observations).joined() {
-            guard line.box.midY < Self.zone, !line.isCodeLine else { continue }
-            if let (mark, words) = Self.opening(of: line.text) {
+            guard !line.isCodeLine else { continue }
+            let isAtFoot = line.box.midY < Self.zone
+            if let (mark, words) = opening(of: line),
+               isAtFoot || tables.contains(where: { $0.isRightAbove(line, mark: mark) }) {
                 notes.append(Note(mark: mark, words: words, lines: [line], box: line.box))
                 taken.insert(index)
-            } else if let owner = notes.lastIndex(where: { Self.continues($0.box, $0.lines, line) }) {
+            } else if isAtFoot, let owner = notes.lastIndex(where: { Self.continues($0.box, $0.lines, line) }) {
                 notes[owner].words = Dehyphenation.join(notes[owner].words, line.text)
                 notes[owner].lines.append(line)
                 notes[owner].box = notes[owner].box.union(line.box)
@@ -83,6 +97,57 @@ struct PageNotes {
         return (mark, words)
     }
 
+    // MARK: - Numbers
+
+    /// "1 See above", "1. See above" or "¹See above".
+    static func numberedOpening(of text: String) -> (number: Int, words: String)? {
+        guard let (marker, words) = FootnoteLinker.splitMarkerAndBody(text),
+              let number = Int(String(marker.map(plain))),
+              words.contains(where: \.isLetter) else { return nil }
+        return (number, words)
+    }
+
+    private static let superscripts = Array("⁰¹²³⁴⁵⁶⁷⁸⁹")
+
+    /// A superscript digit as an ordinary one; anything else as it is.
+    static func plain(_ character: Character) -> Character {
+        superscripts.firstIndex(of: character).map { Character(String($0)) } ?? character
+    }
+
+    /// A number in superscript digits.
+    static func raised(_ number: Int) -> String {
+        String(String(number).compactMap { $0.wholeNumberValue.map { superscripts[$0] } })
+    }
+
+    /// The word without the punctuation that closes it.
+    static func withoutClosing(_ word: String) -> String {
+        var word = word
+        while let last = word.last, ".,;:!?)]}'’\"”".contains(last) { word.removeLast() }
+        return word
+    }
+
+    /// The superscript numbers that stand after a word. The one that opens
+    /// a note stands before one.
+    private static func raisedNumbers(in texts: [String]) -> Set<Int> {
+        var out: Set<Int> = []
+        for text in texts {
+            var digits = "", isAfterWord = false
+            var last: Character = " "
+            for character in text + " " {
+                if superscripts.contains(character) {
+                    if digits.isEmpty { isAfterWord = !last.isWhitespace }
+                    digits.append(plain(character))
+                } else {
+                    if isAfterWord, let number = Int(digits) { out.insert(number) }
+                    digits = ""
+                    isAfterWord = false
+                }
+                last = character
+            }
+        }
+        return out
+    }
+
     /// True for a line just below the note, in the same column.
     private static func continues(
         _ box: CGRect, _ lines: [TextObservation], _ next: TextObservation
@@ -104,7 +169,8 @@ struct PageNotes {
         let counts = Dictionary(notes.map { ($0.mark, 1) }, uniquingKeysWith: +)
         let parsed = notes.filter { counts[$0.mark] == 1 }.map {
             FootnoteLinker.Parsed(
-                marker: $0.mark, body: $0.words, id: "fn-p\(pageIndex)-\($0.mark)"
+                marker: $0.mark, body: $0.words, id: "fn-p\(pageIndex)-\($0.mark)",
+                sign: Int($0.mark).map(Self.raised)
             )
         }
         var linked: Set<String> = []
