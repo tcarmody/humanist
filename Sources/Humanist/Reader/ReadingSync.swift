@@ -224,7 +224,7 @@ actor ReadingSync {
                 if !isDone { failed.insert(key) }
             }
         }
-        unsent.withLock { $0.formUnion(failed) }
+        unsent.withLock { [failed] in $0.formUnion(failed) }
         guard !arrived.isEmpty else { return }
         Task { @MainActor [arrived] in
             NotificationCenter.default.post(
