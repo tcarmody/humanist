@@ -8,10 +8,6 @@ public struct ScanPictureDetector: Sendable {
 
     public init() {}
 
-    /// Largest share of the page's text that may lie inside a picture.
-    /// Labels are a small part of it; an area with more is a text block.
-    static let maxFractionOfPageTextInside: CGFloat = 0.3
-
     /// Picture boxes on `pageImage`, normalized to [0,1] from the bottom
     /// left. `textObservations` are the lines recognized on the page.
     public func detect(
@@ -23,46 +19,10 @@ public struct ScanPictureDetector: Sendable {
         ).pictures()
     }
 
-    // MARK: - Telling a picture from a piece of text
-
     /// Side of the longest edge, in pixels, that pages are measured at.
     static let measuringSize = 1000
     /// A mark is ink when it is darker than this share of the paper.
     static let inkLevel = 0.7
-    /// Least part of a picture's area that must be ink outside the text.
-    static let minPictureInk = 0.02
-    /// Least share of a region's ink that must lie outside the text.
-    static let minPictureShareOfInk = 0.5
-
-    /// True when `box` holds a drawing or photo: enough of its ink lies
-    /// outside the lines of text.
-    static func holdsPicture(
-        _ box: CGRect, page: GrayPage, text: [CGRect]
-    ) -> Bool {
-        let columns = page.columns(box), rows = page.rows(box)
-        guard !columns.isEmpty, !rows.isEmpty else { return false }
-        let lines = text.map(roomy).filter { $0.intersects(box) }
-            .map { (columns: page.columns($0), rows: page.rows($0)) }
-        var ink = 0, pictureInk = 0
-        for y in rows {
-            let here = lines.filter { $0.rows.contains(y) }
-            for x in columns where page.isInk(x: x, y: y) {
-                ink += 1
-                if !here.contains(where: { $0.columns.contains(x) }) {
-                    pictureInk += 1
-                }
-            }
-        }
-        let area = Double(columns.count * rows.count)
-        return Double(pictureInk) >= area * minPictureInk
-            && Double(pictureInk) >= Double(ink) * minPictureShareOfInk
-    }
-
-    /// A line's box with room for a tilted line, because recognized boxes
-    /// hug the letters.
-    static func roomy(_ line: CGRect) -> CGRect {
-        line.insetBy(dx: -0.01, dy: -max(0.003, line.height * 0.25))
-    }
 
     /// A small gray copy of a page, top row first.
     struct GrayPage {

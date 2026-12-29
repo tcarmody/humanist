@@ -2,33 +2,8 @@ import CoreGraphics
 import XCTest
 @testable import Layout
 
-/// Pictures are the large inked areas that the lines of text don't explain.
+/// Pictures are the large marks on a page that aren't lines of text.
 final class ScanPictureDetectorTests: XCTestCase {
-
-    private let region = CGRect(x: 0.2, y: 0.2, width: 0.6, height: 0.6)
-    private let lines = (0..<6).map {
-        CGRect(x: 0.1, y: 0.22 + CGFloat($0) * 0.1, width: 0.8, height: 0.04)
-    }
-
-    func test_cropOfTextIsNotAPicture() {
-        XCTAssertFalse(holdsPicture(ink: lines, text: lines))
-    }
-
-    func test_blankPaperIsNotAPicture() {
-        XCTAssertFalse(holdsPicture(ink: [], text: []))
-    }
-
-    func test_drawingWithALabelIsAPicture() {
-        let drawing = CGRect(x: 0.25, y: 0.35, width: 0.5, height: 0.4)
-        XCTAssertTrue(holdsPicture(ink: [drawing, lines[0]], text: [lines[0]]))
-    }
-
-    func test_inkIsJudgedAgainstYellowedPaper() {
-        XCTAssertFalse(holdsPicture(ink: lines, text: lines, paper: 190))
-        XCTAssertFalse(holdsPicture(ink: [], text: [], paper: 190))
-    }
-
-    // MARK: - Finding whole pictures
 
     private let prose = (0..<8).map {
         CGRect(x: 0.1, y: 0.05 + CGFloat($0) * 0.04, width: 0.8, height: 0.02)
@@ -43,14 +18,22 @@ final class ScanPictureDetectorTests: XCTestCase {
         XCTAssertEqual(find(ink: prose, text: prose), [])
     }
 
-    func test_loosePartsOfADrawingAreOnePicture() {
-        let parts = stride(from: 0.2, to: 0.8, by: 0.05).flatMap { x in
-            stride(from: 0.5, to: 0.9, by: 0.05).map { y in
-                CGRect(x: x, y: y, width: 0.035, height: 0.035)
+    func test_looseMarksOfADrawingAreOnePicture() {
+        let marks = stride(from: 0.2, to: 0.8, by: 0.06).flatMap { x in
+            stride(from: 0.5, to: 0.86, by: 0.06).map { y in
+                CGRect(x: x, y: y, width: 0.045, height: 0.045)
             }
         }
-        assertFinds([CGRect(x: 0.2, y: 0.5, width: 0.585, height: 0.385)],
-                    ink: parts + prose, text: prose)
+        assertFinds([CGRect(x: 0.2, y: 0.5, width: 0.585, height: 0.345)],
+                    ink: marks + prose, text: prose)
+    }
+
+    func test_drawingsWithOnlyLabelsBetweenThemAreOnePicture() {
+        let left = CGRect(x: 0.2, y: 0.5, width: 0.2, height: 0.3)
+        let right = CGRect(x: 0.5, y: 0.5, width: 0.2, height: 0.3)
+        let label = CGRect(x: 0.44, y: 0.6, width: 0.02, height: 0.02)
+        assertFinds([left.union(right)], ink: [left, right, label] + prose,
+                    text: prose + [label])
     }
 
     func test_picturesWithACaptionBetweenThemStayApart() {
@@ -85,11 +68,60 @@ final class ScanPictureDetectorTests: XCTestCase {
         XCTAssertEqual(find(ink: prose + frame + [shadow], text: prose), [])
     }
 
+    func test_columnRuleIsNotPartOfThePictureBesideIt() {
+        let rule = CGRect(x: 0.798, y: 0.02, width: 0.003, height: 0.96)
+        assertFinds([photo], ink: [photo, rule] + prose, text: prose)
+    }
+
+    func test_unreadTableIsNotAPicture() {
+        // Rules broken into strokes too short to be taken for rules.
+        let grid = (0..<5).flatMap { row in
+            (0..<8).flatMap { column -> [CGRect] in
+                let x = 0.1 + CGFloat(column) * 0.09, y = 0.5 + CGFloat(row) * 0.08
+                return [
+                    CGRect(x: x, y: y, width: 0.07, height: 0.002),
+                    CGRect(x: x + 0.03, y: y - 0.03, width: 0.002, height: 0.06),
+                    CGRect(x: x + 0.045, y: y + 0.03, width: 0.03, height: 0.01),
+                ]
+            }
+        }
+        XCTAssertEqual(find(ink: prose + grid, text: prose), [])
+    }
+
+    func test_looseBoxOfSidewaysTypeHidesNothing() {
+        let sideways = CGRect(x: 0.15, y: 0.48, width: 0.3, height: 0.44)
+        assertFinds([photo], ink: [photo] + prose, text: prose + [sideways])
+    }
+
+    func test_frameAroundAPaleSkyBelongsToThePicture() {
+        let ground = CGRect(x: 0.2, y: 0.5, width: 0.6, height: 0.28)
+        let frame = [
+            CGRect(x: 0.2, y: 0.5, width: 0.003, height: 0.4),
+            CGRect(x: 0.797, y: 0.5, width: 0.003, height: 0.4),
+            CGRect(x: 0.2, y: 0.897, width: 0.6, height: 0.003),
+        ]
+        assertFinds([photo], ink: [ground] + frame + prose, text: prose)
+    }
+
+    func test_paleGroundBelongsToThePicture() {
+        let portrait = photo.insetBy(dx: 0.08, dy: 0.08)
+        let page = page(ink: [portrait] + prose, side: 1000, pale: photo)
+        assertFinds([photo], in: page, text: prose)
+    }
+
     private func assertFinds(
         _ expected: [CGRect], ink: [CGRect], text: [CGRect],
         file: StaticString = #filePath, line: UInt = #line
     ) {
-        let found = find(ink: ink, text: text)
+        assertFinds(expected, in: page(ink: ink, side: 1000), text: text,
+                    file: file, line: line)
+    }
+
+    private func assertFinds(
+        _ expected: [CGRect], in page: ScanPictureDetector.GrayPage, text: [CGRect],
+        file: StaticString = #filePath, line: UInt = #line
+    ) {
+        let found = InkPictureFinder(page: page, text: text).pictures()
         XCTAssertEqual(found.count, expected.count, file: file, line: line)
         for (a, b) in zip(found, expected) {
             for (x, y) in [(a.minX, b.minX), (a.minY, b.minY),
@@ -103,28 +135,23 @@ final class ScanPictureDetectorTests: XCTestCase {
         InkPictureFinder(page: page(ink: ink, side: 1000), text: text).pictures()
     }
 
-    private func holdsPicture(
-        ink: [CGRect], text: [CGRect], paper: UInt8 = 250
-    ) -> Bool {
-        ScanPictureDetector.holdsPicture(
-            region, page: page(ink: ink, side: 200, paper: paper), text: text
-        )
-    }
-
+    /// A square page with dark boxes, and one a little darker than paper.
     private func page(
-        ink: [CGRect], side: Int, paper: UInt8 = 250
+        ink: [CGRect], side: Int, pale: CGRect? = nil
     ) -> ScanPictureDetector.GrayPage {
-        var pixels = [UInt8](repeating: paper, count: side * side)
-        for box in ink {
+        var pixels = [UInt8](repeating: 225, count: side * side)
+        func fill(_ box: CGRect, with tone: UInt8) {
             func pixel(_ value: CGFloat) -> Int {
                 min(side, max(0, Int((value * CGFloat(side)).rounded())))
             }
             for y in pixel(1 - box.maxY)..<pixel(1 - box.minY) {
                 for x in pixel(box.minX)..<pixel(box.maxX) {
-                    pixels[y * side + x] = 30
+                    pixels[y * side + x] = tone
                 }
             }
         }
+        if let pale { fill(pale, with: 210) }
+        for box in ink { fill(box, with: 30) }
         return .init(width: side, height: side, pixels: pixels)
     }
 }
