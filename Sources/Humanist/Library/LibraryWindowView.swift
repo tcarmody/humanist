@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import Document
 import EPUB  // EPUBBook + EPUBBookSaver + OPFReader.Metadata for the metadata dual-write
 import LibraryIndexing  // BookConceptStore for the Phase-2 concept-extract action
 
@@ -2592,7 +2593,7 @@ struct LibraryWindowView: View {
             .width(min: 100, ideal: 180)
 
             TableColumn("Languages") { (entry: LibraryEntry) in
-                Text(entry.languages.map(languageLabel).joined(separator: ", "))
+                Text(LanguageGroup.codes(for: entry.languages).map(languageLabel).joined(separator: ", "))
                     .foregroundStyle(.secondary)
             }
             .width(min: 80, ideal: 120)
@@ -2867,7 +2868,10 @@ struct LibraryWindowView: View {
             rows = rows.filter(\.isPDF)
         }
         if let lang = languageFilter {
-            rows = rows.filter { $0.languages.contains(lang) }
+            // Work each spelling out once, not once per book.
+            let matching = Set(rows.flatMap(\.languages))
+                .filter { LanguageGroup.codes(for: [$0]).contains(lang) }
+            rows = rows.filter { !matching.isDisjoint(with: $0.languages) }
         }
         // Text search: case-insensitive substring match against
         // title, author, and filename. Filename is included because
@@ -2905,11 +2909,12 @@ struct LibraryWindowView: View {
         return rows.sorted(using: sortOrder)
     }
 
-    /// Distinct language codes across the library, sorted by
+    /// Distinct languages across the library (`en-US` and `eng` both
+    /// count as English), sorted by
     /// label so the picker reads naturally. Empty when no rows
     /// carry languages — picker hidden in that case.
     private var availableLanguages: [String] {
-        let codes = Set(library.entries.flatMap(\.languages))
+        let codes = LanguageGroup.codes(for: Array(Set(library.entries.flatMap(\.languages))))
         return codes.sorted { languageLabel($0) < languageLabel($1) }
     }
 
@@ -2945,13 +2950,11 @@ struct LibraryWindowView: View {
     }
 
     /// Map a BCP-47 code to a display label using the same picker
-    /// list the launcher uses. Falls back to the raw code for
-    /// codes that aren't in the picker (e.g. an old conversion
-    /// targeting a language that's since been removed from the UI).
+    /// list the launcher uses, then the system's name for it.
     private func languageLabel(_ code: String) -> String {
         QueueViewModel.supportedLanguages
             .first(where: { $0.id == code })?.label
-            ?? code
+            ?? LanguageGroup.name(for: code)
     }
 
     private func formattedDate(_ date: Date) -> String {
