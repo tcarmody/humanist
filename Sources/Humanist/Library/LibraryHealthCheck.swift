@@ -36,9 +36,8 @@ struct BrokenLibraryEntry: Identifiable, Equatable, Sendable {
 /// Library health check — walks every catalog entry, flags the
 /// ones whose `.epub` is either missing on disk or unreadable as
 /// an EPUB package. Designed for the manual "Find Missing
-/// Files…" sheet (not the launch-time silent prune in
-/// `LibraryStore.load`, which only checks fileExists and skips
-/// the open-as-EPUB step).
+/// Files…" sheet (not `LibraryStore.unavailableIDs`, which only
+/// checks fileExists and skips the open-as-EPUB step).
 ///
 /// The unopenable check uses `EPUBPackage.open` rather than the
 /// fuller `EPUBBook.open`: package open parses OPF + walks the

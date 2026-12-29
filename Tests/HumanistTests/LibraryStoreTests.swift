@@ -146,9 +146,9 @@ final class LibraryStoreTests: XCTestCase {
         XCTAssertNotNil(aEntry?.lastOpened, "lastOpened must persist")
     }
 
-    func test_load_filters_out_missing_files() {
-        // An entry whose .epub got moved / deleted on disk should
-        // be dropped on next load — same posture as RecentsStore.
+    func test_load_keeps_books_whose_file_is_missing() {
+        // An unmounted drive or an unsynced cloud folder looks the
+        // same as a deleted file, so the entry stays, flagged.
         let store = makeStore()
         let real = makeEPUBStub(name: "real")
         let phantomURL = tempDir.appendingPathComponent("phantom.epub")
@@ -158,9 +158,137 @@ final class LibraryStoreTests: XCTestCase {
         XCTAssertEqual(store.entries.count, 2)
 
         let restarted = makeStore()
-        XCTAssertEqual(restarted.entries.count, 1,
-            "missing file should be pruned on load")
-        XCTAssertEqual(restarted.entries[0].title, "Real")
+        XCTAssertEqual(restarted.entries.map(\.title), ["Real", "Phantom"])
+        XCTAssertEqual(restarted.unavailableIDs, [restarted.entries[1].id])
+
+        // Still there after a save and another launch.
+        restarted.recordOpen(real)
+        XCTAssertEqual(makeStore().entries.map(\.title), ["Real", "Phantom"])
+    }
+
+    func test_refreshAvailability_clears_flag_when_file_returns() async throws {
+        let store = makeStore()
+        let url = tempDir.appendingPathComponent("on-usb.epub")
+        store.recordConversion(epubURL: url, title: "On USB", languages: [])
+
+        let restarted = makeStore()
+        XCTAssertEqual(restarted.unavailableIDs.count, 1)
+        try Data().write(to: url)
+        await restarted.refreshAvailability()
+        XCTAssertTrue(restarted.unavailableIDs.isEmpty)
+    }
+
+    func test_source_hash_match_ignores_missing_file() {
+        let store = makeStore()
+        let url = makeEPUBStub(name: "book")
+        store.recordConversion(epubURL: url, title: "Book", languages: [])
+        store.recordSourceHash("abc", on: store.entries[0].id)
+        XCTAssertNotNil(store.findEntryBySourceHash("abc"))
+
+        try? FileManager.default.removeItem(at: url)
+        XCTAssertNil(store.findEntryBySourceHash("abc"),
+            "a re-dropped PDF must reconvert when its EPUB is gone")
+    }
+
+    // MARK: - catalog safety
+
+    func test_undecodable_catalog_is_not_overwritten() throws {
+        let storeURL = tempDir.appendingPathComponent("library.json")
+        let truncated = Data(#"{"entries":[{"id":"#.utf8)
+        try truncated.write(to: storeURL)
+
+        let store = LibraryStore(storeURL: storeURL)
+        XCTAssertEqual(store.loadState, .unreadable)
+        store.recordConversion(
+            epubURL: makeEPUBStub(name: "new"), title: "New", languages: []
+        )
+        XCTAssertEqual(try Data(contentsOf: storeURL), truncated)
+
+        // Once a good copy is back, the book added meanwhile joins it.
+        let old = LibraryEntry(
+            epubURL: makeEPUBStub(name: "old"), title: "Old", addedAt: Date()
+        )
+        try JSONEncoder().encode([old]).write(to: storeURL)
+        store.reload()
+        XCTAssertEqual(store.loadState, .loaded)
+        XCTAssertEqual(store.entries.map(\.title).sorted(), ["New", "Old"])
+        XCTAssertEqual(makeStore().entries.count, 2)
+    }
+
+    func test_two_stores_on_one_catalog_keep_each_others_changes() {
+        let seed = makeStore()
+        for name in ["kept", "removed"] {
+            seed.recordConversion(
+                epubURL: makeEPUBStub(name: name), title: name, languages: []
+            )
+        }
+        seed.createCollection(name: "Shelf", bookIDs: [seed.entries[0].id])
+
+        // Two Macs, both launched before either one saves.
+        let a = makeStore()
+        let b = makeStore()
+        a.recordConversion(
+            epubURL: makeEPUBStub(name: "from-a"), title: "from-a", languages: []
+        )
+        a.addToCollection(a.collections[0].id, bookIDs: [a.entries[2].id])
+        a.remove(a.entries[1].id)
+        b.renameCollection(b.collections[0].id, to: "Renamed")
+        b.recordConversion(
+            epubURL: makeEPUBStub(name: "from-b"), title: "from-b", languages: []
+        )
+
+        let final = makeStore()
+        XCTAssertEqual(
+            Set(final.entries.map(\.title)), ["kept", "from-a", "from-b"]
+        )
+        XCTAssertEqual(final.collections.map(\.name), ["Renamed"])
+        XCTAssertEqual(final.collections[0].bookIDs.count, 2)
+    }
+
+    func test_reload_during_bulk_update_keeps_the_other_macs_book() {
+        let a = makeStore()
+        let b = makeStore()
+        a.beginBulkUpdate()
+        a.recordConversion(
+            epubURL: makeEPUBStub(name: "from-a"), title: "from-a", languages: []
+        )
+        b.recordConversion(
+            epubURL: makeEPUBStub(name: "from-b"), title: "from-b", languages: []
+        )
+        a.reload()
+        a.endBulkUpdate()
+        XCTAssertEqual(
+            Set(makeStore().entries.map(\.title)), ["from-a", "from-b"]
+        )
+    }
+
+    func test_merge_combines_edits_to_the_same_book() {
+        let base = LibraryEntry(
+            epubURL: tempDir.appendingPathComponent("b.epub"),
+            title: "Old title", addedAt: Date()
+        )
+        var ours = base
+        ours.lastOpened = Date()
+        var theirs = base
+        theirs.title = "New title"
+        let merged = LibraryCatalog.merge(
+            base: LibraryCatalog(entries: [base]),
+            ours: LibraryCatalog(entries: [ours]),
+            theirs: LibraryCatalog(entries: [theirs])
+        )
+        XCTAssertEqual(merged.entries[0].title, "New title")
+        XCTAssertEqual(merged.entries[0].lastOpened, ours.lastOpened)
+    }
+
+    func test_merge_keeps_one_auto_collection_per_source() {
+        let mine = BookCollection(name: "Kant", autoSource: .byAuthor("Kant"))
+        let other = BookCollection(name: "Kant", autoSource: .byAuthor("Kant"))
+        let merged = LibraryCatalog.merge(
+            base: LibraryCatalog(),
+            ours: LibraryCatalog(collections: [mine]),
+            theirs: LibraryCatalog(collections: [other])
+        )
+        XCTAssertEqual(merged.collections, [mine])
     }
 
     // MARK: - remove
@@ -317,10 +445,8 @@ final class LibraryStoreTests: XCTestCase {
         XCTAssertTrue(store.collections.isEmpty)
     }
 
-    func test_load_prunes_membership_pointing_at_missing_files() {
-        // A collection that references a book whose .epub vanished
-        // on disk should lose that membership on next load — the
-        // garbage-collection equivalent of `load`'s entry filter.
+    func test_load_keeps_membership_of_books_with_missing_files() {
+        // Only ids with no catalog entry at all are scrubbed.
         let storeURL = tempDir.appendingPathComponent("library.json")
         let real = makeEPUBStub(name: "real")
         let phantom = tempDir.appendingPathComponent("phantom.epub")
@@ -338,7 +464,7 @@ final class LibraryStoreTests: XCTestCase {
         )
         let collection = BookCollection(
             name: "Mixed",
-            bookIDs: [realEntry.id, phantomEntry.id]
+            bookIDs: [realEntry.id, phantomEntry.id, UUID()]
         )
         struct Payload: Codable {
             var entries: [LibraryEntry]
@@ -352,9 +478,10 @@ final class LibraryStoreTests: XCTestCase {
         try! data.write(to: storeURL)
 
         let store = LibraryStore(storeURL: storeURL)
-        XCTAssertEqual(store.entries.count, 1, "phantom should be pruned")
+        XCTAssertEqual(store.entries.count, 2)
         XCTAssertEqual(store.collections.count, 1)
-        XCTAssertEqual(store.collections[0].bookIDs, [realEntry.id],
-            "phantom id must be scrubbed out of collection membership on load")
+        XCTAssertEqual(
+            store.collections[0].bookIDs, [realEntry.id, phantomEntry.id]
+        )
     }
 }

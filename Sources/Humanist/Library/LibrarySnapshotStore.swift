@@ -4,7 +4,7 @@ import os
 /// Rolling snapshot of `library.json`. Every successful save in
 /// `LibraryStore` first copies the previous on-disk catalog into a
 /// timestamped sibling file under `<storeDir>/snapshots/`, so a
-/// buggy save, an iCloud sync conflict, or a `load()` prune doesn't
+/// buggy save or an iCloud sync conflict doesn't
 /// silently destroy hand-edited metadata. The user recovers via the
 /// Library window's Restore Catalog sheet.
 ///

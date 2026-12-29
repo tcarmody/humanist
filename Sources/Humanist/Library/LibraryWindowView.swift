@@ -328,7 +328,7 @@ struct LibraryWindowView: View {
             .background(.bar)
         case .unreadable:
             Label(
-                "Couldn't read the library catalog. Nothing will be saved over it until it can be read — check iCloud Drive, then relaunch.",
+                "Couldn't read the library catalog. Nothing will be saved over it until it can be read. Check iCloud Drive and relaunch, or bring back an earlier copy with File > Restore Library Catalog.",
                 systemImage: "exclamationmark.triangle"
             )
             .font(.callout)
@@ -374,6 +374,7 @@ struct LibraryWindowView: View {
             } message: {
                 Text(epubWriteError ?? "")
             }
+            .modifier(AvailabilityRefresh(library: library))
             .onReceive(NotificationCenter.default.publisher(
                 for: .humanistImportEPUBRequested
             )) { _ in
@@ -1211,7 +1212,8 @@ struct LibraryWindowView: View {
                 let siblings = ConversionOutputResolver.siblingsForEPUB(
                     entry.epubURL, linkedSourcePDF: linkedPDF
                 )
-                for url in [entry.epubURL] + siblings {
+                for url in [entry.epubURL] + siblings
+                where FileManager.default.fileExists(atPath: url.path) {
                     do {
                         try FileManager.default.trashItem(
                             at: url, resultingItemURL: nil
@@ -1527,9 +1529,14 @@ struct LibraryWindowView: View {
     /// detection task; we just present the sheet and feed it
     /// the entry snapshot.
     private func startDuplicateReview() {
-        let entries = library.entries
         showDuplicateReview = true
         Task {
+            // Only compare books whose files are here; otherwise the
+            // review could trash a good copy in favor of a missing one.
+            await library.refreshAvailability()
+            let entries = library.entries.filter {
+                !library.unavailableIDs.contains($0.id)
+            }
             await duplicateReviewModel.startDetection(entries: entries)
         }
     }
@@ -2423,6 +2430,23 @@ struct LibraryWindowView: View {
 
     // MARK: - table
 
+    /// Title, plus a note when the book's file can't be reached.
+    private func titleLabel(for entry: LibraryEntry) -> some View {
+        let unavailable = library.unavailableIDs.contains(entry.id)
+        return VStack(alignment: .leading, spacing: 1) {
+            Text(entry.title)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .foregroundStyle(unavailable ? .secondary : .primary)
+            if unavailable {
+                Text("File not available")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .help(entry.epubURL.path)
+    }
+
     @ViewBuilder
     private var table: some View {
         Table(of: LibraryEntry.self,
@@ -2431,10 +2455,7 @@ struct LibraryWindowView: View {
             TableColumn("Title", value: \.title) { entry in
                 HStack(spacing: 8) {
                     coverThumbnail(for: entry)
-                    Text(entry.title)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .help(entry.epubURL.path)
+                    titleLabel(for: entry)
                 }
             }
             .width(min: 200, ideal: 320)
@@ -3012,5 +3033,22 @@ private struct AsyncWorkProgressSheet: View {
         }
         .padding(20)
         .frame(width: 420)
+    }
+}
+
+/// Re-checks which books' files are reachable when the Library window
+/// opens and whenever the app comes forward, since a drive may have
+/// been mounted meanwhile.
+private struct AvailabilityRefresh: ViewModifier {
+    let library: LibraryStore
+
+    func body(content: Content) -> some View {
+        content
+            .task { await library.refreshAvailability() }
+            .onReceive(NotificationCenter.default.publisher(
+                for: NSApplication.didBecomeActiveNotification
+            )) { _ in
+                Task { await library.refreshAvailability() }
+            }
     }
 }
