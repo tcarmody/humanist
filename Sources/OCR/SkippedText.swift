@@ -3,14 +3,27 @@ import CoreGraphics
 /// Finds passages that Vision passed over.
 ///
 /// On a page set in two sizes, Vision sometimes skips a whole block of the
-/// smaller type. That leaves a hole between two lines of a column. Read
-/// from a picture of the hole alone, the lines are found.
+/// smaller type. That leaves a hole between two lines of a column, or one
+/// high line of nonsense where two or three lines are. Read from a picture
+/// of that place alone, the lines are found.
 enum SkippedText {
-    /// A hole is at least this many lines high. Ordinary space above a
-    /// heading is less.
-    static let minLines: CGFloat = 3
+    /// A hole is at least this many ordinary lines high. Two or three lines
+    /// of small print are little more.
+    static let minLines: CGFloat = 2
     /// Pages with more holes are tables or drawings, not columns of text.
     static let maxHoles = 6
+
+    /// The lines that are really two or three lines of small print, read as
+    /// one line of nonsense. They are twice as high as the others. A large
+    /// heading is too, but read alone it stays one line.
+    static func squeezed(in lines: [TextObservation]) -> [TextObservation] {
+        let height = median(lines.map(\.box.height))
+        guard lines.count >= 5 else { return [] }
+        let high = lines.filter {
+            $0.box.height >= height * 2 && $0.box.width > $0.box.height * 6
+        }
+        return high.count <= maxHoles ? high : []
+    }
 
     /// The empty places between a line and the next one below it, top of
     /// the page first.
@@ -65,19 +78,28 @@ enum SkippedText {
         _ found: [TextObservation], in hole: CGRect, among lines: [TextObservation]
     ) -> [TextObservation] {
         let height = median(lines.map(\.box.height))
+        // Boxes overlap a little, so the last line may stand on the edge. A
+        // line that the crop cuts looks lower than it is.
+        let edge = hole.insetBy(dx: 0, dy: -height / 2)
         let new = found.filter { line in
-            hole.contains(CGPoint(x: line.box.midX, y: line.box.midY))
-                && (0.4...1.6).contains(line.box.height / max(height, .ulpOfOne))
+            let middle = CGPoint(x: line.box.midX, y: line.box.midY)
+            let share = line.box.height / max(height, .ulpOfOne)
+            return edge.contains(middle)
+                && ((hole.contains(middle) ? 0.4 : 0.55)...1.6).contains(share)
                 && !lines.contains {
                     line.box.coversSameText(as: $0.box, verticalThreshold: 0.5)
                 }
         }
-        let wide = new.filter { $0.box.width >= hole.width / 2 }
+        // The words in one column of a table are short.
+        let wide = new.filter {
+            $0.box.width >= max(hole.width / 2, $0.box.height * 12)
+        }
         let letters = new.reduce(0) { $0 + $1.text.filter(\.isLetter).count }
         let marks = new.reduce(0) { $0 + $1.text.filter { !$0.isWhitespace }.count }
         guard wide.count >= 2, wide.count * 2 >= new.count,
               wide.reduce(0, { $0 + $1.box.height }) >= hole.height * 0.4,
-              letters * 10 >= marks * 7 else { return [] }
+              // Lists of books have many years and pages in them.
+              letters * 2 >= marks else { return [] }
         return new
     }
 
