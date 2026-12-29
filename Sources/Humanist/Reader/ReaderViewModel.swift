@@ -422,7 +422,8 @@ final class ReaderViewModel: ObservableObject {
         }.value
         guard let hash else {
             // Nowhere to keep marks without knowing the book.
-            if annotations.isEmpty { hashFailed = true } else { marksNotSaved = true }
+            hashFailed = true
+            if !annotations.isEmpty { marksNotSaved = true }
             return
         }
         self.contentHash = hash

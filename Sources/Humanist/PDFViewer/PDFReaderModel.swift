@@ -344,7 +344,11 @@ final class PDFReaderModel: ObservableObject {
     func highlightSelection(
         in color: HighlightColor? = nil, addingNote: Bool = false
     ) {
-        guard isReady, let document, let selection = pdfView.currentSelection,
+        guard isReady else {
+            show(toast: "Your marks are still loading. Try again in a moment.")
+            return
+        }
+        guard let document, let selection = pdfView.currentSelection,
               let text = selection.string?
                 .trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty
         else {
