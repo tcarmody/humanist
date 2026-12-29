@@ -30,6 +30,10 @@ final class LanguageGroupTests: XCTestCase {
         )
     }
 
+    func test_several_languages_in_one_place_are_told_apart() {
+        XCTAssertEqual(LanguageGroup.codes(for: ["eng;ger", "fr, la"]), ["en", "de", "fr", "la"])
+    }
+
     func test_unknown_codes_are_kept_rather_than_dropped() {
         XCTAssertEqual(LanguageGroup.code(for: "xx-weird"), "xx")
         XCTAssertEqual(LanguageGroup.code(for: "klingonese"), "klingonese")

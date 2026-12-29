@@ -2870,7 +2870,7 @@ struct LibraryWindowView: View {
         if let lang = languageFilter {
             // Work each spelling out once, not once per book.
             let matching = Set(rows.flatMap(\.languages))
-                .filter { LanguageGroup.code(for: $0) == lang }
+                .filter { LanguageGroup.codes(for: [$0]).contains(lang) }
             rows = rows.filter { !matching.isDisjoint(with: $0.languages) }
         }
         // Text search: case-insensitive substring match against

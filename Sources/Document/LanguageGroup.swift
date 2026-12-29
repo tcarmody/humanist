@@ -20,10 +20,14 @@ public enum LanguageGroup {
         return Locale.LanguageCode(primary).identifier(.alpha2)?.lowercased() ?? primary
     }
 
-    /// The distinct languages among `codes`, in the order they appear.
+    /// The distinct languages among `raw`, in the order they appear. Some
+    /// books put several in one place, as in `eng;ger`.
     public static func codes(for raw: [String]) -> [String] {
         var seen = Set<String>()
-        return raw.compactMap(code(for:)).filter { seen.insert($0).inserted }
+        return raw
+            .flatMap { $0.split(whereSeparator: { ";,/".contains($0) }) }
+            .compactMap { code(for: String($0)) }
+            .filter { seen.insert($0).inserted }
     }
 
     /// The language's name for display.
