@@ -119,7 +119,8 @@ struct HighlightColorPicker: View {
 
     /// For the color of `mark`.
     init(mark: Annotation, choose: @escaping @MainActor (HighlightColor) -> Void) {
-        _selection = Binding(get: { mark.shownColor }, set: choose)
+        // Not `set: choose`: converting the closure crashes Swift 6.3.3.
+        _selection = Binding(get: { mark.shownColor }, set: { choose($0) })
     }
 
     var body: some View {
