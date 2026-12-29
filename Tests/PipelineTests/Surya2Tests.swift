@@ -330,8 +330,8 @@ final class Surya2Tests: XCTestCase {
         let pipeline = PDFToEPUBPipeline(
             visionEngine: FixedEngine(), tesseractEngine: nil,
             surya2: StubReader(page: Surya2Page(blocks: [
-                .init(label: "Text", html: "<p>A claim<sup>1</sup> here.</p>", box: place),
-                .init(label: "Footnote", html: "<p><sup>1</sup> The source.</p>", box: place),
+                .init(label: "Text", box: place, html: "<p>A claim<sup>1</sup> here.</p>"),
+                .init(label: "Footnote", box: place, html: "<p><sup>1</sup> The source.</p>"),
             ]))
         )
         let page = try await pipeline.reOCRSinglePageWithSurya2(
