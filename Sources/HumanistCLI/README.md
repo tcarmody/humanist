@@ -25,6 +25,7 @@ cp "$(swift build --show-bin-path -c release)/humanist-cli" ~/.local/bin/humanis
 humanist-cli convert  <input> [options]   Convert a file to EPUB/MD/HTML/DOCX/TXT/searchable-PDF
 humanist-cli compare  <left> <right>      Diff two EPUBs at chapter/paragraph level
 humanist-cli validate <epub>              Run epubcheck and report issues
+humanist-cli search   <words>             Find words or phrases inside every book in the library
 ```
 
 `convert` is the default subcommand — `humanist-cli book.pdf` is the same as `humanist-cli convert book.pdf`.
@@ -140,6 +141,18 @@ Wraps `epubcheck` (`brew install epubcheck` first). Exit codes:
 - `0` — passed (no FATAL or ERROR messages)
 - `1` — failed validation
 - `2` — `epubcheck` not installed
+
+## Search
+
+```sh
+humanist-cli search speech act                 # both words in one passage
+humanist-cli search "speech act"               # the exact phrase
+humanist-cli search μηνιν --books 20 --passages 5
+humanist-cli search                            # only update the index
+humanist-cli search "speech act" --no-update   # skip checking for changed books
+```
+
+Capitals and accents are ignored. Each run first indexes books that are new or changed; the first run reads the whole library. The index is `~/Library/Application Support/Humanist/Search/passages.sqlite` and can be deleted at any time. Books that are missing, or in iCloud and not downloaded, are skipped until they are on this Mac.
 
 ## Dependencies
 

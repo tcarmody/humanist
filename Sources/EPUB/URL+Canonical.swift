@@ -22,3 +22,16 @@ public extension URL {
         return resolvingSymlinksInPath().standardizedFileURL
     }
 }
+
+public extension URL {
+    /// True when this is a dataless placeholder: its metadata is local
+    /// but its contents are still with iCloud Drive or another File
+    /// Provider. `lstat` doesn't trigger a download, so this never
+    /// blocks.
+    var isDatalessFile: Bool {
+        var info = stat()
+        guard lstat(path, &info) == 0 else { return false }
+        // SF_DATALESS from <sys/stat.h>.
+        return info.st_flags & 0x4000_0000 != 0
+    }
+}

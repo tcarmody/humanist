@@ -121,12 +121,29 @@ public struct OPFReader {
         )
     }
 
+    /// Read the package through `entry`, which returns the bytes stored
+    /// at an archive path. Lets callers skip unpacking to disk.
+    public func read(entry: (String) throws -> Data) throws -> Package {
+        let opfRel = try parseContainer(entry("META-INF/container.xml"))
+        let (metadata, manifestById, spine) = try parseOPF(entry(opfRel))
+        return Package(
+            opfPathRelativeToRoot: opfRel,
+            metadata: metadata,
+            manifestById: manifestById,
+            spine: spine
+        )
+    }
+
     // MARK: - container.xml
 
     private func parseContainer(at url: URL) throws -> String {
         let data: Data
         do { data = try Data(contentsOf: url) }
         catch { throw ReadError.malformedXML("container: \(error)") }
+        return try parseContainer(data)
+    }
+
+    private func parseContainer(_ data: Data) throws -> String {
         let doc: XMLDocument
         do { doc = try XMLDocument(data: data) }
         catch { throw ReadError.malformedXML("container: \(error)") }
@@ -146,6 +163,10 @@ public struct OPFReader {
         let data: Data
         do { data = try Data(contentsOf: url) }
         catch { throw ReadError.malformedXML("opf: \(error)") }
+        return try parseOPF(data)
+    }
+
+    private func parseOPF(_ data: Data) throws -> (Metadata, [String: ManifestItem], [String]) {
         let doc: XMLDocument
         do { doc = try XMLDocument(data: data) }
         catch { throw ReadError.malformedXML("opf: \(error)") }

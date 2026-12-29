@@ -196,7 +196,7 @@ let package = Package(
         ),
         .testTarget(
             name: "LibraryIndexingTests",
-            dependencies: ["LibraryIndexing", "EPUB"],
+            dependencies: ["LibraryIndexing", "EPUB", "ZIPFoundation"],
             path: "Tests/LibraryIndexingTests"
         ),
     ],

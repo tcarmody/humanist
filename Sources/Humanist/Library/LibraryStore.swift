@@ -218,10 +218,7 @@ final class LibraryStore: ObservableObject {
     /// Drive's Optimize Mac Storage, Dropbox, …). `lstat` doesn't
     /// trigger a download, so this check never blocks.
     nonisolated static func isDataless(_ url: URL) -> Bool {
-        var info = stat()
-        guard lstat(url.path, &info) == 0 else { return false }
-        // SF_DATALESS from <sys/stat.h>.
-        return info.st_flags & 0x4000_0000 != 0
+        url.isDatalessFile
     }
 
     private func beginDeferredLoad() {

@@ -1,0 +1,308 @@
+import Foundation
+import EPUB
+
+/// Every passage of every book, searchable by word or exact phrase.
+///
+/// One SQLite database per Mac, never in a synced folder: file sync
+/// can corrupt a live database, and this one can always be rebuilt
+/// from the books.
+public actor FullTextIndex {
+    /// A book's text, read off disk and ready to store.
+    public struct BookText: Sendable {
+        struct Passage: Sendable {
+            let chapterIdx: Int
+            let paragraphIdx: Int
+            let anchorID: String?
+            let text: String
+            let folded: String
+        }
+        let stamp: FileStamp
+        let passages: [Passage]
+
+        public var passageCount: Int { passages.count }
+
+        /// Opens the EPUB, so call it off the main thread.
+        public init(epubURL: URL) throws {
+            // Stamp first: an edit during the read then looks newer
+            // than the index and gets picked up next time.
+            stamp = try FileStamp(url: epubURL)
+            var passages: [Passage] = []
+            for (chapterIdx, xhtml) in try EPUBTextReader
+                .chapters(epubURL: epubURL).enumerated() {
+                guard let xhtml else { continue }
+                for (paragraphIdx, item) in ParagraphExtractor
+                    .searchablePassages(in: xhtml).enumerated() {
+                    let folded = FullTextTokenizer.foldedText(item.text)
+                    guard !folded.isEmpty else { continue }
+                    passages.append(Passage(
+                        chapterIdx: chapterIdx,
+                        paragraphIdx: paragraphIdx,
+                        anchorID: item.anchorID,
+                        text: item.text,
+                        folded: folded
+                    ))
+                }
+            }
+            self.passages = passages
+        }
+    }
+
+    /// Size and modification date: how the index notices that a book
+    /// changed without reading it.
+    public struct FileStamp: Sendable, Equatable {
+        let size: Int64
+        let modified: Double
+
+        public init(url: URL) throws {
+            let attributes = try FileManager.default
+                .attributesOfItem(atPath: url.path)
+            size = (attributes[.size] as? NSNumber)?.int64Value ?? 0
+            modified = (attributes[.modificationDate] as? Date)?
+                .timeIntervalSinceReferenceDate ?? 0
+        }
+    }
+
+    public struct BookMatch: Sendable, Equatable {
+        public let libraryID: UUID
+        /// Number of matching passages.
+        public let count: Int
+    }
+
+    public struct Passage: Sendable, Equatable {
+        public let chapterIdx: Int
+        /// `ParagraphExtractor`'s numbering.
+        public let paragraphIdx: Int
+        /// Element to scroll to; nil when the chapter has no ids.
+        public let anchorID: String?
+        public let text: String
+    }
+
+    /// `~/Library/Application Support/Humanist/Search/passages.sqlite`
+    public static var defaultURL: URL {
+        let support = FileManager.default.urls(
+            for: .applicationSupportDirectory, in: .userDomainMask
+        ).first ?? FileManager.default.temporaryDirectory
+        return support
+            .appendingPathComponent("Humanist", isDirectory: true)
+            .appendingPathComponent("Search", isDirectory: true)
+            .appendingPathComponent("passages.sqlite")
+    }
+
+    /// Bump to discard and rebuild existing indexes.
+    private static let schemaVersion: Int64 = 1
+
+    /// A passage's row id is its book's row id in the high bits and its
+    /// position in the low bits. Counting matches per book then needs
+    /// only the text index, and a book's rows form one range.
+    private static let positionBits: Int64 = 24
+
+    private let db: SQLiteConnection
+
+    public init(url: URL = FullTextIndex.defaultURL) throws {
+        try FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(), withIntermediateDirectories: true
+        )
+        db = try Self.open(url)
+    }
+
+    private static func open(_ url: URL) throws -> SQLiteConnection {
+        let db = try SQLiteConnection(url: url)
+        // Lets searches run while another process is indexing.
+        try db.run("PRAGMA journal_mode = WAL")
+        try db.run("PRAGMA synchronous = NORMAL")
+        try db.transaction {
+            // Inside the transaction, so that two processes starting
+            // together don't both rebuild.
+            var version: Int64 = 0
+            try db.run("PRAGMA user_version") { version = $0.int(0) }
+            if version == schemaVersion { return }
+            for table in ["passage_words", "passages", "books"] {
+                try db.run("DROP TABLE IF EXISTS \(table)")
+            }
+            try db.run("""
+                CREATE TABLE books (
+                    id INTEGER PRIMARY KEY,
+                    library_id TEXT NOT NULL UNIQUE,
+                    size INTEGER NOT NULL,
+                    modified REAL NOT NULL
+                )
+                """)
+            try db.run("""
+                CREATE TABLE passages (
+                    id INTEGER PRIMARY KEY,
+                    chapter INTEGER NOT NULL,
+                    paragraph INTEGER NOT NULL,
+                    anchor TEXT,
+                    text TEXT NOT NULL
+                )
+                """)
+            // Contentless: the readable text is already in `passages`.
+            try db.run("""
+                CREATE VIRTUAL TABLE passage_words USING fts5(
+                    words, content = '', contentless_delete = 1,
+                    tokenize = 'unicode61 remove_diacritics 0'
+                )
+                """)
+            try db.run("PRAGMA user_version = \(schemaVersion)")
+        }
+        return db
+    }
+
+    // MARK: - Indexing
+
+    public func isCurrent(_ libraryID: UUID, stamp: FileStamp) throws -> Bool {
+        var isCurrent = false
+        try db.run(
+            "SELECT size, modified FROM books WHERE library_id = ?",
+            [.text(libraryID.uuidString)]
+        ) {
+            isCurrent = $0.int(0) == stamp.size && $0.double(1) == stamp.modified
+        }
+        return isCurrent
+    }
+
+    /// Replace everything stored for one book.
+    public func store(_ book: BookText, for libraryID: UUID) throws {
+        try db.transaction {
+            try delete(libraryID.uuidString)
+            try db.run(
+                "INSERT INTO books (library_id, size, modified) VALUES (?, ?, ?)",
+                [.text(libraryID.uuidString), .int(book.stamp.size),
+                 .double(book.stamp.modified)]
+            )
+            guard let bookRow = try bookRow(libraryID.uuidString) else { return }
+            for (position, passage) in book.passages.enumerated() {
+                let id = SQLiteConnection.Value.int(
+                    bookRow << Self.positionBits | Int64(position)
+                )
+                try db.run(
+                    """
+                    INSERT INTO passages (id, chapter, paragraph, anchor, text)
+                    VALUES (?, ?, ?, ?, ?)
+                    """,
+                    [id, .int(Int64(passage.chapterIdx)),
+                     .int(Int64(passage.paragraphIdx)),
+                     passage.anchorID.map { .text($0) } ?? .null,
+                     .text(passage.text)]
+                )
+                try db.run(
+                    "INSERT INTO passage_words (rowid, words) VALUES (?, ?)",
+                    [id, .text(passage.folded)]
+                )
+            }
+        }
+    }
+
+    /// Drop books that are no longer in the library.
+    public func removeBooks(notIn libraryIDs: Set<UUID>) throws {
+        let keep = Set(libraryIDs.map(\.uuidString))
+        var gone: [String] = []
+        try db.run("SELECT library_id FROM books") {
+            if let id = $0.text(0), !keep.contains(id) { gone.append(id) }
+        }
+        guard !gone.isEmpty else { return }
+        try db.transaction { for id in gone { try delete(id) } }
+    }
+
+    public func bookCount() throws -> Int {
+        var count = 0
+        try db.run("SELECT count(*) FROM books") { count = Int($0.int(0)) }
+        return count
+    }
+
+    // MARK: - Searching
+
+    /// Books with at least one matching passage, most matches first.
+    public func books(matching query: FullTextQuery) throws -> [BookMatch] {
+        var out: [BookMatch] = []
+        try db.run(
+            """
+            SELECT books.library_id, hits.n FROM (
+                SELECT rowid >> \(Self.positionBits) AS book, count(*) AS n
+                FROM passage_words WHERE passage_words MATCH ? GROUP BY book
+            ) AS hits JOIN books ON books.id = hits.book
+            ORDER BY hits.n DESC, books.id
+            """,
+            [.text(query.matchExpression)]
+        ) {
+            guard let id = $0.text(0).flatMap(UUID.init(uuidString:)) else { return }
+            out.append(BookMatch(libraryID: id, count: Int($0.int(1))))
+        }
+        return out
+    }
+
+    /// One book's matching passages in reading order.
+    public func passages(
+        matching query: FullTextQuery, in libraryID: UUID,
+        limit: Int, offset: Int = 0
+    ) throws -> [Passage] {
+        guard let bookRow = try bookRow(libraryID.uuidString) else { return [] }
+        var out: [Passage] = []
+        try db.run(
+            """
+            SELECT p.chapter, p.paragraph, p.anchor, p.text
+            FROM passage_words JOIN passages AS p ON p.id = passage_words.rowid
+            WHERE passage_words MATCH ? AND passage_words.rowid BETWEEN ? AND ?
+            ORDER BY passage_words.rowid LIMIT ? OFFSET ?
+            """,
+            [.text(query.matchExpression), .int(Self.firstRow(bookRow)),
+             .int(Self.lastRow(bookRow)), .int(Int64(limit)), .int(Int64(offset))]
+        ) {
+            out.append(Passage(
+                chapterIdx: Int($0.int(0)), paragraphIdx: Int($0.int(1)),
+                anchorID: $0.text(2), text: $0.text(3) ?? ""
+            ))
+        }
+        return out
+    }
+
+    // MARK: - Rows
+
+    private static func firstRow(_ book: Int64) -> Int64 { book << positionBits }
+    private static func lastRow(_ book: Int64) -> Int64 {
+        ((book + 1) << positionBits) - 1
+    }
+
+    private func bookRow(_ libraryID: String) throws -> Int64? {
+        var row: Int64?
+        try db.run(
+            "SELECT id FROM books WHERE library_id = ?", [.text(libraryID)]
+        ) { row = $0.int(0) }
+        return row
+    }
+
+    private func delete(_ libraryID: String) throws {
+        guard let row = try bookRow(libraryID) else { return }
+        let range: [SQLiteConnection.Value] = [
+            .int(Self.firstRow(row)), .int(Self.lastRow(row)),
+        ]
+        try db.run("DELETE FROM passage_words WHERE rowid BETWEEN ? AND ?", range)
+        try db.run("DELETE FROM passages WHERE id BETWEEN ? AND ?", range)
+        try db.run("DELETE FROM books WHERE id = ?", [.int(row)])
+    }
+}
+
+extension FullTextIndex {
+    public enum UpdateOutcome: Sendable, Equatable {
+        case unchanged
+        case indexed(passages: Int)
+        /// Missing, or in iCloud and not downloaded. Reading it would
+        /// start a download, so it waits until the file is here.
+        case notOnThisMac
+    }
+
+    /// Bring one book up to date, reading the EPUB only if it changed.
+    public nonisolated func update(
+        _ libraryID: UUID, epubURL: URL
+    ) async throws -> UpdateOutcome {
+        guard FileManager.default.fileExists(atPath: epubURL.path),
+              !epubURL.isDatalessFile else { return .notOnThisMac }
+        let stamp = try FileStamp(url: epubURL)
+        if try await isCurrent(libraryID, stamp: stamp) { return .unchanged }
+        // Outside the actor, so searches aren't held up by unzipping.
+        let text = try BookText(epubURL: epubURL)
+        try Task.checkCancellation()
+        try await store(text, for: libraryID)
+        return .indexed(passages: text.passageCount)
+    }
+}
