@@ -132,7 +132,9 @@ final class DuplicateReviewModel: ObservableObject {
                     entryID: entry.id,
                     epubURL: entry.epubURL,
                     trashFile: trashFileByEntry[entry.id] ?? true,
-                    sourceHashes: entry.sourceContentHashes,
+                    // Rejecting these stops conversions, which a
+                    // duplicate PDF says nothing about.
+                    sourceHashes: entry.isPDF ? [] : entry.sourceContentHashes,
                     collectionMemberships: memberships,
                     canonicalID: canonical
                 ))

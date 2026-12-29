@@ -59,3 +59,14 @@ The Library window's **Reading** column reads the same store and shows three sta
 ## Editor handoff
 
 The reader and editor open the same book independently — saving in the editor while the reader is open triggers a *Book changed on disk — Reload* banner in the reader. Click Reload to pick up the saved changes; ignore it and the reader keeps the in-memory state until the next chapter navigation.
+
+## Reading PDFs
+
+A PDF opens in its own reader window. The sidebar shows its pages, its contents, and your marks.
+
+- **Find** (⌘F, then ⌘G for the next match) searches the whole document. It ignores capitals and accents, and it finds words that are split across two lines.
+- **Highlight** (⌃⌘H) marks the selected text. Right-click a selection to add a note.
+- **Bookmark** (⌘D) marks the current page.
+- The reader returns to the page you left.
+
+Highlights and notes are kept by Humanist, not written into the PDF, so other apps won't show them. Use the More menu to copy them as Markdown.

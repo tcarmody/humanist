@@ -329,7 +329,11 @@ final class LibraryStore: ObservableObject {
             // legacy entries that pre-date the stamping. An EPUB with
             // a .pdf sibling was almost certainly OCRed (.print);
             // anything else is .digital. Re-converting re-stamps it.
-            if entry.conversionType == nil {
+            // PDFs have no type: nothing was converted. An older
+            // Humanist sharing the catalog may have stamped one.
+            if entry.isPDF {
+                entry.conversionType = nil
+            } else if entry.conversionType == nil {
                 entry.conversionType = Self.inferConversionType(for: entry.epubURL)
             }
             // R-Library-Sync: point `epubURL` at this machine's
@@ -799,6 +803,40 @@ final class LibraryStore: ObservableObject {
         }
     }
 
+    /// Add a PDF to read as it is, or return the entry it already has.
+    /// `contentHash` becomes the key its highlights are stored under.
+    @discardableResult
+    func recordPDF(
+        at url: URL, title: String, author: String?, contentHash: String
+    ) -> UUID {
+        let canonical = url.canonicalForFile
+        return mutateEntries { entries in
+            if let existing = entries.first(where: {
+                $0.epubURL.canonicalForFile == canonical
+            }) {
+                unavailableIDs.remove(existing.id)
+                return existing.id
+            }
+            let entry = LibraryEntry(
+                epubURL: canonical, title: title, addedAt: Date(),
+                author: author, sourceContentHashes: [contentHash],
+                epubContentHash: contentHash
+            )
+            entries.append(entry)
+            return entry.id
+        }
+    }
+
+    /// The key a PDF's highlights and reading position are stored
+    /// under: its hash when it was added, so they survive the file
+    /// being changed by another app.
+    func readingKey(forPDF url: URL) -> String? {
+        let canonical = url.canonicalForFile
+        return entries.first {
+            $0.isPDF && $0.epubURL.canonicalForFile == canonical
+        }?.epubContentHash
+    }
+
     /// R-Auto-Collections Phase 2. Stamp the genre on an existing
     /// catalog row. Used by the backfill command which classifies
     /// missing genres post-hoc — separate from
@@ -995,10 +1033,15 @@ final class LibraryStore: ObservableObject {
     ///
     /// Entries whose EPUB isn't on disk don't count: skipping the
     /// conversion would leave the user pointing at a missing file.
-    func findEntryBySourceHash(_ hash: String) -> LibraryEntry? {
+    ///
+    /// EPUBs and PDFs are looked up separately: having a PDF in the
+    /// library must not stop it from being converted.
+    func findEntryBySourceHash(
+        _ hash: String, isPDF: Bool = false
+    ) -> LibraryEntry? {
         guard !hash.isEmpty else { return nil }
         return entries.first {
-            $0.sourceContentHashes.contains(hash)
+            $0.isPDF == isPDF && $0.sourceContentHashes.contains(hash)
                 && FileManager.default.fileExists(atPath: $0.epubURL.path)
         }
     }
@@ -1038,7 +1081,9 @@ final class LibraryStore: ObservableObject {
     func isSourceHashKnownOrRejected(_ hash: String) -> Bool {
         guard !hash.isEmpty else { return false }
         if rejectedSourceHashes.contains(hash) { return true }
-        return entries.contains { $0.sourceContentHashes.contains(hash) }
+        return entries.contains {
+            !$0.isPDF && $0.sourceContentHashes.contains(hash)
+        }
     }
 
     // MARK: - In-flight claims
@@ -1267,10 +1312,14 @@ final class LibraryStore: ObservableObject {
     }
 }
 
-/// One library row.
+/// One library row: an EPUB, or a PDF read as it is.
 struct LibraryEntry: Identifiable, Codable, Equatable, Hashable {
     let id: UUID
+    /// The book's file. Named for EPUBs, but a PDF's path goes here
+    /// too: the catalog format stays the same, so older versions of
+    /// Humanist sharing the library can still read it.
     var epubURL: URL
+    var isPDF: Bool { epubURL.pathExtension.lowercased() == "pdf" }
     /// Display title — typically the source PDF's basename minus
     /// `.pdf`. Falls back to the .epub filename when the original
     /// title isn't known. The user can rename in a future
@@ -1477,6 +1526,18 @@ struct LibraryEntry: Identifiable, Codable, Equatable, Hashable {
         }
         let stub = HumanistSidecar(sourcePDFPath: path)
         return stub.resolveSourcePDF(epubURL: epubURL)
+    }
+
+    /// Files to trash along with this entry: the book, and for an EPUB
+    /// everything its conversion produced. Files that belong to a book
+    /// staying in the library are left out, such as a PDF that is both
+    /// an EPUB's source and an entry of its own.
+    func filesToTrash(keeping others: [LibraryEntry]) -> [URL] {
+        guard !isPDF else { return [epubURL] }
+        let kept = Set(others.map(\.epubURL.canonicalForFile.path))
+        return [epubURL] + ConversionOutputResolver.siblingsForEPUB(
+            epubURL, linkedSourcePDF: resolveCachedLinkedPDF()
+        ).filter { !kept.contains($0.canonicalForFile.path) }
     }
 }
 

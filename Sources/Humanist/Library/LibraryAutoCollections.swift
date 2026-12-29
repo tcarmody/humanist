@@ -200,7 +200,7 @@ enum LibraryAutoCollections {
         progress: (@MainActor (Int, Int) -> Void)? = nil
     ) async -> Int {
         let candidates = library.entries.filter {
-            $0.author == nil || $0.conversionType == .digital
+            !$0.isPDF && ($0.author == nil || $0.conversionType == .digital)
         }
         let total = candidates.count
         guard total > 0 else { return 0 }
@@ -291,6 +291,7 @@ enum LibraryAutoCollections {
         // stays put — it's the stamp the loop writes when the model
         // declines, and re-running on those is futile.
         let needsClassification = library.entries.filter { entry in
+            guard !entry.isPDF else { return false }
             guard let genre = entry.genre else { return true }
             return BookGenre.legacyCases.contains(genre)
         }
@@ -448,7 +449,7 @@ enum LibraryAutoCollections {
         // if needed — for now, "missing concepts" is the only
         // command surfaced.
         let needsExtraction = library.entries.filter {
-            !conceptStore.hasPayload(libraryID: $0.id)
+            !$0.isPDF && !conceptStore.hasPayload(libraryID: $0.id)
         }
         let total = needsExtraction.count
         guard total > 0 else {

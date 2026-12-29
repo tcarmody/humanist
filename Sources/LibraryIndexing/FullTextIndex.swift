@@ -1,5 +1,6 @@
 import Foundation
 import EPUB
+import PDFIngest
 
 /// Every passage of every book, searchable by word or exact phrase.
 ///
@@ -45,6 +46,34 @@ public actor FullTextIndex {
             }
             self.passages = passages
         }
+
+        /// A PDF's pages stand in for chapters. A scan without a text
+        /// layer has no passages.
+        public init(pdfURL: URL) throws {
+            stamp = try FileStamp(url: pdfURL)
+            var passages: [Passage] = []
+            try PDFFile.forEachPageText(of: pdfURL) { page, text in
+                try Task.checkCancellation()
+                for (number, item) in PDFPassages.split(text).enumerated() {
+                    let folded = FullTextTokenizer.foldedText(item.text)
+                    guard !folded.isEmpty else { continue }
+                    passages.append(Passage(
+                        chapterIdx: page, paragraphIdx: number, anchorID: nil,
+                        text: item.text, folded: folded
+                    ))
+                }
+            }
+            self.passages = passages
+        }
+
+        /// Reads a library book of either kind.
+        init(bookURL: URL) throws {
+            if bookURL.pathExtension.lowercased() == "pdf" {
+                try self.init(pdfURL: bookURL)
+            } else {
+                try self.init(epubURL: bookURL)
+            }
+        }
     }
 
     /// Size and modification date: how the index notices that a book
@@ -69,8 +98,10 @@ public actor FullTextIndex {
     }
 
     public struct Passage: Sendable, Hashable {
+        /// For a PDF, the page, from 0.
         public let chapterIdx: Int
-        /// `ParagraphExtractor`'s numbering.
+        /// `ParagraphExtractor`'s numbering, or for a PDF the position
+        /// in `PDFPassages.split`.
         public let paragraphIdx: Int
         /// Element to scroll to; nil when the chapter has no ids.
         public let anchorID: String?
@@ -220,6 +251,21 @@ public actor FullTextIndex {
         return count
     }
 
+    /// Books with any text to search. The rest are mostly scans.
+    public func searchableBookCount() throws -> Int {
+        var count = 0
+        try db.run(
+            """
+            SELECT count(*) FROM books WHERE EXISTS (
+                SELECT 1 FROM passages WHERE passages.id
+                BETWEEN books.id << \(Self.positionBits)
+                AND ((books.id + 1) << \(Self.positionBits)) - 1
+            )
+            """
+        ) { count = Int($0.int(0)) }
+        return count
+    }
+
     // MARK: - Searching
 
     /// Books with at least one matching passage, most matches first.
@@ -313,7 +359,7 @@ extension FullTextIndex {
         FileManager.default.fileExists(atPath: url.path) && !url.isDatalessFile
     }
 
-    /// Bring one book up to date, reading the EPUB only if it changed.
+    /// Bring one book up to date, reading the file only if it changed.
     public nonisolated func update(
         _ libraryID: UUID, epubURL: URL
     ) async throws -> UpdateOutcome {
@@ -324,7 +370,7 @@ extension FullTextIndex {
         // Outside the actor, so searches aren't held up by unzipping.
         // XML parsing and regexes leave autoreleased objects behind; over
         // a whole library they reached 28 GB.
-        let text = try autoreleasepool { try BookText(epubURL: epubURL) }
+        let text = try autoreleasepool { try BookText(bookURL: epubURL) }
         try Task.checkCancellation()
         try await store(text, for: libraryID)
         return .indexed(passages: text.passageCount)

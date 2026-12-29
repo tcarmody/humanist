@@ -1,5 +1,6 @@
 import Foundation
 import EPUB
+import PDFIngest
 
 /// One catalog entry that failed the health check, with the
 /// reason it failed so the review sheet can display a precise
@@ -81,6 +82,13 @@ enum LibraryHealthCheck {
         if !FileManager.default.fileExists(atPath: url.path) {
             return BrokenLibraryEntry(
                 id: entry.id, entry: entry, reason: .missing
+            )
+        }
+        if entry.isPDF {
+            guard PDFFile.info(of: url) == nil else { return nil }
+            return BrokenLibraryEntry(
+                id: entry.id, entry: entry,
+                reason: .unopenable("The file isn\u{2019}t a readable PDF.")
             )
         }
         do {

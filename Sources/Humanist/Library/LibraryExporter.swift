@@ -70,7 +70,7 @@ final class LibraryExporter: ObservableObject {
                 author: entry.author, title: entry.title
             )
             let target = destination
-                .appendingPathComponent(baseName + ".epub")
+                .appendingPathComponent(baseName + (entry.isPDF ? ".pdf" : ".epub"))
             do {
                 if FileManager.default.fileExists(atPath: target.path) {
                     skipped.append(target.lastPathComponent)

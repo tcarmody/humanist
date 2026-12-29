@@ -22,7 +22,8 @@ final class LibrarySearchModel {
 
     /// Non-nil while books are being read into the index.
     private(set) var progress: Progress?
-    /// Books a search can't cover: not on this Mac, or unreadable.
+    /// Books a search can't cover: not on this Mac, unreadable, or
+    /// scans without any text.
     private(set) var uncoveredCount = 0
     /// Why the index can't be used at all.
     private(set) var failure: String?
@@ -141,7 +142,7 @@ final class LibrarySearchModel {
         }
         return UpdateResult(
             didChange: didChange,
-            uncovered: max(0, books.count - (try await index.bookCount()))
+            uncovered: max(0, books.count - (try await index.searchableBookCount()))
         )
     }
 

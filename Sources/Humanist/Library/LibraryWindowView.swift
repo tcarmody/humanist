@@ -124,6 +124,14 @@ struct LibraryWindowView: View {
     /// state — defaults to All on every launch so a left-over
     /// filter doesn't surprise the user after a restart.
     @State private var activeCollectionID: UUID? = nil
+    /// Sidebar id of the "PDFs" row, which isn't a stored collection.
+    private static let pdfsRowID = UUID(
+        uuidString: "00000000-0000-0000-0000-000000000FDF"
+    )!
+    /// Non-nil while PDFs are being added.
+    @State private var pdfProgress: String?
+    /// Something to tell the user about PDFs in the library.
+    @State private var pdfNotice: String?
 
     /// Library chat session. Held by `@State` rather than
     /// `@StateObject` so the Library window itself does NOT
@@ -524,7 +532,8 @@ struct LibraryWindowView: View {
             importError = "Set a conversion output folder in Settings → Conversion first. Update Library scans that folder for new EPUBs."
             return
         }
-        runImport(picked: [root])
+        // The folder also holds the PDFs that books came from.
+        runImport(picked: [root], includingPDFs: false)
     }
 
     @ViewBuilder
@@ -651,6 +660,14 @@ struct LibraryWindowView: View {
             }
             browserColumn
                 .frame(minWidth: 480)
+                .alert("PDFs", isPresented: Binding(
+                    get: { pdfNotice != nil },
+                    set: { if !$0 { pdfNotice = nil } }
+                )) {
+                    Button("OK") {}
+                } message: {
+                    Text(pdfNotice ?? "")
+                }
             if showChatPane {
                 LibraryChatPaneView(
                     vm: chatVM,
@@ -735,7 +752,7 @@ struct LibraryWindowView: View {
         }
         .sheet(isPresented: $showBulkEdit) {
             BulkEditSheet(
-                targets: selectedEntries,
+                targets: selectedEPUBs,
                 isPresented: $showBulkEdit
             )
         }
@@ -964,7 +981,8 @@ struct LibraryWindowView: View {
                     // those fields too. Background-priority so the
                     // sheet dismiss doesn't pause on the ~100ms
                     // unzip + repack.
-                    if let epubURL {
+                    // A PDF's file is never changed.
+                    if let epubURL, epubURL.pathExtension.lowercased() != "pdf" {
                         Task.detached(priority: .userInitiated) {
                             do {
                                 try Self.writeEPUBMetadata(
@@ -1085,7 +1103,7 @@ struct LibraryWindowView: View {
     /// `removalTargets` pattern.
     private func rescanTargets(for entry: LibraryEntry) -> [LibraryEntry] {
         if selection.contains(entry.id) {
-            return selectedEntries
+            return selectedEPUBs
         }
         return [entry]
     }
@@ -1225,6 +1243,8 @@ struct LibraryWindowView: View {
         library.beginBulkUpdate()
         defer { library.endBulkUpdate() }
 
+        let removedIDs = Set(ctx.entries.map(\.id))
+        let remaining = library.entries.filter { !removedIDs.contains($0.id) }
         for entry in ctx.entries {
             coverCache.invalidate(entry.epubURL)
             if alsoTrashFiles {
@@ -1236,11 +1256,7 @@ struct LibraryWindowView: View {
                 // extant paths) and aggregate per-URL failures
                 // into the dialog summary so a quota / permission
                 // issue on one sibling doesn't block the rest.
-                let linkedPDF = entry.resolveCachedLinkedPDF()
-                let siblings = ConversionOutputResolver.siblingsForEPUB(
-                    entry.epubURL, linkedSourcePDF: linkedPDF
-                )
-                for url in [entry.epubURL] + siblings
+                for url in entry.filesToTrash(keeping: remaining)
                 where FileManager.default.fileExists(atPath: url.path) {
                     do {
                         try FileManager.default.trashItem(
@@ -1290,6 +1306,9 @@ struct LibraryWindowView: View {
         }
         var trailer = "\n\nRemove from Library forgets the book but leaves files on disk."
             + " Move Library Files to Trash sends the EPUB and all of its conversion siblings (Markdown, text, HTML, Word, PDFs, debug logs) to the Trash."
+        if ctx.entries.contains(where: \.isPDF) {
+            trailer += " For a PDF, that is the library\u{2019}s copy. Its highlights and notes are kept in case you add it again."
+        }
         if ctx.entries.contains(where: { entryHasRejectablePDFSource($0) }) {
             trailer += " Trash & Don\u{2019}t Re-scan Source also tells the Input-folder auto-scanner to skip the source PDF on every Mac sharing this library."
         }
@@ -1318,8 +1337,11 @@ struct LibraryWindowView: View {
     /// table's current sort + filter so the status row reads
     /// naturally.
     private func chatWithSelected() {
-        let entries = selectedEntries
-        guard !entries.isEmpty else { return }
+        let entries = selectedEPUBs
+        guard !entries.isEmpty else {
+            pdfNotice = "Chat doesn\u{2019}t cover PDFs yet. To chat about one, convert it to EPUB first."
+            return
+        }
         let urls = Set(entries.map(\.epubURL))
         let titles = entries.map(\.title)
         chatVM.setScope(urls: urls, titles: titles)
@@ -1360,7 +1382,7 @@ struct LibraryWindowView: View {
         // Cheap path: if nothing to backfill, just regenerate
         // collections synchronously without showing a sheet.
         let candidates = library.entries.filter {
-            $0.author == nil || $0.conversionType == .digital
+            !$0.isPDF && ($0.author == nil || $0.conversionType == .digital)
         }
         if candidates.isEmpty {
             LibraryAutoCollections.refresh(library: library)
@@ -1438,7 +1460,7 @@ struct LibraryWindowView: View {
             .appendingPathComponent("Concepts", isDirectory: true)
         let store = BookConceptStore(baseDirectory: storeDir)
         let missing = library.entries.filter {
-            !store.hasPayload(libraryID: $0.id)
+            !$0.isPDF && !store.hasPayload(libraryID: $0.id)
         }.count
         conceptExtractCurrent = 0
         conceptExtractTotal = missing
@@ -1467,7 +1489,7 @@ struct LibraryWindowView: View {
     }
 
     private func startClassifyMissingGenres() {
-        let missing = library.entries.filter { $0.genre == nil }.count
+        let missing = library.entries.filter { !$0.isPDF && $0.genre == nil }.count
         classifyCurrent = 0
         classifyTotal = missing
         classifyDone = false
@@ -1505,29 +1527,34 @@ struct LibraryWindowView: View {
     private func startImport() {
         importError = nil
         let panel = NSOpenPanel()
-        panel.title = "Import EPUBs into Library"
-        panel.message = "Pick one or more .epub files, or a folder containing EPUBs. Folders are walked recursively."
-        panel.prompt = "Import"
+        panel.title = "Add Books to Library"
+        panel.message = "Choose EPUBs, PDFs, or a folder of them. PDFs are added as they are, without converting."
+        panel.prompt = "Add"
         panel.allowsMultipleSelection = true
         // Allow folders as well as files. The `.epub` type filter
         // applies only to files — directories show enabled
         // regardless, so the user can mix-and-match in one picker.
         panel.canChooseDirectories = true
         panel.canChooseFiles = true
-        panel.allowedContentTypes = [.epub]
+        panel.allowedContentTypes = [.epub, .pdf]
         guard panel.runModal() == .OK else { return }
         runImport(picked: panel.urls)
     }
 
     /// Shared entry point used by both the picker and drag-drop.
-    /// Expands directories to their `.epub` descendants and routes
-    /// the flattened list through `EPUBImporter`.
-    private func runImport(picked: [URL]) {
+    /// Expands directories, then routes EPUBs through `EPUBImporter`
+    /// and PDFs through `PDFLibraryImporter`.
+    private func runImport(picked: [URL], includingPDFs: Bool = true) {
         let sources = EPUBImporter.expandSources(picked)
-        guard !sources.isEmpty else {
-            importError = "No `.epub` files found in the selection."
+        let pdfs = includingPDFs ? PDFLibraryImporter.expandSources(picked) : []
+        guard !sources.isEmpty || !pdfs.isEmpty else {
+            importError = includingPDFs
+                ? "No EPUBs or PDFs found in the selection."
+                : "No EPUBs found in the output folder."
             return
         }
+        if !pdfs.isEmpty { addPDFs(pdfs) }
+        guard !sources.isEmpty else { return }
         // Read the skip-indexing toggle at start-time so a mid-
         // batch Settings change doesn't reshape an in-flight run.
         let skipIndexing = UserDefaults.standard.bool(
@@ -1546,6 +1573,21 @@ struct LibraryWindowView: View {
             )
             showImportProgress = true
         }
+    }
+
+    private func addPDFs(_ pdfs: [URL]) {
+        Task {
+            let summary = await PDFLibraryImporter.add(pdfs, to: library) { number in
+                pdfProgress = "Adding PDF \(number) of \(pdfs.count)\u{2026}"
+            }
+            pdfProgress = nil
+            pdfNotice = summary.message
+        }
+    }
+
+    private func convertToEPUB(_ entries: [LibraryEntry]) {
+        for entry in entries { queue.addPDF(entry.epubURL) }
+        openWindow(id: "queue")
     }
 
     /// Kick off a bulk index of every catalog entry. Resolves the
@@ -1654,7 +1696,7 @@ struct LibraryWindowView: View {
             consolidatePrecheckError = "Set a conversion output folder in Settings → Conversion first. Consolidation moves linked PDFs into <root>/PDFs/."
             return
         }
-        let entries = library.entries
+        let entries = library.entries.filter { !$0.isPDF }
         guard !entries.isEmpty else {
             consolidatePrecheckError = "Library is empty — nothing to consolidate."
             return
@@ -1890,7 +1932,7 @@ struct LibraryWindowView: View {
 
     private func startBulkIndex(forceRebuild: Bool = false) {
         indexBuildError = nil
-        let entries = library.entries
+        let entries = library.entries.filter { !$0.isPDF }
         guard !entries.isEmpty else {
             indexBuildError = "Library is empty — nothing to index."
             return
@@ -1954,7 +1996,13 @@ struct LibraryWindowView: View {
     /// they appear in `displayedEntries` so the sheet shows results
     /// in a predictable order.
     private var selectedEntries: [LibraryEntry] {
-        displayedEntries.filter { selection.contains($0.id) }
+        guard !selection.isEmpty else { return [] }
+        return displayedEntries.filter { selection.contains($0.id) }
+    }
+
+    /// The selection without PDFs, for actions that change a book.
+    private var selectedEPUBs: [LibraryEntry] {
+        selectedEntries.filter { !$0.isPDF }
     }
 
     /// Active collection if `activeCollectionID` resolves to one
@@ -1970,7 +2018,7 @@ struct LibraryWindowView: View {
     /// the library hasn't loaded any entries yet so the subtitle
     /// doesn't read "0 of 0".
     private var librarySubtitle: String {
-        guard !library.entries.isEmpty else { return "" }
+        guard !library.entries.isEmpty else { return pdfProgress ?? "" }
         let total = library.entries.count
         let shown = displayedEntries.count
         var subtitle = shown == total
@@ -1979,6 +2027,7 @@ struct LibraryWindowView: View {
         if !selection.isEmpty {
             subtitle += " · \(selection.count) selected"
         }
+        if let pdfProgress { subtitle += " · \(pdfProgress)" }
         return subtitle
     }
 
@@ -2033,10 +2082,10 @@ struct LibraryWindowView: View {
             } label: {
                 Image(systemName: "pencil.and.list.clipboard")
             }
-            .disabled(selection.isEmpty)
-            .help(selection.isEmpty
+            .disabled(selectedEPUBs.isEmpty)
+            .help(selectedEPUBs.isEmpty
                 ? "Bulk edit (select books first)"
-                : "Bulk edit \(selection.count) selected book\(selection.count == 1 ? "" : "s") — find/replace across them")
+                : "Bulk edit \(selectedEPUBs.count) selected book\(selectedEPUBs.count == 1 ? "" : "s") — find/replace across them")
             .accessibilityLabel("Bulk edit selected books")
 
             // R-EPUB-Import: bring an existing .epub into the
@@ -2046,8 +2095,8 @@ struct LibraryWindowView: View {
             } label: {
                 Image(systemName: "tray.and.arrow.down")
             }
-            .help("Import EPUB into Library…")
-            .accessibilityLabel("Import EPUB into Library")
+            .help("Add EPUBs or PDFs to the library…")
+            .accessibilityLabel("Add EPUBs or PDFs to the library")
 
             // Bulk-index menu. Default-click ran an incremental
             // build in the old filter-bar version; we now surface
@@ -2205,6 +2254,22 @@ struct LibraryWindowView: View {
                     .contextMenu {
                         Button("Show All Books") { activeCollectionID = nil }
                     }
+                let pdfCount = library.entries.count(where: \.isPDF)
+                if pdfCount > 0 || activeCollectionID == Self.pdfsRowID {
+                    Label {
+                        HStack {
+                            Text("PDFs")
+                            Spacer()
+                            Text("\(pdfCount)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
+                        }
+                    } icon: {
+                        Image(systemName: "doc.richtext")
+                    }
+                    .tag(UUID?.some(Self.pdfsRowID))
+                }
                 let userCollections = library.collections
                     .filter { $0.autoSource == nil }
                 let autoByType = library.collections
@@ -2357,7 +2422,7 @@ struct LibraryWindowView: View {
                 .foregroundStyle(.secondary)
             Text("No books in your library yet")
                 .font(.headline)
-            Text("Books appear here after a successful conversion.")
+            Text("Drop EPUBs or PDFs here, or convert a book.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
         }
@@ -2476,6 +2541,10 @@ struct LibraryWindowView: View {
                 .foregroundStyle(unavailable ? .secondary : .primary)
             if unavailable {
                 Text("File not available")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else if entry.isPDF {
+                Text("PDF")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -2639,11 +2708,12 @@ struct LibraryWindowView: View {
         guard let pos = ReadingPositionStore.load(forContentHash: key)
             ?? ReadingPositionStore.load(forContentHash: hash)
         else {
-            return "Started"
+            // A PDF's hash is known from the start, opened or not.
+            return entry.isPDF ? "Not started" : "Started"
         }
         // The reader stores 0-based spineIndex; users think in
         // 1-based "Chapter 5" terms.
-        let chapterLabel = "Ch. \(pos.spineIndex + 1)"
+        let chapterLabel = (entry.isPDF ? "p. " : "Ch. ") + "\(pos.spineIndex + 1)"
         let relative = readingProgressRelativeFormatter
             .localizedString(for: pos.updatedAt, relativeTo: Date())
         return "\(chapterLabel) · \(relative)"
@@ -2676,7 +2746,10 @@ struct LibraryWindowView: View {
                 editEntry(entry)
             }
             .controlSize(.small)
-            .help("Edit the EPUB source in the editor")
+            .disabled(entry.isPDF)
+            .help(entry.isPDF
+                ? "Convert this PDF to EPUB to edit it"
+                : "Edit the EPUB source in the editor")
             Button("Reveal") {
                 NSWorkspace.shared.activateFileViewerSelecting([entry.epubURL])
             }
@@ -2687,7 +2760,9 @@ struct LibraryWindowView: View {
     @ViewBuilder
     private func rowContextMenu(for entry: LibraryEntry) -> some View {
         Button("Read") { readEntry(entry) }
-        Button("Edit Source…") { editEntry(entry) }
+        if !entry.isPDF {
+            Button("Edit Source…") { editEntry(entry) }
+        }
         Button("Reveal in Finder") {
             NSWorkspace.shared.activateFileViewerSelecting([entry.epubURL])
         }
@@ -2703,12 +2778,21 @@ struct LibraryWindowView: View {
                 epubFilename: entry.epubURL.lastPathComponent
             )
         }
-        let rescanTargets = rescanTargets(for: entry)
-        let rescanLabel = rescanTargets.count > 1
-            ? "Re-scan \(rescanTargets.count) Books with Current Settings…"
-            : "Re-scan with Current Settings…"
-        Button(rescanLabel) {
-            beginRescan(for: rescanTargets)
+        if entry.isPDF {
+            let pdfs = selection.contains(entry.id)
+                ? selectedEntries.filter(\.isPDF) : [entry]
+            Button(pdfs.count > 1
+                ? "Convert \(pdfs.count) PDFs to EPUB" : "Convert to EPUB") {
+                convertToEPUB(pdfs)
+            }
+        } else {
+            let rescanTargets = rescanTargets(for: entry)
+            let rescanLabel = rescanTargets.count > 1
+                ? "Re-scan \(rescanTargets.count) Books with Current Settings…"
+                : "Re-scan with Current Settings…"
+            Button(rescanLabel) {
+                beginRescan(for: rescanTargets)
+            }
         }
         Divider()
         addToCollectionMenu(for: entry)
@@ -2771,6 +2855,9 @@ struct LibraryWindowView: View {
     /// view.
     private var displayedEntries: [LibraryEntry] {
         var rows = library.entries
+        if activeCollectionID == Self.pdfsRowID {
+            rows = rows.filter(\.isPDF)
+        }
         if let lang = languageFilter {
             rows = rows.filter { $0.languages.contains(lang) }
         }
@@ -2836,7 +2923,7 @@ struct LibraryWindowView: View {
     private func readEntry(_ entry: LibraryEntry) {
         RecentsStore.add(entry.epubURL)
         library.recordOpen(entry.epubURL)
-        openWindow(id: "reader", value: entry.epubURL)
+        openWindow(id: OpenRouter.readerWindowID(for: entry.epubURL), value: entry.epubURL)
     }
 
     /// Direct route to the editor scene — bypasses `OpenRouter`
