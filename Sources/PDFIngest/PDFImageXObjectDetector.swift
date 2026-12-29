@@ -11,7 +11,7 @@ import PDFKit
 /// Returns nothing for fully-scanned PDFs (where the only XObject per
 /// page is the page-sized scanned image — we explicitly filter those
 /// out via the page-coverage threshold below). The pipeline then
-/// falls through to Vision saliency.
+/// falls through to looking for pictures in the scan.
 ///
 /// Implementation: registers callbacks for the four operators that
 /// matter for image placement — `q` (save graphics state), `Q`
