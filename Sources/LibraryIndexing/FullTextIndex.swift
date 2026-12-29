@@ -68,7 +68,7 @@ public actor FullTextIndex {
         public let count: Int
     }
 
-    public struct Passage: Sendable, Equatable {
+    public struct Passage: Sendable, Hashable {
         public let chapterIdx: Int
         /// `ParagraphExtractor`'s numbering.
         public let paragraphIdx: Int
@@ -102,7 +102,15 @@ public actor FullTextIndex {
         try FileManager.default.createDirectory(
             at: url.deletingLastPathComponent(), withIntermediateDirectories: true
         )
-        db = try Self.open(url)
+        do {
+            db = try Self.open(url)
+        } catch let error as SQLiteConnection.Failure where error.isDamaged {
+            // Everything in it comes from the books, so start over.
+            for suffix in ["", "-wal", "-shm"] {
+                try? FileManager.default.removeItem(atPath: url.path + suffix)
+            }
+            db = try Self.open(url)
+        }
     }
 
     private static func open(_ url: URL) throws -> SQLiteConnection {
@@ -193,15 +201,17 @@ public actor FullTextIndex {
         }
     }
 
-    /// Drop books that are no longer in the library.
-    public func removeBooks(notIn libraryIDs: Set<UUID>) throws {
+    /// Drop books that are no longer in the library. Returns how many.
+    @discardableResult
+    public func removeBooks(notIn libraryIDs: Set<UUID>) throws -> Int {
         let keep = Set(libraryIDs.map(\.uuidString))
         var gone: [String] = []
         try db.run("SELECT library_id FROM books") {
             if let id = $0.text(0), !keep.contains(id) { gone.append(id) }
         }
-        guard !gone.isEmpty else { return }
+        guard !gone.isEmpty else { return 0 }
         try db.transaction { for id in gone { try delete(id) } }
+        return gone.count
     }
 
     public func bookCount() throws -> Int {
@@ -291,14 +301,26 @@ extension FullTextIndex {
         case notOnThisMac
     }
 
+    /// Whether `update` would read the book.
+    public nonisolated func needsUpdate(
+        _ libraryID: UUID, epubURL: URL
+    ) async throws -> Bool {
+        guard Self.isReadable(epubURL) else { return false }
+        return try await !isCurrent(libraryID, stamp: FileStamp(url: epubURL))
+    }
+
+    private static func isReadable(_ url: URL) -> Bool {
+        FileManager.default.fileExists(atPath: url.path) && !url.isDatalessFile
+    }
+
     /// Bring one book up to date, reading the EPUB only if it changed.
     public nonisolated func update(
         _ libraryID: UUID, epubURL: URL
     ) async throws -> UpdateOutcome {
-        guard FileManager.default.fileExists(atPath: epubURL.path),
-              !epubURL.isDatalessFile else { return .notOnThisMac }
-        let stamp = try FileStamp(url: epubURL)
-        if try await isCurrent(libraryID, stamp: stamp) { return .unchanged }
+        guard Self.isReadable(epubURL) else { return .notOnThisMac }
+        guard try await needsUpdate(libraryID, epubURL: epubURL) else {
+            return .unchanged
+        }
         // Outside the actor, so searches aren't held up by unzipping.
         let text = try BookText(epubURL: epubURL)
         try Task.checkCancellation()

@@ -130,4 +130,30 @@ public struct FullTextQuery: Sendable, Equatable {
         }
         return out.sorted { $0.lowerBound < $1.lowerBound }
     }
+
+    /// The part of a passage worth showing in a result list.
+    public struct Excerpt: Sendable, Equatable {
+        public let text: String
+        public let matches: [Range<String.Index>]
+    }
+
+    /// Up to `length` characters of `text`, starting shortly before the
+    /// first match so that it's always visible.
+    public func excerpt(of text: String, length: Int = 280) -> Excerpt {
+        var start = text.startIndex
+        if let first = matchRanges(in: text).first,
+           let near = text.index(
+               first.lowerBound, offsetBy: -length / 4, limitedBy: text.startIndex
+           ),
+           // Begin on a whole word.
+           let space = text[near..<first.lowerBound].firstIndex(of: " ") {
+            start = text.index(after: space)
+        }
+        let end = text.index(start, offsetBy: length, limitedBy: text.endIndex)
+            ?? text.endIndex
+        let lead = start > text.startIndex ? "…" : ""
+        let trail = end < text.endIndex ? "…" : ""
+        let shown = "\(lead)\(text[start..<end])\(trail)"
+        return Excerpt(text: shown, matches: matchRanges(in: shown))
+    }
 }

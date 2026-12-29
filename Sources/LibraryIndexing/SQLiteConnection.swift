@@ -9,6 +9,8 @@ final class SQLiteConnection {
         let code: Int32
         let message: String
         var errorDescription: String? { "Search index: \(message)" }
+        /// The file isn't a usable database.
+        var isDamaged: Bool { code == SQLITE_CORRUPT || code == SQLITE_NOTADB }
     }
 
     enum Value {

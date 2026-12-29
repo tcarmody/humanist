@@ -153,21 +153,16 @@ struct SearchCommand: AsyncParsableCommand {
             .appendingPathComponent(relativePath)
     }
 
-    /// A line of context around the first match, matches in [brackets].
+    /// The passage around its first match, matches in [brackets].
     private func excerpt(_ text: String, query: FullTextQuery) -> String {
-        guard let first = query.matchRanges(in: text).first else {
-            return String(text.prefix(120))
+        let excerpt = query.excerpt(of: text, length: 160)
+        var out = ""
+        var position = excerpt.text.startIndex
+        for match in excerpt.matches where match.lowerBound >= position {
+            out += excerpt.text[position..<match.lowerBound]
+            out += "[\(excerpt.text[match])]"
+            position = match.upperBound
         }
-        let start = text.index(
-            first.lowerBound, offsetBy: -60, limitedBy: text.startIndex
-        ) ?? text.startIndex
-        let end = text.index(
-            first.upperBound, offsetBy: 60, limitedBy: text.endIndex
-        ) ?? text.endIndex
-        let before = text[start..<first.lowerBound]
-        let after = text[first.upperBound..<end]
-        let lead = start > text.startIndex ? "…" : ""
-        let trail = end < text.endIndex ? "…" : ""
-        return "\(lead)\(before)[\(text[first])]\(after)\(trail)"
+        return out + excerpt.text[position...]
     }
 }

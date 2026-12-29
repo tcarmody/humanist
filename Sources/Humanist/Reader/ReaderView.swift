@@ -1833,6 +1833,7 @@ private struct WebReaderPane: NSViewRepresentable {
         if let anchor = scrollAnchor,
            context.coordinator.lastFlushedAnchorNonce != anchor.nonce {
             context.coordinator.pendingAnchorID = anchor.elementID
+            context.coordinator.pendingAnchorHighlights = anchor.highlights
             context.coordinator.pendingAnchorNonce = anchor.nonce
             context.coordinator.flushPendingAnchorIfReady(view: nsView)
         }
@@ -2003,6 +2004,8 @@ private struct WebReaderPane: NSViewRepresentable {
         /// `flushPendingAnchorIfReady` when the load already
         /// completed (same-chapter citation taps).
         var pendingAnchorID: String?
+        /// Text to mark at the anchor (search results).
+        var pendingAnchorHighlights: [String] = []
         /// Nonce of the in-flight anchor request. Stored
         /// post-flush as `lastFlushedAnchorNonce` so identical
         /// repeat-tap requests skip re-flushing.
@@ -2268,6 +2271,8 @@ private struct WebReaderPane: NSViewRepresentable {
             let js = """
             (function() {
               var el = document.getElementById(\(escaped));
+              var match = \(Self.markTextFunction)(el, \(jsonArray(pendingAnchorHighlights)));
+              el = el || match;
               if (el) {
                 el.scrollIntoView({ behavior: 'smooth', block: 'start' });
               }
@@ -2283,6 +2288,7 @@ private struct WebReaderPane: NSViewRepresentable {
             }
             lastFlushedAnchorNonce = nonce
             pendingAnchorID = nil
+            pendingAnchorHighlights = []
             pendingAnchorNonce = nil
         }
 
@@ -2779,6 +2785,67 @@ private struct WebReaderPane: NSViewRepresentable {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
                 self?.suppressScrollReports = false
             }
+        }
+
+        /// JS function `(element, texts)` that marks whole-word
+        /// occurrences of `texts` and returns the element holding the
+        /// first one. Looks inside `element`, or in the whole chapter
+        /// when the text isn't there. The CSS highlight registry
+        /// paints ranges without touching the DOM, so annotations and
+        /// saved positions aren't disturbed. Each call replaces the
+        /// previous marks.
+        private static let markTextFunction = #"""
+        (function(element, texts) {
+          if (!window.CSS || !CSS.highlights) { return null; }
+          CSS.highlights.delete('hu-search');
+          if (!texts.length) { return null; }
+          var pattern = texts.map(function(t) {
+            return t.replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&').replace(/\s+/g, '\\s+');
+          }).join('|');
+          var word = '[\\p{L}\\p{M}\\p{N}]';
+          var regex = new RegExp('(?<!' + word + ')(?:' + pattern + ')(?!' + word + ')', 'gu');
+          function rangesIn(root) {
+            var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+            var nodes = [], text = '', node;
+            while ((node = walker.nextNode())) {
+              nodes.push({ node: node, start: text.length });
+              text += node.data;
+            }
+            function locate(offset) {
+              var i = nodes.length - 1;
+              while (i > 0 && nodes[i].start > offset) { i--; }
+              return [nodes[i].node, offset - nodes[i].start];
+            }
+            return Array.from(text.matchAll(regex), function(m) {
+              var range = document.createRange();
+              var from = locate(m.index);
+              // Locate the last character, so a match that ends a
+              // node doesn't spill into the next one.
+              var to = locate(m.index + m[0].length - 1);
+              range.setStart(from[0], from[1]);
+              range.setEnd(to[0], to[1] + 1);
+              return range;
+            });
+          }
+          var ranges = element ? rangesIn(element) : [];
+          if (!ranges.length) { ranges = rangesIn(document.body); }
+          if (!ranges.length) { return null; }
+          if (!document.getElementById('hu-search-style')) {
+            var style = document.createElement('style');
+            style.id = 'hu-search-style';
+            style.textContent =
+              '::highlight(hu-search) { background-color: rgba(255, 204, 0, 0.45); }';
+            document.head.appendChild(style);
+          }
+          CSS.highlights.set('hu-search', new Highlight(...ranges));
+          return ranges[0].startContainer.parentElement;
+        })
+        """#
+
+        private func jsonArray(_ strings: [String]) -> String {
+            let data = (try? JSONSerialization.data(withJSONObject: strings))
+                ?? Data("[]".utf8)
+            return String(decoding: data, as: UTF8.self)
         }
 
         /// Turn a Swift String into a safely-escaped JS string

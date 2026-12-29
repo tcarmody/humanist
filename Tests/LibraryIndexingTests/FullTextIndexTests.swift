@@ -183,6 +183,24 @@ final class FullTextIndexTests: XCTestCase {
         XCTAssertEqual(matches, [.init(libraryID: kept, count: 1)])
     }
 
+    func test_damagedIndexIsRebuilt() async throws {
+        let url = tempDir.appendingPathComponent("damaged.sqlite")
+        try Data(repeating: 0x41, count: 8192).write(to: url)
+        let fresh = try FullTextIndex(url: url)
+        let books = try await fresh.bookCount()
+        XCTAssertEqual(books, 0)
+    }
+
+    func test_excerptStartsNearTheFirstMatch() throws {
+        let text = String(repeating: "filler ", count: 100) + "whale " + String(repeating: "more ", count: 100)
+        let query = try XCTUnwrap(FullTextQuery("whale "))
+        let excerpt = query.excerpt(of: text, length: 80)
+        XCTAssertTrue(excerpt.text.hasPrefix("…filler"))
+        XCTAssertTrue(excerpt.text.hasSuffix("…"))
+        XCTAssertEqual(excerpt.matches.map { String(excerpt.text[$0]) }, ["whale"])
+        XCTAssertEqual(query.excerpt(of: "A whale.").text, "A whale.")
+    }
+
     func test_indexSurvivesReopening() async throws {
         try await addBook("a", "<p>whale</p>")
         index = try FullTextIndex(url: indexURL)
