@@ -1,6 +1,8 @@
 import Document
+import AppKit
 import EPUB
 import LibraryIndexing
+import SwiftUI
 import WebKit
 import XCTest
 @testable import Humanist
@@ -88,6 +90,41 @@ final class ReaderNavigationTests: XCTestCase {
             "webView:decidePolicyForNavigationAction:decisionHandler:"
         )
         XCTAssertTrue(WebReaderPane.Coordinator().responds(to: selector))
+    }
+
+    /// The reader starts on chapter 1 and then goes to the saved place, so
+    /// WebKit asks about chapter 1 when it is no longer wanted.
+    func test_a_book_reopens_in_the_chapter_it_was_left_in() async throws {
+        let model = try await model()
+        model.nextChapter()
+        try await Task.sleep(for: .milliseconds(500))
+
+        let host = NSHostingView(rootView: ReaderView(epubURL: model.epubURL))
+        let window = NSWindow(
+            contentRect: CGRect(x: 0, y: 0, width: 900, height: 700),
+            styleMask: [.titled], backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.contentView = nil; window.close() }
+        func webView(in view: NSView) -> WKWebView? {
+            view as? WKWebView ?? view.subviews.lazy.compactMap(webView).first
+        }
+        func text() async -> String {
+            host.layoutSubtreeIfNeeded()
+            guard let page = webView(in: host) else { return "" }
+            return (try? await page.evaluateJavaScript("document.body.textContent")) as? String ?? ""
+        }
+        for _ in 0..<200 {
+            if await text().contains("Nothing here.") { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        // It stays there.
+        for _ in 0..<10 {
+            try await Task.sleep(for: .milliseconds(100))
+            let shown = await text()
+            XCTAssertTrue(shown.contains("Nothing here."), shown)
+        }
     }
 
     // MARK: - Find

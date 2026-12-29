@@ -1956,6 +1956,7 @@ struct WebReaderPane: NSViewRepresentable {
         // a fresh chapter load means we'll need to re-enter
         // paginated mode against the new body in didFinish.
         coord?.paginationActive = false
+        coord?.requestedPaths.insert(resolvedURL.path)
         view.stopLoading()
         view.loadFileURL(resolvedURL, allowingReadAccessTo: resolvedAccess)
     }
@@ -2060,6 +2061,8 @@ struct WebReaderPane: NSViewRepresentable {
         /// and persist the restored position immediately.
         private var suppressScrollReports: Bool = false
         private var lastJump = 0
+        /// Chapters the app asked for since one last finished loading.
+        var requestedPaths: Set<String> = []
 
         /// Ignore scrolling for the second that a jump may take, then
         /// report where it ended, unless the caller knows.
@@ -2097,10 +2100,18 @@ struct WebReaderPane: NSViewRepresentable {
                 decisionHandler(.cancel)
                 return
             }
-            if navigationAction.navigationType == .other,
-               url.isFileURL, url.canonicalForFile.path == loadedURL?.path {
-                decisionHandler(.allow)
-                return
+            if navigationAction.navigationType == .other, url.isFileURL {
+                let path = url.canonicalForFile.path
+                if path == loadedURL?.path {
+                    decisionHandler(.allow)
+                    return
+                }
+                // WebKit asks a little later, when the app may already want
+                // another chapter. That isn't a link.
+                if requestedPaths.contains(path) {
+                    decisionHandler(.cancel)
+                    return
+                }
             }
             decisionHandler(.cancel)
             if navigationAction.navigationType == .linkActivated
@@ -2130,6 +2141,7 @@ struct WebReaderPane: NSViewRepresentable {
                 guard let self else { return }
                 self.lastFinishedView = webView
                 self.isLoaded = true
+                self.requestedPaths = []
                 self.applyFontSizeIfReady(view: webView)
                 self.applyAppearanceIfReady(view: webView)
                 self.restoreHighlights(view: webView)
