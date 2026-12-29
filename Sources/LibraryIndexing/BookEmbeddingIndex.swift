@@ -127,6 +127,11 @@ public struct BookEmbeddingIndex {
 
     // MARK: - Building
 
+    /// Paragraphs shorter than this are mostly headings and lines of an
+    /// index or a table of contents: they name a subject and say nothing
+    /// about it. Library chat ranks them last.
+    public static let scrapLength = 60
+
     /// Build an index for `book` using `backend`, consulting
     /// `cache` to skip paragraphs that were already embedded with
     /// this backend in a prior session. After the build, `cache`
@@ -136,10 +141,14 @@ public struct BookEmbeddingIndex {
     /// Throws if the backend fails to embed any paragraph; the
     /// caller can fall back to keyword-only retrieval and surface
     /// a banner.
+    ///
+    /// `skipsScraps` leaves out paragraphs under `scrapLength` that aren't in
+    /// the cache yet. A book made only of short paragraphs keeps them all.
     public static func build(
         for book: EPUBBook,
         backend: any EmbeddingBackend,
-        cache: inout EmbeddingsSidecar
+        cache: inout EmbeddingsSidecar,
+        skipsScraps: Bool = false
     ) async throws -> BookEmbeddingIndex {
         let extracted = ParagraphExtractor.extract(from: book)
         // Group cache entries by (chapterIdx, paragraphIdx) for
@@ -151,7 +160,9 @@ public struct BookEmbeddingIndex {
 
         // First pass: assemble the list of paragraphs that need
         // embedding (cache miss OR text drift since the prior run).
-        struct Pending { let chapterIdx: Int; let paragraphIdx: Int; let text: String; let textHash: String }
+        let skipsScraps = skipsScraps
+            && extracted.contains { $0.text.count >= scrapLength }
+        struct Pending { let offset: Int; let chapterIdx: Int; let paragraphIdx: Int; let text: String; let textHash: String }
         var pending: [Pending] = []
         var resolved: [Paragraph?] = Array(repeating: nil, count: extracted.count)
         for (offset, item) in extracted.enumerated() {
@@ -164,8 +175,9 @@ public struct BookEmbeddingIndex {
                     textHash: item.textHash,
                     vector: entry.vector
                 )
-            } else {
+            } else if !skipsScraps || item.text.count >= scrapLength {
                 pending.append(Pending(
+                    offset: offset,
                     chapterIdx: item.chapterIdx,
                     paragraphIdx: item.paragraphIdx,
                     text: item.text,
@@ -196,18 +208,13 @@ public struct BookEmbeddingIndex {
                         expected: backend.dimension, got: vec.count
                     )
                 }
-                // Find the resolved-array slot for this pending item.
-                if let resolvedIdx = extracted.firstIndex(where: {
-                    $0.chapterIdx == item.chapterIdx && $0.paragraphIdx == item.paragraphIdx
-                }) {
-                    resolved[resolvedIdx] = Paragraph(
-                        chapterIdx: item.chapterIdx,
-                        paragraphIdx: item.paragraphIdx,
-                        text: item.text,
-                        textHash: item.textHash,
-                        vector: vec
-                    )
-                }
+                resolved[item.offset] = Paragraph(
+                    chapterIdx: item.chapterIdx,
+                    paragraphIdx: item.paragraphIdx,
+                    text: item.text,
+                    textHash: item.textHash,
+                    vector: vec
+                )
             }
             pendingIdx = end
         }

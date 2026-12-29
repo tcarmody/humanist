@@ -76,6 +76,8 @@ Useful reindex flags:
 
 - `--gemini-dim 768|1536|3072` — Matryoshka dim for Gemini
 - `--voyage-model voyage-4` / `--ollama-model embeddinggemma-2:270m` — model override
+- `--per-book-timeout-seconds 7200` — for very long books with a local model; the default is 180
+- `--parallel 3` — work on several books at once
 - `--catalog <path>` — point at a non-default `library.json`
 - `--store-root <path>` — point at a non-default embeddings root
 - `--app-bundle-id com.tcarmody.Humanist` — keychain lookup ID; defaults to the standard app bundle ID so the CLI finds keys the app stored

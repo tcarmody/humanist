@@ -107,7 +107,15 @@ struct ReindexCommand: AsyncParsableCommand {
     )
     var perBookTimeoutSeconds: Int = 180
 
+    @Option(
+        name: .long,
+        help: "Books to work on at the same time. A local embedding model is no faster with more, but finding names and topics in one book then overlaps with embedding another."
+    )
+    var parallel: Int = 1
+
     func run() async throws {
+        // Show each book as it finishes, also when the output goes to a file.
+        setvbuf(stdout, nil, _IOLBF, 0)
         let catalogURL = try resolveCatalogURL()
         let storeURL = resolveStoreURL()
         var entries = try decodeEntries(at: catalogURL)
@@ -143,40 +151,56 @@ struct ReindexCommand: AsyncParsableCommand {
         let totalCount = entries.count
         let started = Date()
 
-        for (index, entry) in entries.enumerated() {
-            let prefix = "[\(index + 1)/\(totalCount)] \(entry.title)"
-            do {
-                let outcome = try await Self.runWithTimeout(
-                    seconds: TimeInterval(perBookTimeoutSeconds)
-                ) {
-                    try await BookSidecarBuilder.buildIfNeeded(
-                        epubURL: entry.epubURL,
-                        libraryID: entry.id,
-                        backend: backendInstance,
-                        fallbackBackend: nil,
-                        store: store,
-                        forceRebuild: force
-                    )
-                }
-                switch outcome {
-                case .skipped:
-                    skipped += 1
-                    print("\(prefix) — skipped (already on \(backend.rawValue))")
-                case .built(let usedFallback, _):
-                    built += 1
-                    if usedFallback {
-                        fellBack += 1
-                        print("\(prefix) — built (fallback)")
-                    } else {
-                        print("\(prefix) — built")
+        let timeout = TimeInterval(perBookTimeoutSeconds)
+        let rebuildsAll = force
+        await withTaskGroup(
+            of: (Int, Result<BookSidecarBuilder.Outcome, Error>).self
+        ) { group in
+            var next = 0
+            func startNext() {
+                guard next < entries.count else { return }
+                let index = next
+                let entry = entries[index]
+                next += 1
+                group.addTask {
+                    do {
+                        let outcome = try await Self.runWithTimeout(seconds: timeout) {
+                            try await BookSidecarBuilder.buildIfNeeded(
+                                epubURL: entry.epubURL,
+                                libraryID: entry.id,
+                                backend: backendInstance,
+                                fallbackBackend: nil,
+                                store: store,
+                                forceRebuild: rebuildsAll
+                            )
+                        }
+                        return (index, .success(outcome))
+                    } catch {
+                        return (index, .failure(error))
                     }
                 }
-            } catch is CancellationError {
-                print("\(prefix) — cancelled, stopping run")
-                break
-            } catch {
-                failed.append((entry, error.localizedDescription))
-                print("\(prefix) — FAILED: \(error.localizedDescription)")
+            }
+            for _ in 0..<max(1, parallel) { startNext() }
+            while let (index, result) = await group.next() {
+                let entry = entries[index]
+                let prefix = "[\(index + 1)/\(totalCount)] \(entry.title)"
+                switch result {
+                case .success(.skipped):
+                    skipped += 1
+                    print("\(prefix) — skipped (already on \(backend.rawValue))")
+                case .success(.built(let usedFallback, _)):
+                    built += 1
+                    if usedFallback { fellBack += 1 }
+                    print("\(prefix) — built\(usedFallback ? " (fallback)" : "")")
+                case .failure(is CancellationError):
+                    print("\(prefix) — cancelled, stopping run")
+                    group.cancelAll()
+                    return
+                case .failure(let error):
+                    failed.append((entry, error.localizedDescription))
+                    print("\(prefix) — FAILED: \(error.localizedDescription)")
+                }
+                startNext()
             }
         }
 

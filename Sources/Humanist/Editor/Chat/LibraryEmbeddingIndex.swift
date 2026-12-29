@@ -165,7 +165,7 @@ struct LibraryEmbeddingIndex: Sendable {
     /// Headings and lines of an index or a table of contents are short,
     /// name the subject, and say nothing about it. By meaning alone they
     /// rank high.
-    static let scrapLength = 60
+    static let scrapLength = BookEmbeddingIndex.scrapLength
     /// How many times as many hits to look up as are needed, to have enough
     /// without the scraps.
     static let spareHits = 3
