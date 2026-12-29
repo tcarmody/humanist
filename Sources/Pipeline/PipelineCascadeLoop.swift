@@ -146,8 +146,7 @@ extension PDFToEPUBPipeline {
                 }
                 let bounds: CGSize
                 if let pdfPage = pdf.document.page(at: i) {
-                    let r = pdfPage.bounds(for: .mediaBox)
-                    bounds = CGSize(width: r.width, height: r.height)
+                    bounds = PDFPageGeometry(page: pdfPage).displaySize
                 } else {
                     bounds = .zero
                 }

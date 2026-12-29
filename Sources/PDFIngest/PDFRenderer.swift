@@ -24,7 +24,10 @@ public struct PDFRenderer: Sendable {
         guard let page = pdf.document.page(at: index) else {
             throw PDFIngestError.pageOutOfRange(index, count: pdf.pageCount)
         }
-        let bounds = page.bounds(for: .mediaBox)
+        // Size the canvas from the displayed page, so sideways-stored
+        // pages reach OCR upright and uncropped.
+        let geometry = PDFPageGeometry(page: page)
+        let bounds = geometry.displaySize
         let scale = dpi / pdfUnitsPerInch
         let pixelWidth  = max(1, Int((bounds.width * scale).rounded()))
         let pixelHeight = max(1, Int((bounds.height * scale).rounded()))
@@ -51,10 +54,7 @@ public struct PDFRenderer: Sendable {
         ctx.fill(CGRect(x: 0, y: 0, width: pixelWidth, height: pixelHeight))
 
         ctx.scaleBy(x: scale, y: scale)
-        // Translate so PDF origin (lower-left) lines up with our context.
-        ctx.translateBy(x: -bounds.origin.x, y: -bounds.origin.y)
-
-        page.draw(with: .mediaBox, to: ctx)
+        geometry.drawUpright(page, in: ctx)
 
         guard let image = ctx.makeImage() else {
             throw PDFIngestError.renderFailed(pageIndex: index)

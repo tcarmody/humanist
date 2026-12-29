@@ -85,12 +85,17 @@ public struct PDFImageXObjectDetector: Sendable {
         // *page-user-space* units, not normalized. Divide by the
         // page box to get [0,1] coordinates.
         var out: [DetectedImage] = []
-        for rect in state.imageBoxes {
+        // Placements are in stored coordinates; turn them to match the
+        // displayed page that figures are cropped from.
+        let geometry = PDFPageGeometry(page: page)
+        let size = geometry.displaySize
+        for stored in state.imageBoxes {
+            let rect = stored.applying(geometry.toDisplay)
             let normalized = CGRect(
-                x: (rect.minX - pageBox.minX) / pageBox.width,
-                y: (rect.minY - pageBox.minY) / pageBox.height,
-                width: rect.width / pageBox.width,
-                height: rect.height / pageBox.height
+                x: rect.minX / size.width,
+                y: rect.minY / size.height,
+                width: rect.width / size.width,
+                height: rect.height / size.height
             )
             // Clamp to [0,1]; some PDFs place images that extend
             // beyond the media box (bleed) and we don't want

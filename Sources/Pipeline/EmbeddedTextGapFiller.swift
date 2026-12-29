@@ -8,8 +8,8 @@ import PDFIngest
 ///
 /// Strategy: trust Vision wherever it produced an observation; fall back
 /// to the embedded text layer only for lines Vision missed entirely.
-/// "Missed" is detected by vertical-overlap: if no Vision observation
-/// covers the y-range of an embedded line, the line is added as a
+/// "Missed" means no Vision observation overlaps the embedded line both
+/// vertically and horizontally; such a line is added as a
 /// synthetic observation tagged `source: .embedded`.
 ///
 /// We deliberately do NOT do fuzzy text matching — Vision's text
@@ -45,22 +45,17 @@ struct EmbeddedTextGapFiller {
         return merged
     }
 
-    /// True if any Vision observation vertically overlaps the embedded
-    /// line by at least `threshold × min-line-height`. Pure y-axis
-    /// check — the embedded line might be wider/narrower or shifted
-    /// horizontally and still be covered (e.g., Vision returned the
-    /// line in two pieces or one piece spanning a wider region).
+    /// True if any Vision observation covers the same text as the
+    /// embedded line. The widths may differ (Vision can return a line
+    /// in pieces, or one piece spanning more), but they must overlap:
+    /// a line at the same height in the other column doesn't count.
     static func isCovered(
         embedBox: CGRect,
         by visionObs: [TextObservation],
         threshold: CGFloat
     ) -> Bool {
-        for obs in visionObs {
-            let overlap = min(embedBox.maxY, obs.box.maxY) - max(embedBox.minY, obs.box.minY)
-            let minH = min(embedBox.height, obs.box.height)
-            guard minH > 0 else { continue }
-            if overlap >= threshold * minH { return true }
+        visionObs.contains {
+            embedBox.coversSameText(as: $0.box, verticalThreshold: threshold)
         }
-        return false
     }
 }

@@ -170,12 +170,8 @@ public enum TwoUpDetector {
     /// Page dimensions in display orientation. Honors `/Rotate` so a
     /// landscape scan saved with rotation=90 still reports as wide.
     static func displayDimensions(_ page: PDFPage) -> (width: CGFloat, height: CGFloat) {
-        let raw = page.bounds(for: .mediaBox)
-        let rot = page.rotation
-        if rot == 90 || rot == 270 {
-            return (raw.height, raw.width)
-        }
-        return (raw.width, raw.height)
+        let size = PDFPageGeometry(page: page).displaySize
+        return (size.width, size.height)
     }
 
     /// Render the page in its display orientation at low DPI. Uses

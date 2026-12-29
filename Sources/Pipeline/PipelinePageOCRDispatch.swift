@@ -65,7 +65,7 @@ extension PDFToEPUBPipeline {
         /// Vision filled in (`usedLocalFallback`).
         let pageOCRStatus: ProviderStatus
         /// Which provider was invoked. Empty for trust-routed pages
-        /// (no provider call). "claude" / "gemini-2.5-flash" etc.
+        /// (no provider call). "claude" / "gemini-3.5-flash-lite" etc.
         let providerId: String
         /// True when the provider failed for this page and the local
         /// OCR fallback produced blocks instead. Surfaced in the
@@ -136,8 +136,7 @@ extension PDFToEPUBPipeline {
                 let trustBlocks = ParagraphReflow().reflow(observations)
                 let bounds: CGSize = autoreleasepool {
                     if let pdfPage = pdf.document.page(at: i) {
-                        let r = pdfPage.bounds(for: .mediaBox)
-                        return CGSize(width: r.width, height: r.height)
+                        return PDFPageGeometry(page: pdfPage).displaySize
                     }
                     return .zero
                 }
@@ -729,8 +728,7 @@ extension PDFToEPUBPipeline {
                 let trustBlocks = ParagraphReflow().reflow(observations)
                 let bounds: CGSize = autoreleasepool {
                     if let pdfPage = pdf.document.page(at: i) {
-                        let r = pdfPage.bounds(for: .mediaBox)
-                        return CGSize(width: r.width, height: r.height)
+                        return PDFPageGeometry(page: pdfPage).displaySize
                     }
                     return .zero
                 }
@@ -1126,8 +1124,7 @@ extension PDFToEPUBPipeline {
                 let trustBlocks = ParagraphReflow().reflow(observations)
                 let bounds: CGSize = autoreleasepool {
                     if let pdfPage = pdf.document.page(at: i) {
-                        let r = pdfPage.bounds(for: .mediaBox)
-                        return CGSize(width: r.width, height: r.height)
+                        return PDFPageGeometry(page: pdfPage).displaySize
                     }
                     return .zero
                 }
