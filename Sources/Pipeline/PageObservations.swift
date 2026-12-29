@@ -22,17 +22,22 @@ struct PageObservations: Sendable {
     let pageBounds: CGSize
     let observations: [TextObservation]
     let layoutRegions: [LayoutRegion]?
+    /// Tables found without a layout. Empty when `layoutRegions` has
+    /// any region, because `.table` regions carry the tables then.
+    let tables: [PageTable]
 
     init(
         pageIndex: Int,
         pageBounds: CGSize,
         observations: [TextObservation],
-        layoutRegions: [LayoutRegion]? = nil
+        layoutRegions: [LayoutRegion]? = nil,
+        tables: [PageTable] = []
     ) {
         self.pageIndex = pageIndex
         self.pageBounds = pageBounds
         self.observations = observations
         self.layoutRegions = layoutRegions
+        self.tables = tables
     }
 }
 

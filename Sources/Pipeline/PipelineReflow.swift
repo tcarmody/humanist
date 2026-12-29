@@ -104,7 +104,6 @@ extension PDFToEPUBPipeline {
             // regions means no footnote regions, so no popups either.
             classification = HeaderFooterClassifier().classifyWithReasons(pageResults)
             let drop = classification.dropSet
-            let reflower = ParagraphReflow()
 
             var blocks: [Block] = []
             for page in pageResults {
@@ -112,7 +111,7 @@ extension PDFToEPUBPipeline {
                     let key = ObservationKey(pageIndex: page.pageIndex, observationIndex: idx)
                     return drop.contains(key) ? nil : obs
                 }
-                blocks.append(contentsOf: reflower.reflow(kept))
+                blocks.append(contentsOf: PageTable.reflow(kept, tables: page.tables))
             }
             merged = Self.bridgeBoundaries(blocks)
             footnotes = []

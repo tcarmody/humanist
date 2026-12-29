@@ -40,6 +40,9 @@ public struct PageCheckpoint: Sendable, Codable {
     /// page. Nil for cascade-path checkpoints. Same back-compat
     /// notes as `pageBlocks`.
     public let pageFootnotes: [Footnote]?
+    /// Tables found on a page without layout regions. Nil in older
+    /// checkpoints.
+    public let pageTables: [PageTable]?
 
     public init(
         pageIndex: Int,
@@ -52,7 +55,8 @@ public struct PageCheckpoint: Sendable, Codable {
         verdict: String?,
         correctionTrailEntries: [CorrectionTrail.Entry],
         pageBlocks: [Block]? = nil,
-        pageFootnotes: [Footnote]? = nil
+        pageFootnotes: [Footnote]? = nil,
+        pageTables: [PageTable]? = nil
     ) {
         self.pageIndex = pageIndex
         self.pageBoundsWidth = pageBoundsWidth
@@ -65,6 +69,7 @@ public struct PageCheckpoint: Sendable, Codable {
         self.correctionTrailEntries = correctionTrailEntries
         self.pageBlocks = pageBlocks
         self.pageFootnotes = pageFootnotes
+        self.pageTables = pageTables
     }
 }
 

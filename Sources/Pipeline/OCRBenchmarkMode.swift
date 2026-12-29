@@ -1,6 +1,7 @@
 import Foundation
 import AI
 import Document
+import OCR
 
 /// One way of reading a page, isolated so its accuracy can be measured
 /// on its own. Used by `humanist-cli compare-corpus --mode`.
@@ -13,6 +14,10 @@ public enum OCRBenchmarkMode: String, Sendable, CaseIterable {
     /// The on-device cascade: Apple Vision first, then Tesseract and
     /// Surya where installed.
     case local
+    /// Apple Vision alone, with no other engine behind it.
+    case vision
+    /// Apple's document reader alone, line by line.
+    case appleDocument = "apple-document"
     /// Surya on every page (the app's high-accuracy option).
     case surya
     /// `local`, with Claude Sonnet reading only the hard regions.
@@ -41,7 +46,7 @@ public enum OCRBenchmarkMode: String, Sendable, CaseIterable {
     /// engine when a key is missing, which would score the wrong one.
     public var requiredKey: Key? {
         switch self {
-        case .local, .surya: return nil
+        case .local, .vision, .appleDocument, .surya: return nil
         case .cascade, .claude, .earlyPrint, .manuscript: return .anthropic
         case .geminiFlashLite, .gemini3Flash, .geminiHelium: return .gemini
         case .landingAI: return .landingAI
@@ -51,7 +56,7 @@ public enum OCRBenchmarkMode: String, Sendable, CaseIterable {
     /// Rough API cost of one page in USD; 0 for on-device modes.
     public var estimatedCostPerPage: Double {
         switch self {
-        case .local, .surya:
+        case .local, .vision, .appleDocument, .surya:
             return 0
         case .cascade:
             return CostEstimator.regionsPerPageEstimate
@@ -75,6 +80,21 @@ public enum OCRBenchmarkMode: String, Sendable, CaseIterable {
         }
     }
 
+    /// A pipeline with the engines this mode scores. The single-engine
+    /// modes leave the others out so they can't fill in.
+    public func makePipeline() -> PDFToEPUBPipeline {
+        let engine: any OCREngine
+        switch self {
+        case .vision: engine = VisionOCREngine()
+        case .appleDocument: engine = AppleDocumentOCREngine()
+        default: return PDFToEPUBPipeline()
+        }
+        return PDFToEPUBPipeline(
+            visionEngine: engine, tesseractEngine: nil,
+            suryaConnection: nil, tableReader: nil
+        )
+    }
+
     /// Pipeline options for this mode. `keys` holds only the keys the
     /// caller has; `pageCount` sizes the call limit so it can't cut a
     /// long book short.
@@ -92,7 +112,8 @@ public enum OCRBenchmarkMode: String, Sendable, CaseIterable {
         case .gemini3Flash: provider = .gemini3FlashPreview
         case .geminiHelium: provider = .geminiHelium
         case .landingAI: provider = .landingAI
-        case .local, .surya, .cascade, .claude, .earlyPrint, .manuscript:
+        case .local, .vision, .appleDocument, .surya, .cascade, .claude,
+             .earlyPrint, .manuscript:
             provider = .claude
         }
         let wholePage: Bool
@@ -100,7 +121,8 @@ public enum OCRBenchmarkMode: String, Sendable, CaseIterable {
         case .claude, .geminiFlashLite, .gemini3Flash, .geminiHelium,
              .landingAI:
             wholePage = true
-        case .local, .surya, .cascade, .earlyPrint, .manuscript:
+        case .local, .vision, .appleDocument, .surya, .cascade,
+             .earlyPrint, .manuscript:
             wholePage = false
         }
         return PDFToEPUBPipeline.Options(
