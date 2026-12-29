@@ -183,6 +183,11 @@ fine indefinitely.
 - **An app-specific password for your Apple ID.** Generate at
   appleid.apple.com → Sign-In and Security → App-Specific Passwords.
   Store it once via `xcrun notarytool store-credentials` (see step 4).
+- **A Mac on the oldest macOS you support (26).** Homebrew's Tesseract
+  libraries are built for the macOS they were installed on, and
+  `build-app.sh` copies them into the app. A build made on macOS 27
+  carries libraries marked for 27, and OCR with them is untested on 26.
+  Check with `vtool -show-build` on `Contents/Frameworks/*.dylib`.
 - **GitHub CLI (`gh`)** if you're using GitHub Releases for hosting.
 
 ---

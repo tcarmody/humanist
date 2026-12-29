@@ -143,6 +143,14 @@ struct HumanistApp: App {
     }
 
     var body: some Scene {
+        // Files opened from Finder go to `FileOpenDelegate`. Without
+        // this, SwiftUI also opens a window of its own: the first scene
+        // here that accepts files, so every scene has to decline.
+        scenes.handlesExternalEvents(matching: [])
+    }
+
+    @SceneBuilder
+    private var scenes: some Scene {
         // Launcher window: queue panel + drop zone for PDFs / folders.
         // All menu-bar commands attach here — the items appear in the
         // global menu bar regardless of which window is focused, and
@@ -182,9 +190,6 @@ struct HumanistApp: App {
                     await prewarmConceptGraph(library: library)
                 }
         }
-        // Files opened from Finder go to `FileOpenDelegate`. Without
-        // this, SwiftUI also opens another launcher window for each one.
-        .handlesExternalEvents(matching: [])
         .commands {
             FileOpenCommands()
             EditorSaveCommands()
