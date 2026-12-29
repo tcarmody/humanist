@@ -178,6 +178,39 @@ final class ParagraphReflowTests: XCTestCase {
         XCTAssertEqual(merged.count, 2)
     }
 
+    // MARK: - Line order
+
+    /// Boxes measured from a PDF whose text layer glues several printed
+    /// lines together. The tall boxes used to pull their neighbours onto
+    /// one "line", which was then sorted left to right.
+    func test_tall_boxes_do_not_swap_neighbouring_lines() {
+        let lines: [(String, CGRect)] = [
+            ("one", CGRect(x: -0.57959, y: 0.82937, width: 1.82015, height: 0.15000)),
+            ("two", CGRect(x: -0.57959, y: 0.72028, width: 1.82015, height: 0.09545)),
+            ("three", CGRect(x: 0.02712, y: 0.70210, width: 0.76483, height: 0.02273)),
+            ("four", CGRect(x: -0.57959, y: 0.66573, width: 1.82015, height: 0.04091)),
+            ("five", CGRect(x: -0.57959, y: 0.50210, width: 1.82015, height: 0.15000)),
+        ]
+        XCTAssertEqual(reflowedText(lines), "one two three four five")
+    }
+
+    func test_pieces_of_one_line_and_a_raised_note_mark_stay_in_line() {
+        let lines: [(String, CGRect)] = [
+            // The note mark sits higher than the text it follows.
+            ("1", CGRect(x: 0.45, y: 0.810, width: 0.01, height: 0.012)),
+            ("right", CGRect(x: 0.50, y: 0.801, width: 0.40, height: 0.025)),
+            ("left", CGRect(x: 0.10, y: 0.800, width: 0.36, height: 0.025)),
+            ("next", CGRect(x: 0.10, y: 0.765, width: 0.80, height: 0.025)),
+        ]
+        XCTAssertEqual(reflowedText(lines), "left 1 right next")
+    }
+
+    private func reflowedText(_ lines: [(String, CGRect)]) -> String {
+        ParagraphReflow().reflow(lines.map {
+            TextObservation(text: $0.0, confidence: 0.95, box: $0.1)
+        }).map(paragraphText).joined(separator: " ")
+    }
+
     // MARK: helpers
 
     /// Build a vertical stack of single-line observations (each occupying

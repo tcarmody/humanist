@@ -200,7 +200,8 @@ struct ParagraphReflow {
         for obs in byY {
             if var last = groups.last,
                let ref = last.first,
-               abs(ref.box.midY - obs.box.midY) <= groupTolerance {
+               abs(ref.box.midY - obs.box.midY) <= groupTolerance,
+               !last.contains(where: { Self.isStacked($0.box, obs.box) }) {
                 last.append(obs)
                 groups[groups.count - 1] = last
             } else {
@@ -210,6 +211,17 @@ struct ParagraphReflow {
 
         // Within each visual line, sort left to right.
         return groups.flatMap { $0.sorted { $0.box.minX < $1.box.minX } }
+    }
+
+    /// True when two boxes share so much of the same horizontal stretch
+    /// that they must be separate lines, however close their midpoints.
+    /// Some PDFs report several printed lines as one tall box, which
+    /// inflates the line height and with it the grouping tolerance.
+    /// Measured against the wider box, so a small mark sitting over a
+    /// line, such as a note number, still counts as part of that line.
+    private static func isStacked(_ a: CGRect, _ b: CGRect) -> Bool {
+        let overlap = min(a.maxX, b.maxX) - max(a.minX, b.minX)
+        return overlap >= max(a.width, b.width) / 3
     }
 
     // MARK: - text join
