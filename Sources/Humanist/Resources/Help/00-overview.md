@@ -1,6 +1,6 @@
 # Welcome to Humanist
 
-Humanist turns PDFs and other documents into well-formatted EPUBs you can read, edit, search, and chat with. It runs entirely on your Mac by default; Cloud features (Anthropic, Google, Voyage) are individually opt-in.
+Humanist turns PDFs and other documents into well-formatted EPUBs you can read, edit, search, and chat with. It runs entirely on your Mac by default; the cloud is used only if you turn it on.
 
 This help is structured around the surfaces you'll use most:
 
@@ -13,8 +13,8 @@ This help is structured around the surfaces you'll use most:
 ## First-launch checklist
 
 1. **Choose a Books folder.** Settings → Conversion → Output folder. Everything imported or converted lands here.
-2. **Optional: install Surya.** Strongly recommended for scanned books: it finds headings, footnotes, and figures. Tables work without it. Settings → AI → Set Up Surya… or the launcher banner.
-3. **Optional: enable Cloud.** Settings → AI → Processing Mode → Cloud, then paste your Anthropic key. Cloud features are individually opt-in.
+2. **Optional: install Surya 2.5.** Worth it for scans with columns or tables. Pick it in the launcher's OCR Engine menu and Humanist shows how to install it.
+3. **Optional: enable Cloud.** Settings → AI → Mode → Cloud, then add an Anthropic or Google key in Settings → API Keys.
 4. **Drop a PDF or EPUB on the launcher.** A PDF runs through the conversion pipeline; an EPUB is imported into the library.
 
 ## What gets stored where
@@ -23,7 +23,7 @@ This help is structured around the surfaces you'll use most:
 |---|---|
 | Books folder you chose | The EPUBs themselves + sibling outputs (`.txt`, `.md`, etc.) |
 | `~/Library/Application Support/Humanist/` | Catalog, chat transcripts, briefings, embedding indexes, reading positions |
-| Keychain | API keys (Anthropic, Voyage, Gemini, Google Cloud Vision) |
+| Keychain | API keys (Anthropic, Gemini, Voyage) |
 
 EPUBs are portable — give one to a friend and they get the book, not your chat history. Annotations, reading position, and chat live next to the catalog under Application Support.
 

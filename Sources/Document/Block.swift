@@ -41,7 +41,7 @@ public enum Block: Sendable, Equatable, Codable {
     ///
     /// Does NOT collapse lines into paragraphs — the whole point is
     /// that line breaks and indentation are semantic. The
-    /// `RegionAwareReflow` / `ParagraphReflow` prose-paragraph
+    /// `ParagraphReflow` prose-paragraph
     /// joining is bypassed for these regions.
     case verse(lines: [VerseLine])
 

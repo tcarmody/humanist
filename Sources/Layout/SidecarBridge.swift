@@ -5,8 +5,7 @@ import Foundation
 /// then UTF-8 JSON body.
 ///
 /// One sidecar per `SidecarBridge` instance; serialize requests via
-/// the actor. Surya layout takes ~1–4 s per page on Apple Silicon
-/// (MPS); concurrency would need a sidecar pool, deferred.
+/// the actor.
 ///
 /// On crash, the next `send()` call returns the spawn / I/O error.
 /// Caller decides whether to recreate.
@@ -52,7 +51,7 @@ public actor SidecarBridge {
     /// Safety net: if the bridge actor itself is deallocated without
     /// `stop()` being called, terminate the child Python process so
     /// it doesn't keep running with several GB of model weights
-    /// resident. Production goes through `SuryaConnection.shared`
+    /// resident. Production goes through `Surya2Connection.shared`
     /// which lives for the app's lifetime, but tests / accidental
     /// throwaway bridges go through here.
     deinit {
@@ -82,9 +81,7 @@ public actor SidecarBridge {
         var env = ProcessInfo.processInfo.environment
         env["PYTHONUNBUFFERED"] = "1"
         env["PYTHONIOENCODING"] = "utf-8"
-        // Suppress HuggingFace's progress bars / phone-home — we
-        // pre-downloaded the layout model the first time `surya_layout`
-        // ran. Future runs hit the local cache.
+        // Suppress HuggingFace's progress bars.
         env["TRANSFORMERS_OFFLINE"] = "0"
         env["HF_HUB_DISABLE_PROGRESS_BARS"] = "1"
         env["TQDM_DISABLE"] = "1"
@@ -102,7 +99,7 @@ public actor SidecarBridge {
         self.stdin = inPipe.fileHandleForWriting
         self.stdout = outPipe.fileHandleForReading
 
-        // Drain the hello frame Surya sends on startup. Not stored;
+        // Drain the hello frame the script sends on startup. Not stored;
         // callers don't currently inspect it. Throws if the spawn
         // didn't produce one — that's a bridge-broken signal.
         _ = try readMessage()
@@ -121,7 +118,7 @@ public actor SidecarBridge {
     ///
     /// `readMessage` is therefore intentionally synchronous;
     /// `FileHandle.read` blocks the actor's executor thread for the
-    /// duration of the Surya call (~1–4s on Apple Silicon). That's
+    /// duration of the call. That's
     /// the right trade — the actor's whole purpose is to serialize
     /// sidecar I/O, and there's only ever one outstanding request.
     /// Send a JSON-encoded request frame, await the JSON-encoded reply.

@@ -47,8 +47,6 @@ struct ConversionSettingsView: View {
     // to seed the launcher's per-conversion toggles. Same UserDefaults
     // domain is read by `Scripts/auto-scan-input.sh` to pass
     // equivalent flags to `humanist-cli` in headless / cron runs.
-    @AppStorage(ConversionSettingsKeys.defaultUseSuryaOCR)
-    private var defaultUseSuryaOCR: Bool = false
     @AppStorage(ConversionSettingsKeys.defaultUseWholePageOCR)
     private var defaultUseWholePageOCR: Bool = false
     @AppStorage(ConversionSettingsKeys.defaultForceOCR)
@@ -101,7 +99,7 @@ struct ConversionSettingsView: View {
                     isOn: $skipIndexingOnImport
                 )
                 helpText("""
-                    Useful for bulk imports (hundreds or thousands of books): the importer still injects paragraph anchors, runs on-device metadata + chapter classification, and catalogs each book — but skips the per-book embedding sidecar build that library chat needs for retrieval. Run *Build Missing Indexes* from the Library window (Refresh menu) once the import finishes to fill the sidecars in overnight.
+                    Useful for bulk imports (hundreds or thousands of books): the importer still injects paragraph anchors, reads book details and labels chapters on this Mac, and catalogs each book — but skips the per-book embedding sidecar build that library chat needs for retrieval. Run *Build Missing Indexes* from the Library window (Refresh menu) once the import finishes to fill the sidecars in overnight.
                     """)
             }
             Section("Auto-generated collections") {
@@ -156,11 +154,10 @@ struct ConversionSettingsView: View {
     @ViewBuilder
     private var conversionDefaultsSection: some View {
         Section("Conversion defaults") {
-            helpText("These set the initial values of the launcher's toggles each session. Per-conversion changes don't write back here. The page-OCR provider (Claude vs Gemini) is picked in AI Settings, not here — this toggle just controls whether whole-page OCR mode is on by default.")
-            Toggle("Surya OCR", isOn: $defaultUseSuryaOCR)
-            Toggle("Whole-page OCR mode", isOn: $defaultUseWholePageOCR)
+            helpText("These set the initial values of the launcher's toggles each session. Per-conversion changes don't write back here. The cloud reader (Claude or Gemini) is picked in the AI tab.")
+            Toggle("Read whole pages in the cloud", isOn: $defaultUseWholePageOCR)
             Toggle("Force OCR (ignore embedded PDF text)", isOn: $defaultForceOCR)
-            Toggle("Private mode (disable every Cloud feature)", isOn: $defaultPrivateMode)
+            Toggle("Private mode (no cloud calls)", isOn: $defaultPrivateMode)
             Toggle("Save log (keep debug staging directory)", isOn: $defaultEmitDebugLog)
         }
         Section("Sibling outputs") {
@@ -255,7 +252,6 @@ struct ConversionSettingsView: View {
 
     private func resetConversionDefaults() {
         let f = ConversionDefaults.factory
-        defaultUseSuryaOCR = f.useSuryaOCR
         defaultUseWholePageOCR = f.useWholePageOCR
         defaultForceOCR = f.forceOCR
         defaultPrivateMode = f.privateMode

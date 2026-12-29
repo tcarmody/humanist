@@ -18,18 +18,13 @@ humanist-cli convert paper.pdf                        # → paper.epub
 humanist-cli convert paper.pdf -f md                  # markdown only
 humanist-cli convert book.pdf -f epub,md,html,docx -o ./out
 humanist-cli convert paper.docx -f md                 # DOCX → MD, bypasses OCR
-humanist-cli convert book.pdf --private               # offline; AFM features on macOS 26+
+humanist-cli convert book.pdf --private               # no cloud calls
+humanist-cli convert book.pdf --claude-page-ocr --spending-limit 5
 ```
 
-Per-feature Cloud toggles are individual:
+`--claude-page-ocr` reads whole pages with Claude, for about 4¢ a page. `--spending-limit` is the most the book may cost, $10 unless you set it; pages past the limit are read on this Mac.
 
-- `--no-claude-tables`
-- `--no-coherence-pass`
-- `--no-printed-toc-parse`
-- `--no-claude-cleanup`
-- `--no-claude-classify`
-
-`--private` forces all Cloud features off. API key reads from `$ANTHROPIC_API_KEY`. JSON output mode (`--json`) for CI / scripts.
+`--private` makes no cloud calls. API key reads from `$ANTHROPIC_API_KEY`. JSON output mode (`--json`) for CI / scripts.
 
 ## Quality comparison
 
@@ -40,7 +35,7 @@ humanist-cli compare-corpus --dir <corpus> --limit 3  # quality-regression harne
 
 `compare-corpus` walks a directory of paired `<stem>.pdf` + `<stem>.epub`, converts each PDF, and emits regression metrics (Jaccard word similarity, `<code>`/`<pre>`/`<em>`/`<strong>` retention, character-count ratio). Local-only — don't ship the corpus.
 
-Always start with `--limit 3` while iterating; the full corpus takes ~30 minutes. Redirect Surya tqdm to a file so it doesn't drown the report:
+Always start with `--limit 3` while iterating; the full corpus takes ~30 minutes. Send progress messages to a file to keep the report readable:
 
 ```sh
 humanist-cli compare-corpus --dir <corpus> --limit 3 \

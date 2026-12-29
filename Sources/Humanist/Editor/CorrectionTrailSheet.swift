@@ -94,7 +94,7 @@ struct CorrectionTrailSheet: View {
                 .foregroundStyle(.tertiary)
             Text("No correction trail for this book.")
                 .font(.headline)
-            Text("Either the post-OCR Haiku cleanup feature was off when this book was converted, or no regions tripped its quality threshold.")
+            Text("Only books converted by earlier versions, with the character cleanup turned on, have one.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)

@@ -84,9 +84,8 @@ public struct CorpusMetrics: Sendable, Equatable {
 }
 
 /// Extract a `CorpusMetrics` snapshot from an EPUB on disk.
-/// Uses the same regex-based extraction posture as
-/// `CoherenceDigestSampler` (no full XHTML parser; defensive
-/// against weird-but-valid markup) so the harness doesn't fail
+/// Uses regular expressions rather than a full XHTML parser
+/// (defensive against weird-but-valid markup) so the harness doesn't fail
 /// on publisher-specific oddities.
 public enum CorpusMetricsExtractor {
 
@@ -241,8 +240,7 @@ public enum CorpusMetricsExtractor {
 
     /// Strip XHTML tags and decode the handful of entities we
     /// care about so the resulting plain text is comparable
-    /// across publishers' markup variations. Same minimal
-    /// posture as `CoherenceDigestSampler.stripXHTML`.
+    /// across publishers' markup variations.
     static func stripXHTML(_ s: String) -> String {
         var result = s
         if let regex = try? NSRegularExpression(

@@ -9,11 +9,8 @@ private let claudeLimiterLog = Logger(
 /// Process-wide rate limiter for Anthropic Messages API requests.
 ///
 /// Multiple Claude callers exist concurrently in normal use — the
-/// page-OCR engine running through pages in parallel, the post-OCR
-/// Haiku cleanup gating per region, the TOC parser, the chapter
-/// classifier, the coherence analyzer, the metadata extractor, the
-/// chapter-structure / missed-break / front-back-matter Sonnet
-/// passes. Without coordination, two books converting in parallel
+/// page-OCR engine running through pages in parallel, the TOC parser,
+/// the metadata extractor. Without coordination, two books converting in parallel
 /// — or a single book at high parallelism — can burst over
 /// Anthropic's tier RPM / TPM caps and trigger 429s, which then
 /// either cost retry-with-backoff time *or* exhaust retries and

@@ -42,19 +42,8 @@ if [[ -f "$CREDITS_RTF" ]]; then
     log "Copied Credits.rtf into bundle Resources"
 fi
 
-# Phase 4: bundle the layout sidecar Python script. The runtime
-# (surya-ocr installed via uv) is found by absolute path on the user's
-# system; only our script lives inside the .app for now. Phase 4.6
-# will bundle the runtime + weights too so the app distributes
-# self-contained.
-LAYOUT_SIDECAR="$REPO_ROOT/Sidecars/layout/sidecar.py"
-if [[ -f "$LAYOUT_SIDECAR" ]]; then
-    mkdir -p "$APP_RESOURCES/layout-sidecar"
-    cp "$LAYOUT_SIDECAR" "$APP_RESOURCES/layout-sidecar/sidecar.py"
-    log "Copied layout sidecar into bundle Resources"
-fi
-
-# The same for Surya 2.5, which reads whole pages.
+# The helper script for Surya 2.5, which reads whole pages. Surya itself
+# is installed separately, under Application Support.
 SURYA2_SIDECAR="$REPO_ROOT/Sidecars/surya2/sidecar.py"
 if [[ -f "$SURYA2_SIDECAR" ]]; then
     mkdir -p "$APP_RESOURCES/surya2-sidecar"

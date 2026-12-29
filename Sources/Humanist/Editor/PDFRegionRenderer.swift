@@ -11,7 +11,7 @@ import PDFIngest
 ///
 /// PDFs are vector — there's no upper bound on render quality. We
 /// default to ~300 DPI, which matches the OCR pipeline's high-quality
-/// page renders and gives all three engines (Vision, Surya, Tesseract)
+/// page renders and gives both engines (Vision and Tesseract)
 /// the same input fidelity they'd get from a full-page render.
 enum PDFRegionRenderer {
     static let defaultDPI: CGFloat = 300

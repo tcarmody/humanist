@@ -2,7 +2,6 @@ import Foundation
 import AI
 import Document
 import EPUB
-import Layout
 import OCR
 import PDFIngest
 
@@ -13,7 +12,7 @@ import PDFIngest
 // helper that turns a reflowed block stream into a Book — running
 // dictionary cleanup, typography normalization, chapter splitter
 // dispatch (PDF outline → TOC-driven → heuristic), classification,
-// coherence pass, and metadata extraction. Behavior-equivalent.
+// and metadata extraction.
 extension PDFToEPUBPipeline {
 
     /// Assembled book ready for the output stage: the `Book` itself
@@ -59,12 +58,10 @@ extension PDFToEPUBPipeline {
     ///   3. `ChapterSplitter` → multi-chapter Book IR
     ///   4. printed-TOC title override (when Haiku parsed one)
     ///   5. semantic chapter classification (`epub:type`)
-    ///   6. Q-Coherence pass (recurring OCR-error rewrites)
-    ///   7. front-matter metadata extraction (title / author /
+    ///   6. front-matter metadata extraction (title / author /
     ///      year / publisher / ISBN)
     ///
-    /// Each Cloud-mode step short-circuits to the local-only
-    /// fallback when its engine is nil (mode/feature/key gate).
+    /// A step whose engine isn't available is skipped.
     static func assembleBook(
         reflowed: ReflowOutput,
         useDictionary: Bool,
@@ -72,14 +69,14 @@ extension PDFToEPUBPipeline {
         pdfOutline: [OutlineEntry] = [],
         dictionaryCorrector: DictionaryCorrector,
         options: Options,
-        budget: CloudCallBudget,
+        budget: CloudBudget,
         title: String,
         language: BCP47,
         sourceURL: URL? = nil,
         bilingualLayout: BilingualLayoutDetector.Layout? = nil
     ) async -> AssembledBook {
-        // 1 + 2: dictionary cleanup, unless a model has already read or
-        // cleaned the text, then the typography pass.
+        // 1 + 2: dictionary cleanup, unless a model has read the
+        // pages, then the typography pass.
         let blocksAfterDict = useDictionary
             ? applyDictionaryToBlocks(
                 reflowed.blocks, corrector: dictionaryCorrector
@@ -87,9 +84,8 @@ extension PDFToEPUBPipeline {
             : reflowed.blocks
         let cleanBlocks = TypographyNormalizer.normalize(blocksAfterDict)
 
-        // 2.5: pattern-based chapter-marker promotion. Surya's
-        // layout model misses chapter starts when they're set in
-        // body-size or small-caps type (common in mid-century
+        // 2.5: pattern-based chapter-marker promotion.
+        // Chapter starts are missed when they're set in body-size or small-caps type (common in mid-century
         // academic editions). This pass scans the flat block stream
         // for paragraphs matching `CHAPTER 1`, `PART ONE`, `I.
         // INTRODUCTION`, etc. and upgrades them to H2 headings so
@@ -169,7 +165,6 @@ extension PDFToEPUBPipeline {
                 footnotes: reflowed.footnotes,
                 pageAnchors: reflowed.pageAnchors,
                 figureAssets: reflowed.figureAssets,
-                figureMetadata: reflowed.figureMetadata,
                 bookFallbackTitle: title
             )
             let rawChapters = splitResult.chapters
@@ -191,12 +186,9 @@ extension PDFToEPUBPipeline {
 
         // 5: semantic classification (capped concurrency so a
         // 30-chapter book doesn't fan out 30 simultaneous calls).
-        // Cloud Claude wins when configured + available; AFM
-        // (on-device) is the Private-mode fallback under
-        // L-Foundation-Models Phase 1.
         let classifiedChapters: [Chapter]
         if let classifier = Self.makeChapterClassifier(
-            options: options, budget: budget
+            options: options
         ) {
             classifiedChapters = await classifyChapters(
                 chapters: chapters, classifier: classifier
@@ -205,33 +197,14 @@ extension PDFToEPUBPipeline {
             classifiedChapters = chapters
         }
 
-        // 6: Q-Coherence pass — one model call over a digest of
-        // every chapter, returning guarded global rewrites. Runs
-        // before metadata extraction so the extractor sees the
-        // corrected text. Cloud Haiku wins when configured; AFM
-        // is the Private-mode fallback under L-Foundation-Models
-        // Phase 2.
-        let coherenceCleaned: [Chapter]
-        if let analyzer = Self.makeCoherenceAnalyzer(
-            options: options, budget: budget
-        ) {
-            coherenceCleaned = await analyzer.analyzeAndApply(
-                chapters: classifiedChapters
-            )
-        } else {
-            coherenceCleaned = classifiedChapters
-        }
-
-        // 7: front-matter metadata. Updates the corresponding
-        // `Book` fields when the extractor returns values. Cloud
-        // Haiku wins when configured; AFM is the Private-mode
-        // fallback under L-Foundation-Models Phase 2.
+        // 6: book details from the front matter.
         let extracted: ClaudeMetadataExtractor.Result?
-        if let extractor = Self.makeMetadataExtractor(
-            options: options, budget: budget
-        ) {
+        if options.readsFrontMatter,
+           let extractor = Self.makeMetadataExtractor(
+               options: options, budget: budget
+           ) {
             let frontMatter = ClaudeMetadataExtractor.sampleFrontMatter(
-                from: coherenceCleaned
+                from: classifiedChapters
             )
             extracted = await extractor.extract(frontMatterText: frontMatter)
         } else {
@@ -242,7 +215,7 @@ extension PDFToEPUBPipeline {
             title: extracted?.title ?? title,
             author: extracted?.author,
             language: language,
-            chapters: coherenceCleaned,
+            chapters: classifiedChapters,
             year: extracted?.year,
             publisher: extracted?.publisher,
             isbn: extracted?.isbn,

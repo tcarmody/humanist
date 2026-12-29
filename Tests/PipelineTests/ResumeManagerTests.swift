@@ -1,6 +1,5 @@
 import XCTest
 import OCR
-import Layout
 import Document
 import EPUB
 @testable import Pipeline
@@ -94,8 +93,7 @@ final class ResumeManagerTests: XCTestCase {
         let manager = ResumeManager(stagingDir: staging)
         let checkpoint = PageCheckpoint(
             pageIndex: 42,
-            pageBoundsWidth: 612,
-            pageBoundsHeight: 792,
+            pageBounds: CGSize(width: 612, height: 792),
             observations: [
                 TextObservation(
                     text: "Hello world", confidence: 0.95,
@@ -103,18 +101,8 @@ final class ResumeManagerTests: XCTestCase {
                     source: .vision
                 )
             ],
-            layoutRegions: [
-                LayoutRegion(
-                    kind: .text,
-                    box: CGRect(x: 0.1, y: 0.1, width: 0.8, height: 0.05),
-                    readingOrder: 0,
-                    confidence: 0.9
-                )
-            ],
             figures: [],
-            tableExtractionsByRegionIndex: [:],
-            verdict: "reocr",
-            correctionTrailEntries: []
+            verdict: "reocr"
         )
         try manager.writeCheckpoint(checkpoint)
         let read = manager.readCheckpoint(forPage: 42)
@@ -122,7 +110,7 @@ final class ResumeManagerTests: XCTestCase {
         XCTAssertEqual(read?.pageIndex, 42)
         XCTAssertEqual(read?.observations.first?.text, "Hello world")
         XCTAssertEqual(read?.observations.first?.source, .vision)
-        XCTAssertEqual(read?.layoutRegions?.first?.kind, .text)
+        XCTAssertEqual(read?.pageBounds, CGSize(width: 612, height: 792))
         XCTAssertEqual(read?.verdict, "reocr")
     }
 
@@ -132,10 +120,8 @@ final class ResumeManagerTests: XCTestCase {
         let manager = ResumeManager(stagingDir: staging)
         for i in [0, 5, 12, 99] {
             let checkpoint = PageCheckpoint(
-                pageIndex: i, pageBoundsWidth: 1, pageBoundsHeight: 1,
-                observations: [], layoutRegions: nil, figures: [],
-                tableExtractionsByRegionIndex: [:],
-                verdict: nil, correctionTrailEntries: []
+                pageIndex: i, pageBounds: CGSize(width: 1, height: 1),
+                figures: [], verdict: nil
             )
             try manager.writeCheckpoint(checkpoint)
         }
@@ -148,10 +134,8 @@ final class ResumeManagerTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: staging) }
         let manager = ResumeManager(stagingDir: staging)
         let checkpoint = PageCheckpoint(
-            pageIndex: 7, pageBoundsWidth: 1, pageBoundsHeight: 1,
-            observations: [], layoutRegions: nil, figures: [],
-            tableExtractionsByRegionIndex: [:],
-            verdict: nil, correctionTrailEntries: []
+            pageIndex: 7, pageBounds: CGSize(width: 1, height: 1),
+            figures: [], verdict: nil
         )
         try manager.writeCheckpoint(checkpoint)
         // Drop a debug file in the same dir; should be ignored.
@@ -178,21 +162,16 @@ final class ResumeManagerTests: XCTestCase {
     // MARK: - Phase 4a: page-OCR checkpoint shape
 
     /// A checkpoint with `pageBlocks` / `pageFootnotes` populated
-    /// round-trips losslessly. Cascade-shape fields are zeroed.
+    /// round-trips losslessly.
     func test_pageOCR_checkpoint_roundtrips() throws {
         let staging = makeStagingDir()
         defer { try? FileManager.default.removeItem(at: staging) }
         let manager = ResumeManager(stagingDir: staging)
         let checkpoint = PageCheckpoint(
             pageIndex: 9,
-            pageBoundsWidth: 612,
-            pageBoundsHeight: 792,
-            observations: [],
-            layoutRegions: nil,
+            pageBounds: CGSize(width: 612, height: 792),
             figures: [],
-            tableExtractionsByRegionIndex: [:],
             verdict: nil,
-            correctionTrailEntries: [],
             pageBlocks: [
                 .heading(level: 2, runs: [InlineRun("Chapter Three")]),
                 .paragraph(runs: [
@@ -217,36 +196,6 @@ final class ResumeManagerTests: XCTestCase {
         }
         XCTAssertEqual(read?.pageFootnotes?.count, 1)
         XCTAssertEqual(read?.pageFootnotes?.first?.id, "fn-p9-1")
-    }
-
-    /// Old checkpoints written before page-OCR existed (no
-    /// pageBlocks / pageFootnotes keys in the JSON) decode with
-    /// those fields nil — Codable's optional handling.
-    func test_legacy_checkpoint_decodes_with_nil_pageBlocks() throws {
-        let staging = makeStagingDir()
-        defer { try? FileManager.default.removeItem(at: staging) }
-        let manager = ResumeManager(stagingDir: staging)
-        // Synthesize a JSON without the new fields.
-        let url = manager.checkpointURL(forPage: 0)
-        let json = """
-        {
-          "pageIndex": 0,
-          "pageBoundsWidth": 100,
-          "pageBoundsHeight": 200,
-          "observations": [],
-          "figures": [],
-          "tableExtractionsByRegionIndex": {},
-          "correctionTrailEntries": []
-        }
-        """
-        try FileManager.default.createDirectory(
-            at: staging, withIntermediateDirectories: true
-        )
-        try json.data(using: .utf8)!.write(to: url)
-        let read = manager.readCheckpoint(forPage: 0)
-        XCTAssertNotNil(read)
-        XCTAssertNil(read?.pageBlocks)
-        XCTAssertNil(read?.pageFootnotes)
     }
 
     // MARK: - Phase 4a: manifest mode

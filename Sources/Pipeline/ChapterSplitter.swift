@@ -112,9 +112,8 @@ public enum ChapterSplitter {
 
     /// Split `blocks` into chapters at the document's *dominant
     /// heading level*. Splitting strictly at H1 was the original
-    /// behavior, but Surya's layout model emits H1 only for the
-    /// book's title region (`.title`) — chapter headings come back
-    /// as `.sectionHeader` → H2. Books with one title page + 20
+    /// behavior, but many books have H1 only on the title page and H2
+    /// on chapter headings. Books with one title page + 20
     /// chapter starts ended up as one giant chapter under that
     /// rule. The dominant-level detection picks the smallest
     /// (highest-priority) heading level with ≥ 2 occurrences:
@@ -132,7 +131,6 @@ public enum ChapterSplitter {
         footnotes: [Footnote],
         pageAnchors: [PageAnchor],
         figureAssets: [FigureAsset] = [],
-        figureMetadata: [String: FigureMetadata] = [:],
         bookFallbackTitle: String
     ) -> [Chapter] {
         // Convenience overload preserved for callers / tests that
@@ -143,7 +141,6 @@ public enum ChapterSplitter {
             footnotes: footnotes,
             pageAnchors: pageAnchors,
             figureAssets: figureAssets,
-            figureMetadata: figureMetadata,
             bookFallbackTitle: bookFallbackTitle
         ).chapters
     }
@@ -160,7 +157,6 @@ public enum ChapterSplitter {
         footnotes: [Footnote],
         pageAnchors: [PageAnchor],
         figureAssets: [FigureAsset] = [],
-        figureMetadata: [String: FigureMetadata] = [:],
         bookFallbackTitle: String
     ) -> Result {
         let headingFreq = headingTextFrequency(in: blocks)
@@ -179,7 +175,7 @@ public enum ChapterSplitter {
         // Two-stage filter: only blocks that are (a) headings at the
         // chapter level *and* (b) "look like" real chapter titles open
         // a new chapter. Failing the eligibility check leaves the
-        // heading rendered as `<h2>` (or whatever level Surya assigned)
+        // heading rendered as `<h2>` (or whatever level it has)
         // in the chapter's body — we only suppress chapter-boundary
         // promotion. See `canBreakChapter` for the gates.
         var breakIndices: [Int] = []
@@ -211,8 +207,7 @@ public enum ChapterSplitter {
                 blocks: blocks,
                 footnotes: footnotes,
                 pageAnchors: pageAnchors,
-                figureAssets: figureAssets,
-                figureMetadata: figureMetadata
+                figureAssets: figureAssets
             )], diagnostics: diagnostics)
         }
 
@@ -228,8 +223,7 @@ public enum ChapterSplitter {
                 segment: frontMatterBlocks,
                 allFootnotes: footnotes,
                 allPageAnchors: pageAnchors,
-                allFigureAssets: figureAssets,
-                allFigureMetadata: figureMetadata
+                allFigureAssets: figureAssets
             ))
         }
 
@@ -246,8 +240,7 @@ public enum ChapterSplitter {
                 segment: segment,
                 allFootnotes: footnotes,
                 allPageAnchors: pageAnchors,
-                allFigureAssets: figureAssets,
-                allFigureMetadata: figureMetadata
+                allFigureAssets: figureAssets
             ))
         }
 
@@ -384,8 +377,8 @@ public enum ChapterSplitter {
     public static let minHeadingCountForSplit = 2
 
     /// Minimum length (chars, post-trim) for a heading to qualify as
-    /// a chapter boundary. Drop caps come back from layout as
-    /// 1-character `.sectionHeader` regions; a bare "T" should never
+    /// a chapter boundary. Drop caps can come back as
+    /// 1-character headings; a bare "T" should never
     /// open a new chapter.
     public static let minChapterHeadingLength = 3
 
@@ -401,7 +394,7 @@ public enum ChapterSplitter {
     /// Pre-compiled regex matching mid-text sentence breaks: a
     /// sentence-terminating mark followed by whitespace and a letter.
     /// A real chapter title is one statement; multi-sentence prose is
-    /// body content that Surya mis-promoted.
+    /// body content taken for a heading.
     private static let midSentenceTerminatorRegex: NSRegularExpression = {
         try! NSRegularExpression(pattern: #"[.!?]\s+\p{L}"#)
     }()
@@ -444,7 +437,7 @@ public enum ChapterSplitter {
     ///     drop caps and 2-char fragments.
     ///   * **First-char polarity**: a heading that starts with a
     ///     lowercase letter is almost always the tail of a sentence
-    ///     Surya mis-promoted (e.g. "ing, with all the …"). Capitals,
+    ///     taken for a heading (e.g. "ing, with all the …"). Capitals,
     ///     digits, §, opening quotes, parentheses all pass.
     ///   * **No mid-text sentence terminator**: a heading containing
     ///     `". "` followed by a letter is body text spanning multiple
@@ -539,8 +532,7 @@ public enum ChapterSplitter {
         segment: [Block],
         allFootnotes: [Footnote],
         allPageAnchors: [PageAnchor],
-        allFigureAssets: [FigureAsset],
-        allFigureMetadata: [String: FigureMetadata] = [:]
+        allFigureAssets: [FigureAsset]
     ) -> Chapter {
         let noterefIds = collectNoterefIds(in: segment)
         let footnotes = allFootnotes.filter { noterefIds.contains($0.id) }
@@ -548,19 +540,12 @@ public enum ChapterSplitter {
         let anchors = allPageAnchors.filter { anchorIds.contains($0.anchorId) }
         let figureIds = collectFigureAssetIds(in: segment)
         let figures = allFigureAssets.filter { figureIds.contains($0.id) }
-        // Slice figure metadata to this chapter's referenced
-        // assets only (mirrors the figureAssets filter above).
-        // Empty when diagram description was off; defaults to
-        // `[:]` so non-cascade callers (legacy outline splitter)
-        // don't have to pass it explicitly.
-        let metadata = allFigureMetadata.filter { figureIds.contains($0.key) }
         return Chapter(
             title: title,
             blocks: segment,
             footnotes: footnotes,
             pageAnchors: anchors,
-            figureAssets: figures,
-            figureMetadata: metadata
+            figureAssets: figures
         )
     }
 

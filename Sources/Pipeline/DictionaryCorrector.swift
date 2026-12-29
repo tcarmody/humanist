@@ -9,15 +9,6 @@ import NaturalLanguage
 /// scanner-noise garblings — `thc` → `the`, `Engiish` → `English` —
 /// for free.
 ///
-/// **Conditional execution.** Today's pipeline runs this pass only
-/// when no language-model post-OCR cleanup is available (Private
-/// mode without AFM, or Cloud mode with the cleanup toggle off and
-/// no AFM fallback). When Haiku post-OCR cleanup or AFM cleanup
-/// will run, the pipeline skips this pass entirely — the LM-based
-/// passes handle the same garblings with much better context
-/// awareness and don't carry the false-positive risk on foreign
-/// cognates. The gating lives in `PDFToEPUBPipeline.assembleBook`.
-///
 /// **Multi-language via NSSpellChecker.** macOS ships spelling
 /// dictionaries for English, French, Italian, Spanish, Portuguese,
 /// Catalan, German (and many more). We use those rather than
@@ -120,6 +111,32 @@ public struct DictionaryCorrector: Sendable {
         return working as String
     }
 
+    /// Standard two-row Levenshtein distance. Strings up to a few
+    /// thousand characters fit comfortably in the in-memory tables.
+    static func levenshtein(_ a: String, _ b: String) -> Int {
+        let aChars = Array(a)
+        let bChars = Array(b)
+        if aChars.isEmpty { return bChars.count }
+        if bChars.isEmpty { return aChars.count }
+
+        var prev = Array(0...bChars.count)
+        var curr = Array(repeating: 0, count: bChars.count + 1)
+
+        for i in 1...aChars.count {
+            curr[0] = i
+            for j in 1...bChars.count {
+                let cost = aChars[i - 1] == bChars[j - 1] ? 0 : 1
+                curr[j] = min(
+                    curr[j - 1] + 1,           // insertion
+                    prev[j] + 1,               // deletion
+                    prev[j - 1] + cost         // substitution
+                )
+            }
+            swap(&prev, &curr)
+        }
+        return prev[bChars.count]
+    }
+
     // MARK: - Per-misspelling decision
 
     /// Decide whether to auto-correct a single misspelling. Returns
@@ -171,8 +188,8 @@ public struct DictionaryCorrector: Sendable {
 
         // Guard 4: Levenshtein distance must be exactly 1 — single
         // typo. Distance 2+ is usually genuine OCR damage; let
-        // Haiku handle that. (Reuses OCRChangeGuardrail's helper.)
-        let distance = OCRChangeGuardrail.levenshtein(
+        // Haiku handle that.
+        let distance = Self.levenshtein(
             word.lowercased(), top.lowercased()
         )
         guard distance == 1 else { return nil }

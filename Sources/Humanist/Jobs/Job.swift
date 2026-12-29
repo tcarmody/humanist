@@ -50,8 +50,8 @@ struct Job: Identifiable, Codable, Equatable {
     var profile: DocumentProfile?
     /// Pre-flight Cloud-mode cost estimate. Populated alongside
     /// `profile` when the user has Cloud mode enabled. `.empty` when
-    /// Cloud mode is off or no Cloud features are toggled. Nil for
-    /// jobs persisted before this field existed.
+    /// Cloud mode is off. Nil for jobs persisted before this field
+    /// existed.
     var costEstimate: CostEstimator.Estimate?
     /// Pre-flight content-vs-config warnings. Populated alongside
     /// `profile`; empty array means no nudges to show. Nil for jobs
@@ -126,9 +126,11 @@ struct Job: Identifiable, Codable, Equatable {
         self.costEstimate = try c.decodeIfPresent(
             CostEstimator.Estimate.self, forKey: .costEstimate
         )
+        // Read as strings, so a warning that has since been removed is
+        // dropped instead of losing the job.
         self.profileWarnings = try c.decodeIfPresent(
-            [ProfileWarning].self, forKey: .profileWarnings
-        )
+            [String].self, forKey: .profileWarnings
+        )?.compactMap(ProfileWarning.init(rawValue:))
         self.skippedReason = try c.decodeIfPresent(
             String.self, forKey: .skippedReason
         )
@@ -140,23 +142,10 @@ struct Job: Identifiable, Codable, Equatable {
 /// JSON encoding.
 struct ConversionOptions: Codable, Equatable {
     var languages: [String]
-    /// Force Surya OCR on every region of every page (bypassing
-    /// the per-region cascade). Slow but a useful local-only
-    /// quality lever for books whose Vision output is poor and
-    /// for which the user has no API key. Previously named
-    /// `useHighAccuracyOCR`; renamed to make the engine explicit.
-    var useSuryaOCR: Bool
     /// Read every page that needs OCR with Surya 2.5, on this Mac.
     var useSurya2: Bool
-    /// "Claude OCR ($$$)" toggle in the launcher. Drives the
-    /// end-to-end page-OCR path: one Sonnet call per page returns
-    /// structured XHTML in, `[Block]` out. Bypasses the Vision /
-    /// Surya / Tesseract cascade entirely; Surya layout still runs
-    /// for figure + table extraction. Only fires when the
-    /// conversion is in Cloud mode and an API key is configured —
-    /// otherwise inert (the toggle is allowed to be on regardless).
-    /// Persisted under the legacy key `useCloudEnhancedOCR` so
-    /// existing queued jobs still load (see `CodingKeys`).
+    /// Read whole pages with a cloud model, one call per page. Only
+    /// takes effect in Cloud mode with an API key.
     var useWholePageOCR: Bool
     /// E-Vision-Modes / Manuscript track. Routes per-page OCR
     /// through Claude Opus 5.6 with hand-specific prompts instead
@@ -185,13 +174,8 @@ struct ConversionOptions: Codable, Equatable {
     /// `AISettings`; promoted to ConversionOptions so the launcher
     /// can offer it as a per-conversion toggle.
     var forceOCR: Bool
-    /// Override Settings to disable every cloud feature for this
-    /// conversion. Forces `cloudFeatures` to all-off and clears the
-    /// API-key provider in the runner — no Claude calls happen
-    /// regardless of the user's global processing-mode / cloud
-    /// toggles. `useWholePageOCR` is also coerced off, since it
-    /// only fires on Cloud mode + key. Useful for one-off privacy-
-    /// sensitive conversions without flipping global settings.
+    /// Convert this book without any cloud calls, whatever the AI
+    /// settings say.
     var privateMode: Bool
     /// Emit `<basename>.humanist-debug/<basename>.log` next to the
     /// EPUB output and skip the staging-dir cleanup so the per-page
@@ -257,16 +241,12 @@ struct ConversionOptions: Codable, Equatable {
     /// Whether this conversion uses the Anthropic Batch API
     /// (50% cheaper per-token; most batches complete within an
     /// hour, capped at 24 h; no live per-page progress while the
-    /// poll loop runs). The launcher seeds this from the
-    /// user's Settings → AI → Throughput default and the
-    /// launcher toggle can flip it per-session. Coerced to
-    /// `false` in private mode (no Cloud calls means nothing
-    /// to batch).
+    /// poll loop runs). Chosen in the launcher; off in private
+    /// mode.
     var useBatchAPI: Bool
 
     init(
         languages: [String] = ["en"],
-        useSuryaOCR: Bool = false,
         useSurya2: Bool = false,
         useWholePageOCR: Bool = false,
         useManuscriptMode: Bool = false,
@@ -287,7 +267,6 @@ struct ConversionOptions: Codable, Equatable {
         useBatchAPI: Bool = false
     ) {
         self.languages = languages
-        self.useSuryaOCR = useSuryaOCR
         self.useSurya2 = useSurya2
         self.useWholePageOCR = useWholePageOCR
         self.useManuscriptMode = useManuscriptMode
@@ -308,18 +287,12 @@ struct ConversionOptions: Codable, Equatable {
         self.useBatchAPI = useBatchAPI
     }
 
-    /// Codable: decodes the current `useSuryaOCR` / `useWholePageOCR`
-    /// keys plus their legacy aliases so persisted jobs from any
-    /// previous rename still load. The whole-page-OCR field has been
-    /// through three names: `useCloudEnhancedOCR` (original) →
-    /// `useClaudePageOCR` (2024–2026-05) → `useWholePageOCR`
-    /// (2026-05-23, after Gemini joined). All three keys decode to
-    /// the same Bool.
+    /// Jobs saved by older versions still load. Whole-page reading has
+    /// had three names: `useCloudEnhancedOCR`, `useClaudePageOCR` and
+    /// `useWholePageOCR`.
     private enum CodingKeys: String, CodingKey {
         case languages
-        case useSuryaOCR
         case useSurya2
-        case useHighAccuracyOCR  // legacy alias for useSuryaOCR
         case useWholePageOCR
         case useClaudePageOCR    // legacy alias for useWholePageOCR (2024–2026-05)
         case useCloudEnhancedOCR // legacy alias for useWholePageOCR (original)
@@ -344,13 +317,6 @@ struct ConversionOptions: Codable, Equatable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.languages = try c.decode([String].self, forKey: .languages)
-        if let surya = try c.decodeIfPresent(Bool.self, forKey: .useSuryaOCR) {
-            self.useSuryaOCR = surya
-        } else {
-            self.useSuryaOCR = try c.decodeIfPresent(
-                Bool.self, forKey: .useHighAccuracyOCR
-            ) ?? false
-        }
         self.useSurya2 = try c.decodeIfPresent(
             Bool.self, forKey: .useSurya2
         ) ?? false
@@ -449,7 +415,6 @@ struct ConversionOptions: Codable, Equatable {
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(languages, forKey: .languages)
-        try c.encode(useSuryaOCR, forKey: .useSuryaOCR)
         try c.encode(useSurya2, forKey: .useSurya2)
         try c.encode(useWholePageOCR, forKey: .useWholePageOCR)
         try c.encode(useManuscriptMode, forKey: .useManuscriptMode)

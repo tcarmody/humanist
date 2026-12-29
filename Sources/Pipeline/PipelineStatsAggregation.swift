@@ -19,24 +19,16 @@ extension PDFToEPUBPipeline {
         pageResults: [PageObservations],
         verdictsByPage: [Int: EmbeddedTextQualityScorer.Verdict],
         pageOCRPendingByIndex: [Int: PendingPageOCR],
-        claudeBudget: CloudCallBudget,
+        claudeBudget: CloudBudget,
         conversionStart: Date
     ) async -> ConversionStats {
-        // Tally observations by source across every page. This walks
-        // the post-cascade pageResults (i.e. the observations the
-        // EPUB was actually built from), so a `.claude`-source
-        // observation reflects work Claude did that survived the
-        // guardrail check, not just calls attempted.
         var bySource: [ObservationSource: Int] = [:]
         for page in pageResults {
             for obs in page.observations {
                 bySource[obs.source, default: 0] += 1
             }
         }
-        // Pull final budget snapshot. Per-model usage is recorded by
-        // every Claude-backed engine (today: ClaudeOCREngine; future
-        // table + Haiku features will accumulate here too).
-        let claudeCallCount = await claudeBudget.consumed
+        let claudeCallCount = await claudeBudget.calls
         let claudeUsage = await claudeBudget.modelUsage
         let trusted = verdictsByPage.values.filter { $0 == .trust }.count
         let reocrd = verdictsByPage.values.filter { $0 == .reocr }.count
@@ -54,12 +46,12 @@ extension PDFToEPUBPipeline {
         }.count
         // Q-Refusal-Rate (2026-05-14): split the fallback bucket by
         // cause so the user can see refusal rate (the headline) vs
-        // empty responses vs API errors. Page-OCR only; cascade
-        // refusals aren't tracked yet.
+        // empty responses vs API errors. Page OCR only.
         var refused = 0
         var emptyResp = 0
         var apiError = 0
         var rateLimited = 0
+        var overLimit = 0
         var refusedIndices: [Int] = []
         var providerId = ""
         for (_, pending) in pageOCRPendingByIndex {
@@ -73,8 +65,8 @@ extension PDFToEPUBPipeline {
             case .empty:           emptyResp += 1
             case .apiError:        apiError += 1
             case .rateLimited:     rateLimited += 1
-            case .succeeded, .skippedTrustRouted,
-                 .budgetExhausted, .canceled:
+            case .budgetExhausted: overLimit += 1
+            case .succeeded, .skippedTrustRouted, .canceled:
                 break
             }
         }
@@ -93,10 +85,12 @@ extension PDFToEPUBPipeline {
             pagesEmpty: emptyResp,
             pagesAPIError: apiError,
             pagesRateLimited: rateLimited,
+            pagesOverLimit: overLimit,
             refusedPageIndices: refusedIndicesCapped,
             pageOCRProviderId: providerId,
             claudeCallCount: claudeCallCount,
-            claudeUsageByModel: claudeUsage
+            claudeUsageByModel: claudeUsage,
+            costUSD: await claudeBudget.spent
         )
     }
 }

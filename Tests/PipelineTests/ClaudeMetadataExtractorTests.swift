@@ -54,7 +54,7 @@ final class ClaudeMetadataExtractorTests: XCTestCase {
 
     private func makeExtractor(
         transport: any AnthropicTransport,
-        budget: CloudCallBudget = CloudCallBudget(cap: 5)
+        budget: CloudBudget = CloudBudget(limit: 5)
     ) -> ClaudeMetadataExtractor {
         let client = AnthropicAPIClient(
             config: AnthropicAPIClient.Config(maxRetries: 0),
@@ -236,7 +236,7 @@ final class ClaudeMetadataExtractorTests: XCTestCase {
 
     func test_extract_returns_nil_when_budget_exhausted() async {
         let mock = MockTransport(steps: [])
-        let exhausted = CloudCallBudget(cap: 0)
+        let exhausted = CloudBudget(limit: 0)
         let r = await makeExtractor(transport: mock, budget: exhausted).extract(
             frontMatterText: String(repeating: "front matter content ", count: 10)
         )
@@ -248,11 +248,11 @@ final class ClaudeMetadataExtractorTests: XCTestCase {
             .init(status: 200, body: successBody(jsonText:
                 #"{"title":"X","author":null,"year":null,"publisher":null,"isbn":null}"#))
         ])
-        let budget = CloudCallBudget(cap: 5)
+        let budget = CloudBudget(limit: 5)
         _ = await makeExtractor(transport: mock, budget: budget).extract(
             frontMatterText: String(repeating: "front matter content ", count: 10)
         )
-        let consumed = await budget.consumed
-        XCTAssertEqual(consumed, 1)
+        let calls = await budget.calls
+        XCTAssertEqual(calls, 1)
     }
 }

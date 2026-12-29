@@ -18,14 +18,13 @@ public enum ProfileWarning: String, Sendable, Codable, CaseIterable, Equatable {
     /// user has a Cloud page-OCR provider available (Cloud mode +
     /// API key for the configured provider). Recommend Cloud page
     /// OCR — Sonnet / Gemini handle scans and figure-rich layouts
-    /// noticeably better than the per-region cascade.
+    /// noticeably better than standard reading.
     case complexLayoutRecommendCloudPageOCR
     /// Same trigger (likely-scan / figure-dense layout) but the
     /// user is in Private mode or doesn't have a Cloud key.
-    /// Surya is installed locally so it's the best available
-    /// upgrade — fall back to recommending it instead.
+    /// Surya 2.5 is installed, so recommend that instead.
     case complexLayoutRecommendSurya
-    /// Same trigger, but neither Cloud page OCR nor Surya is
+    /// Same trigger, but neither Cloud page OCR nor Surya 2.5 is
     /// available. Vision will run on every page and miss lines
     /// that either upgrade path catches reliably. Surface the
     /// install paths.
@@ -35,14 +34,9 @@ public enum ProfileWarning: String, Sendable, Codable, CaseIterable, Equatable {
     /// codes — so auto-detect couldn't override the picker. The
     /// user's selected language is being used despite the mismatch.
     case detectedLanguageUnsupported
-    /// `processingMode == .cloud` but no API key in the keychain.
-    /// Cloud features won't run; everything falls back to the
-    /// local cascade.
+    /// `processingMode == .cloud` but no API key in the keychain, so
+    /// every page is read on this Mac.
     case cloudModeButNoAPIKey
-    /// `processingMode == .cloud` and a key is configured, but
-    /// `CloudFeatures` has nothing toggled on. The user is in
-    /// Cloud mode but no Cloud-mode features will fire.
-    case cloudModeButNoFeaturesEnabled
 
     /// Headline shown in the queue row — keep it under ~50 chars so
     /// it fits on one line at the row's font size.
@@ -51,15 +45,13 @@ public enum ProfileWarning: String, Sendable, Codable, CaseIterable, Equatable {
         case .complexLayoutRecommendCloudPageOCR:
             return "Likely scan or figure-rich layout — enable Page OCR for best quality"
         case .complexLayoutRecommendSurya:
-            return "Likely scan or figure-rich layout — enable Surya OCR for better text recovery"
+            return "Likely scan or figure-rich layout — use Surya 2.5 for better text"
         case .complexLayoutNoUpgradePathAvailable:
-            return "Likely scan — install Surya or configure Cloud page OCR for better text"
+            return "Likely scan — install Surya 2.5 or set up Cloud page OCR for better text"
         case .detectedLanguageUnsupported:
             return "Detected language isn't in the picker; using your selection"
         case .cloudModeButNoAPIKey:
-            return "Cloud mode on, but no API key — Cloud features won't run"
-        case .cloudModeButNoFeaturesEnabled:
-            return "Cloud mode on, but every Cloud feature is toggled off"
+            return "Cloud mode on, but no API key — pages are read on this Mac"
         }
     }
 
@@ -73,7 +65,6 @@ public enum ProfileWarning: String, Sendable, Codable, CaseIterable, Equatable {
         case .complexLayoutNoUpgradePathAvailable:   return "exclamationmark.triangle"
         case .detectedLanguageUnsupported:           return "info.circle"
         case .cloudModeButNoAPIKey:                  return "exclamationmark.triangle"
-        case .cloudModeButNoFeaturesEnabled:         return "info.circle"
         }
     }
 
@@ -89,19 +80,12 @@ public enum ProfileWarning: String, Sendable, Codable, CaseIterable, Equatable {
 /// later doesn't churn every caller's argument list.
 public struct ProfileWarningInputs: Sendable {
     public let profile: DocumentProfile
-    /// Whether the queue's high-accuracy / Surya toggle is on for
-    /// this drop.
-    public let useHighAccuracyOCR: Bool
-    /// Whether the queue's Cloud page-OCR toggle is on for this
-    /// drop. Independent of `useHighAccuracyOCR`; the two are
-    /// mutually exclusive at the launcher level (different OCR
-    /// engines), but inputs here are plain values so the
-    /// evaluator can reason about each independently.
+    /// Whether Surya 2.5 is to read this drop's pages.
+    public let useSurya2: Bool
+    /// Whether a cloud model is to read this drop's pages.
     public let useWholePageOCR: Bool
     /// AI processing mode for this conversion.
     public let processingMode: ProcessingMode
-    /// Cloud-feature toggles. Unused for non-cloud modes.
-    public let cloudFeatures: AISettings.CloudFeatures
     /// True when the keychain has a non-empty Anthropic API key.
     /// Caller is responsible for the keychain read so this struct
     /// stays plain-data.
@@ -111,11 +95,8 @@ public struct ProfileWarningInputs: Sendable {
     /// OCR even when the configured provider is Gemini-flavored
     /// without an Anthropic key.
     public let hasGeminiKey: Bool
-    /// True when the Surya CLI is detected on this machine
-    /// (`uv tool` install). Drives the
-    /// `complexLayoutRecommendSurya` vs
-    /// `complexLayoutNoUpgradePathAvailable` split.
-    public let suryaAvailable: Bool
+    /// Whether Surya 2.5 is installed.
+    public let surya2Available: Bool
     /// BCP-47 primary subtags the queue's language picker offers.
     /// Used to detect "we detected `cy` but the picker doesn't
     /// have Welsh."
@@ -123,23 +104,21 @@ public struct ProfileWarningInputs: Sendable {
 
     public init(
         profile: DocumentProfile,
-        useHighAccuracyOCR: Bool,
+        useSurya2: Bool = false,
         useWholePageOCR: Bool = false,
         processingMode: ProcessingMode,
-        cloudFeatures: AISettings.CloudFeatures,
         hasAPIKey: Bool,
         hasGeminiKey: Bool = false,
-        suryaAvailable: Bool = false,
+        surya2Available: Bool = false,
         pickerSupportedLanguages: [String]
     ) {
         self.profile = profile
-        self.useHighAccuracyOCR = useHighAccuracyOCR
+        self.useSurya2 = useSurya2
         self.useWholePageOCR = useWholePageOCR
         self.processingMode = processingMode
-        self.cloudFeatures = cloudFeatures
         self.hasAPIKey = hasAPIKey
         self.hasGeminiKey = hasGeminiKey
-        self.suryaAvailable = suryaAvailable
+        self.surya2Available = surya2Available
         self.pickerSupportedLanguages = pickerSupportedLanguages
     }
 }
@@ -152,24 +131,20 @@ public enum ProfileWarningEvaluator {
         var warnings: [ProfileWarning] = []
 
         // Complex-layout trigger: pure-scan OR figure-dense. Both
-        // shapes benefit from an upgrade beyond the per-region
-        // Vision cascade. Skip when the user already picked an
+        // read better with a stronger reader. Skip when the user already picked an
         // upgrade path for this conversion.
         let complexLayout = inputs.profile.isLikelyScan
             || inputs.profile.imageXObjectsPerPage
                 >= ProfileWarning.figureDensityThreshold
-        let upgradeAlreadyPicked = inputs.useHighAccuracyOCR
+        let upgradeAlreadyPicked = inputs.useSurya2
             || inputs.useWholePageOCR
         if complexLayout && !upgradeAlreadyPicked {
-            // Pick the strongest available upgrade path. Cloud
-            // page OCR ranks above Surya because Sonnet / Gemini
-            // handle figures + captions + scanned text better
-            // than the per-region cascade with Surya layout.
+            // The strongest reader that can be used here.
             let cloudPageOCRAvailable = inputs.processingMode == .cloud
                 && (inputs.hasAPIKey || inputs.hasGeminiKey)
             if cloudPageOCRAvailable {
                 warnings.append(.complexLayoutRecommendCloudPageOCR)
-            } else if inputs.suryaAvailable {
+            } else if inputs.surya2Available {
                 warnings.append(.complexLayoutRecommendSurya)
             } else {
                 warnings.append(.complexLayoutNoUpgradePathAvailable)
@@ -189,26 +164,11 @@ public enum ProfileWarningEvaluator {
             warnings.append(.detectedLanguageUnsupported)
         }
 
-        // Cloud mode misconfiguration — two distinct cases.
-        if inputs.processingMode == .cloud {
-            if !inputs.hasAPIKey {
-                warnings.append(.cloudModeButNoAPIKey)
-            } else if !inputs.cloudFeatures.anyEnabled {
-                warnings.append(.cloudModeButNoFeaturesEnabled)
-            }
+        if inputs.processingMode == .cloud,
+           !inputs.hasAPIKey, !inputs.hasGeminiKey {
+            warnings.append(.cloudModeButNoAPIKey)
         }
 
         return warnings
-    }
-}
-
-private extension AISettings.CloudFeatures {
-    /// True when at least one Cloud-mode feature toggle is on. Used
-    /// by the no-features-enabled warning to differentiate "Cloud
-    /// mode is on and will fire" from "Cloud mode is on but does
-    /// nothing."
-    var anyEnabled: Bool {
-        hardRegionOCR || tableExtraction || postOCRCleanup
-            || semanticClassification || tocParsing
     }
 }

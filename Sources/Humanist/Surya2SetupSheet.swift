@@ -6,6 +6,7 @@ import Layout
 /// it downloads and installs programs, so it stays in plain view.
 struct Surya2SetupSheet: View {
     @Binding var isPresented: Bool
+    var readyLabel = "Use Surya 2.5"
     /// Called once Surya 2.5 is found.
     var onReady: () -> Void
 
@@ -15,7 +16,7 @@ struct Surya2SetupSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Set Up Surya 2.5").font(.title2.bold())
-            Text("Surya 2.5 reads whole pages on this Mac: columns, tables, headings and footnotes. On scanned books it is far more accurate than the built-in engines, and it's free. It is separate from the Surya that finds page layout, and doesn't change it.")
+            Text("Surya 2.5 reads whole pages on this Mac: columns, tables, headings and footnotes. On scanned books it is far more accurate than the built-in engines, and it's free.")
                 .fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 6) {
                 Label("About 1.5 GB to download, and up to 6 GB of memory while it runs", systemImage: "arrow.down.circle")
@@ -68,7 +69,7 @@ struct Surya2SetupSheet: View {
             HStack {
                 Spacer()
                 if isInstalled {
-                    Button("Use Surya 2.5") {
+                    Button(readyLabel) {
                         onReady()
                         isPresented = false
                     }

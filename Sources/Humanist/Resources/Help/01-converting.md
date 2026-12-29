@@ -21,38 +21,30 @@ The launcher's *Per-job overrides* lets you pick the mode for each PDF:
 
 ## Private vs. Cloud
 
-**Private mode is the default** — Vision, Surya, Tesseract, and (on macOS 26+) Apple's Foundation Models do everything on-device. Nothing leaves your machine.
+**Private mode is the default** — Apple Vision, Tesseract and Apple Intelligence do everything on your Mac. Nothing leaves your machine.
 
 For scanned books with columns or tables, pick **Surya 2.5** in the launcher's OCR Engine menu. It reads whole pages on your Mac, free and in Private mode, at around 10 to 20 seconds a page. The first time, Humanist shows how to install it (about 1.5 GB). Check important figures: it can write a wrong digit or repeat a passage without warning.
 
-**Cloud features are individually opt-in** under Settings → AI:
+**Cloud mode** (Settings → AI → Mode) lets a cloud model read whole pages. Choose the reader there:
 
-- **Hard-region OCR** (Claude Sonnet) — the residual that Vision/Surya/Tesseract couldn't read
-- **Google Document OCR** ($0.0015/call) — Stage 2.5 between Tesseract and Claude
-- **Table extraction** — Claude Sonnet handles complex tables the on-device readers can't
-- **Post-OCR cleanup** (Haiku) — fixes ligatures, missing diacritics, long-s on low-quality regions
-- **Printed TOC parsing** — one Haiku call extracts the printed table of contents
-- **Semantic classification** — `epub:type` labels per chapter
-- **Coherence pass** — recurring OCR-error fixups across all chapters
-- **Metadata extraction** — title / author / year / publisher / ISBN from front matter
-- **Whole-page OCR** — bypass the per-region cascade entirely; one call per page
-
-For whole-page OCR, pick a provider:
-
-| Provider | Cost/page | Notes |
+| Page reader | Cost per page | Notes |
 |---|---|---|
-| Claude Sonnet 5.5 | ~$0.04 | Best on dense academic layouts (baseline) |
-| Gemini 3.5 Flash-Lite | ~$0.005 | ~7–10× cheaper than Sonnet; replaced Gemini 2.5 Flash |
-| Gemini 3 Flash preview | ~$0.006 | Newer reasoning model; `thinking_level: minimal` pinned |
-| Gemini Helium | ~$0.02 | Experimental for OCR; under half Sonnet's cost; replaced Gemini 3.5 Flash |
+| Claude Sonnet 5.5 | about 4¢ | Best on hard scripts |
+| Gemini 3.5 Flash-Lite | about ½¢ | About an eighth of the price |
+
+Then pick **Claude** or **Gemini** in the launcher's OCR Engine menu for the books you want read that way. Pages whose built-in text is already good aren't sent, unless you turn on Force OCR. Four pages are read at a time. **Half-price batch** sends the pages in one go for half the price. Most finish within an hour, but one can take up to two days.
+
+In Cloud mode, Humanist also fills in the book's title, author, year, publisher and ISBN from its first pages, and reads the printed contents page when the PDF has no bookmarks. Both cost a fraction of a cent.
+
+**Organize books with Apple Intelligence** (Settings → AI) labels chapters and works out genres and topics. It runs on your Mac, in either mode.
 
 ## Cost control
 
-A **pre-flight cost estimate** appears on each queue row before the conversion starts — projected Claude calls and dollars based on page count + which features are on.
+In Cloud mode, each queue row shows an **estimated cost** before the conversion starts.
 
-A **per-book cost cap** (Settings → AI → Cost cap) bounds the worst case — set it to e.g. $5 and the pipeline aborts the book if it would exceed.
+The **spending limit** (Settings → AI) is the most one book may cost, $10 unless you change it. When a book reaches it, the rest of its pages are read on your Mac.
 
-The **post-conversion summary** surfaces a **per-page refusal rate** when non-zero — so policy refusals don't silently degrade quality.
+The **post-conversion summary** says how many pages the cloud model refused, and how many were read on your Mac because the limit was reached.
 
 ## What you get
 
@@ -67,4 +59,4 @@ Every conversion produces six sibling files:
 
 The launcher splits these into two toggles: **`.txt + .md`** (on by default) and **`.html + .docx`** (off by default). All siblings stay in sync when you save edits in the editor.
 
-**Code and callout boxes.** Program listings keep their line breaks and indentation, and code words inside sentences are marked as code. PDFs made from digital text need no AI for this. For scans, turn on **Whole-page OCR**, which also keeps note, tip, warning, and sidebar boxes apart from the text around them.
+**Code and callout boxes.** Program listings keep their line breaks and indentation, and code words inside sentences are marked as code. PDFs made from digital text need no AI for this. For scans, use a cloud page reader, which also keeps note, tip, warning, and sidebar boxes apart from the text around them.

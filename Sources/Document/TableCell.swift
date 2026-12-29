@@ -2,9 +2,8 @@ import Foundation
 
 /// One cell of a `Block.table`. Mirrors the small subset of HTML
 /// table semantics we need: header vs data, row/column spans, and
-/// inline content. The heuristic path leaves `isHeader=false` and
-/// spans at 1; a future Surya table-model integration (Path A in the
-/// Phase 6 plan) is the place to set those richer values.
+/// inline content. Tables found by Apple's document reader have
+/// neither headers nor spans; the whole-page readers give both.
 public struct TableCell: Sendable, Equatable, Codable {
     /// Renders as `<th>` when true, `<td>` when false.
     public var isHeader: Bool

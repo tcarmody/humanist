@@ -140,7 +140,7 @@ enum Surya2PageConverter {
             $0.value >= 0x20 || $0 == "\n" || $0 == "\t"
         }))
         return replace(#"<math\b[^>]*>([\s\S]*?)</math>"#, in: clean) { groups in
-            escape(LaTeXText.readable(LandingAIParse.decodeEntities(groups[1])))
+            escape(LaTeXText.readable(HTMLTable.decodeEntities(groups[1])))
         }
     }
 
@@ -161,12 +161,12 @@ enum Surya2PageConverter {
     }
 
     private static func table(from html: String) -> [Block] {
-        guard let rows = LandingAIParse.parseHTMLTable(html) else {
-            return prose(from: LandingAIParse.cellText(html))
+        guard let rows = HTMLTable.parse(html) else {
+            return prose(from: HTMLTable.cellText(html))
         }
         var caption = ""
         _ = replace(#"<caption\b[^>]*>([\s\S]*?)</caption>"#, in: html) { groups in
-            caption = LandingAIParse.cellText(groups[1])
+            caption = HTMLTable.cellText(groups[1])
             return ""
         }
         // The parser guesses a heading row when none is marked.
@@ -182,12 +182,12 @@ enum Surya2PageConverter {
                     )
                 }
             },
-            caption: LandingAIParse.plainRuns(caption)
+            caption: HTMLTable.plainRuns(caption)
         )]
     }
 
     private static func prose(from html: String) -> [Block] {
-        let plain = LandingAIParse.cellText(html)
+        let plain = HTMLTable.cellText(html)
         guard !plain.isEmpty else { return [] }
         var source = withoutLists(html)
         if source.range(
@@ -245,7 +245,7 @@ enum Surya2PageConverter {
                 guard !isEnd else { break }
                 out += "<p>"
                 isOpen = true
-                let next = LandingAIParse.cellText(String(html[cursor...].prefix(80)))
+                let next = HTMLTable.cellText(String(html[cursor...].prefix(80)))
                 // The page's own marker is often part of the text.
                 let isMarked = next.range(
                     of: #"^([•\-–—*]|\(?[0-9]+[.)]|\(?[A-Za-z][.)]\s)"#,

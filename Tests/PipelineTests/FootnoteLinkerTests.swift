@@ -64,23 +64,6 @@ final class FootnoteLinkerTests: XCTestCase {
         XCTAssertNil(runs[0].noterefId)
     }
 
-    func test_splice_no_footnotes_still_expands_inline_math() {
-        // Regression: the early-return shortcut (no footnotes /
-        // empty text) used to bypass the math splitter, leaving
-        // Surya's `<math>…</math>` markup to be XML-escaped at the
-        // writer. Footnote-free pages were the silent majority of
-        // the failure surface — patch lives at the early-return.
-        let runs = FootnoteLinker.splice(
-            text: "for <math>t_m</math>—would exceed <math>w_m</math>.",
-            footnotes: []
-        )
-        XCTAssertTrue(runs.count >= 2)
-        XCTAssertNotNil(
-            runs.first { $0.rawXHTML != nil },
-            "expected at least one rawXHTML run from inline <math> markup"
-        )
-    }
-
     func test_splice_inserts_noteref_after_word_punct() {
         let runs = FootnoteLinker.splice(
             text: "He critiques knowledge.3 Then he moves on.",
@@ -156,43 +139,5 @@ final class FootnoteLinkerTests: XCTestCase {
         )
         let noterefs = runs.compactMap { $0.noterefId }
         XCTAssertEqual(noterefs, ["fn-p3-1", "fn-p3-2", "fn-p3-3"])
-    }
-
-    // MARK: - end-to-end parseFootnotes
-
-    func test_parseFootnotes_picks_up_footnote_region_only() {
-        // Two regions: a body region and a footnote region. Only the
-        // footnote should appear in the output, parsed with marker "1".
-        let bodyRegion = LayoutRegion(
-            kind: .text,
-            box: CGRect(x: 0.1, y: 0.4, width: 0.8, height: 0.5),
-            readingOrder: 0,
-            confidence: 0.95
-        )
-        let footnoteRegion = LayoutRegion(
-            kind: .footnote,
-            box: CGRect(x: 0.1, y: 0.05, width: 0.8, height: 0.1),
-            readingOrder: 1,
-            confidence: 0.95
-        )
-        let bodyObs = TextObservation(
-            text: "Body text here.", confidence: 0.95,
-            box: CGRect(x: 0.1, y: 0.6, width: 0.8, height: 0.02),
-            source: .vision
-        )
-        let footnoteObs = TextObservation(
-            text: "1. Cf. Discipline and Punish.", confidence: 0.95,
-            box: CGRect(x: 0.1, y: 0.08, width: 0.8, height: 0.02),
-            source: .vision
-        )
-        let parsed = FootnoteLinker.parseFootnotes(
-            pageIndex: 7,
-            observations: [bodyObs, footnoteObs],
-            regions: [bodyRegion, footnoteRegion]
-        )
-        XCTAssertEqual(parsed.count, 1)
-        XCTAssertEqual(parsed[0].marker, "1")
-        XCTAssertEqual(parsed[0].id, "fn-p7-1")
-        XCTAssertEqual(parsed[0].body, "Cf. Discipline and Punish.")
     }
 }

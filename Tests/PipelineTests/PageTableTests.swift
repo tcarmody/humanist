@@ -5,7 +5,7 @@ import OCR
 import PDFIngest
 @testable import Pipeline
 
-/// Tables from Apple's document reader, on pages without a layout model.
+/// Tables from Apple's document reader, on pages read on this Mac.
 final class PageTableTests: XCTestCase {
 
     private func line(
@@ -223,7 +223,7 @@ final class PageTableTests: XCTestCase {
             line("Before the table.", y: 0.80), line("Season Tons", y: 0.50),
         ])
         let pipeline = PDFToEPUBPipeline(
-            visionEngine: engine, tesseractEngine: nil, suryaConnection: nil,
+            visionEngine: engine, tesseractEngine: nil,
             tableReader: FixedReader(found: [table(landings)])
         )
         return try await pipeline.reOCRSinglePage(
@@ -231,7 +231,7 @@ final class PageTableTests: XCTestCase {
         ).blocks
     }
 
-    func test_pages_without_surya_get_tables() async throws {
+    func test_pages_get_tables() async throws {
         let blocks = try await readBlankPage(languages: [.en])
         XCTAssertTrue(summary(blocks).contains("table 3x2"))
         XCTAssertFalse(summary(blocks).contains("Season Tons"))
@@ -243,24 +243,16 @@ final class PageTableTests: XCTestCase {
         XCTAssertFalse(summary(blocks).contains("table 3x2"))
     }
 
-    func test_checkpoint_keeps_tables_and_reads_older_files() throws {
+    func test_checkpoint_keeps_tables() throws {
         let page = try XCTUnwrap(PageTable(table(landings), observations: []))
         let checkpoint = PageCheckpoint(
-            pageIndex: 0, pageBoundsWidth: 1, pageBoundsHeight: 1,
-            observations: [], layoutRegions: nil, figures: [],
-            tableExtractionsByRegionIndex: [:], verdict: nil,
-            correctionTrailEntries: [], pageTables: [page]
+            pageIndex: 0, pageBounds: CGSize(width: 1, height: 1),
+            tables: [page], figures: [], verdict: nil
         )
         let data = try JSONEncoder().encode(checkpoint)
         XCTAssertEqual(
-            try JSONDecoder().decode(PageCheckpoint.self, from: data).pageTables, [page]
+            try JSONDecoder().decode(PageCheckpoint.self, from: data).tables, [page]
         )
-        var object = try XCTUnwrap(
-            JSONSerialization.jsonObject(with: data) as? [String: Any]
-        )
-        object["pageTables"] = nil
-        let older = try JSONSerialization.data(withJSONObject: object)
-        XCTAssertNil(try JSONDecoder().decode(PageCheckpoint.self, from: older).pageTables)
     }
 
     // MARK: - The real reader

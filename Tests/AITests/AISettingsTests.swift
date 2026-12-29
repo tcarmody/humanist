@@ -21,43 +21,53 @@ final class AISettingsTests: XCTestCase {
     func test_load_returns_defaults_when_nothing_stored() {
         let (store, defaults, suite) = makeStore()
         defer { clean(defaults, suite) }
-        let s = store.load()
-        XCTAssertEqual(s.processingMode, .privateLocal)
-        XCTAssertEqual(s.perBookCallCap, 200)
-        XCTAssertTrue(s.cloudFeatures.hardRegionOCR)
-        XCTAssertTrue(s.cloudFeatures.tableExtraction)
-        XCTAssertFalse(s.cloudFeatures.postOCRCleanup)
-        XCTAssertFalse(s.cloudFeatures.semanticClassification)
-        XCTAssertFalse(s.cloudFeatures.tocParsing)
+        XCTAssertEqual(store.load(), AISettings())
+        XCTAssertEqual(store.load().spendingLimit, 10)
+        XCTAssertTrue(store.load().organizeBooks)
     }
 
     func test_save_then_load_round_trips() {
         let (store, defaults, suite) = makeStore()
         defer { clean(defaults, suite) }
         let original = AISettings(
-            processingMode: .cloud,
-            cloudFeatures: AISettings.CloudFeatures(
-                hardRegionOCR: false,
-                tableExtraction: true,
-                postOCRCleanup: true,
-                semanticClassification: false,
-                tocParsing: true
-            ),
-            perBookCallCap: 50
+            processingMode: .cloud, pageOCRProvider: .gemini35FlashLite,
+            spendingLimit: 2.5, organizeBooks: false, forceOCR: true
         )
         store.save(original)
-        let loaded = store.load()
-        XCTAssertEqual(loaded, original)
+        XCTAssertEqual(store.load(), original)
+    }
+
+    /// What version 1 of the settings looked like, cut to the keys that
+    /// still mean something and a few that don't.
+    func test_settings_from_older_versions_carry_over() throws {
+        func load(_ json: String) throws -> AISettings {
+            try JSONDecoder().decode(AISettings.self, from: Data(json.utf8))
+        }
+        let old = try load("""
+            {"processingMode": "cloud", "perBookCallCap": 200, "forceOCR": true,
+             "pageOCRProvider": "gemini35Flash",
+             "cloudFeatures": {"hardRegionOCR": false, "useBatchAPI": true},
+             "localFeatures": {"localChapterClassification": false}}
+            """)
+        XCTAssertEqual(old, AISettings(
+            processingMode: .cloud, pageOCRProvider: .gemini35FlashLite,
+            spendingLimit: 10, organizeBooks: false, forceOCR: true
+        ))
+        XCTAssertEqual(try load(#"{"perBookCallCap": 500}"#).spendingLimit, 20)
+        XCTAssertEqual(try load(#"{"perBookCallCap": 0}"#).spendingLimit, 0)
+        XCTAssertEqual(
+            try load(#"{"processingMode": "cloud", "pageOCRProvider": "nobody"}"#),
+            AISettings(processingMode: .cloud)
+        )
     }
 
     func test_reset_restores_defaults() {
         let (store, defaults, suite) = makeStore()
         defer { clean(defaults, suite) }
-        store.save(AISettings(processingMode: .cloud, perBookCallCap: 1))
+        store.save(AISettings(processingMode: .cloud, spendingLimit: 1))
         store.reset()
         let loaded = store.load()
-        XCTAssertEqual(loaded.processingMode, .privateLocal)
-        XCTAssertEqual(loaded.perBookCallCap, 200)
+        XCTAssertEqual(loaded, AISettings())
     }
 
     /// People who had picked Gemini 2.5 Flash move to its replacement.
@@ -73,20 +83,12 @@ final class AISettingsTests: XCTestCase {
         })
     }
 
-    /// People who had picked Gemini 3.5 Flash move to Helium.
-    func test_stored_gemini35_choice_now_uses_helium() throws {
-        let stored = try JSONDecoder().decode(
-            [PageOCRProvider].self, from: Data(#"["gemini35Flash"]"#.utf8)
-        )
-        XCTAssertEqual(stored, [.geminiHelium])
-        XCTAssertEqual(stored[0].geminiModel?.rawValue, "gemini-helium")
-        XCTAssertFalse(PageOCRProvider.allCases.contains {
-            $0.geminiModel == .gemini35Flash
-        })
-        let cost = CloudModel.geminiHelium.pricing.cost(
-            for: Usage(inputTokens: 1_000_000, outputTokens: 1_000_000)
-        )
-        XCTAssertEqual(cost, 9.00, accuracy: 0.0001)
+    /// Queued jobs that name a reader we removed still run.
+    func test_removed_readers_become_the_nearest_one_left() throws {
+        let stored = try JSONDecoder().decode([PageOCRProvider].self, from: Data(
+            #"["gemini35Flash", "gemini3FlashPreview", "landingAI", "claude"]"#.utf8
+        ))
+        XCTAssertEqual(stored, [.gemini35FlashLite, .gemini35FlashLite, .claude, .claude])
     }
 
     func test_flash_lite_is_priced() {

@@ -22,7 +22,7 @@
 # path explicitly, the script honors what's set in Settings →
 # Conversion → Output folder.
 #
-# Conversion defaults — Surya / Claude OCR, Force OCR, Private
+# Conversion defaults — Claude page reading, Force OCR, Private
 # mode, debug log, sibling formats — are also read from the
 # `humanist.conversion.default*` UserDefaults set by Settings →
 # Conversion → Conversion defaults. The script translates each
@@ -38,7 +38,7 @@
 #
 # Pass any extra humanist-cli flags after `--`:
 #
-#   Scripts/auto-scan-input.sh -- --no-claude-tables -l grc
+#   Scripts/auto-scan-input.sh -- --spending-limit 5 -l grc
 #
 # To temporarily override a Settings default, just pass the
 # explicit flag after `--`: e.g. `-- --private` to force Private
@@ -84,8 +84,9 @@ read_bool_default() {
   fi
 }
 
-DEFAULT_SURYA=$(read_bool_default humanist.conversion.defaultUseSuryaOCR false)
-DEFAULT_CLAUDE_PAGE=$(read_bool_default humanist.conversion.defaultUseClaudePageOCR false)
+# The key had another name before May 2026.
+DEFAULT_CLAUDE_PAGE=$(read_bool_default humanist.conversion.defaultUseWholePageOCR \
+  "$(read_bool_default humanist.conversion.defaultUseClaudePageOCR false)")
 DEFAULT_FORCE_OCR=$(read_bool_default humanist.conversion.defaultForceOCR false)
 DEFAULT_PRIVATE=$(read_bool_default humanist.conversion.defaultPrivateMode false)
 DEFAULT_DEBUG=$(read_bool_default humanist.conversion.defaultEmitDebugLog false)
@@ -105,7 +106,6 @@ FORMATS="epub"
 # Built into an array so word-splitting doesn't break paths with
 # spaces (none of these flags carry values, but defensive shape).
 DEFAULT_FLAGS=()
-[[ "$DEFAULT_SURYA"       == "true" ]] && DEFAULT_FLAGS+=("--surya")
 [[ "$DEFAULT_CLAUDE_PAGE" == "true" ]] && DEFAULT_FLAGS+=("--claude-page-ocr")
 [[ "$DEFAULT_FORCE_OCR"   == "true" ]] && DEFAULT_FLAGS+=("--force-ocr")
 [[ "$DEFAULT_PRIVATE"     == "true" ]] && DEFAULT_FLAGS+=("--private")
@@ -149,7 +149,7 @@ for pdf in "$INPUT_DIR"/*.pdf "$INPUT_DIR"/*.PDF; do
   # conversion up automatically. The launcher splits by subfolder
   # (Books/, Searchable PDFs/, Text Files/, etc.) but the CLI
   # doesn't — known divergence. Defaults from Settings turn into
-  # `--surya` / `--claude-page-ocr` / `--force-ocr` / `--private` /
+  # `--claude-page-ocr` / `--force-ocr` / `--private` /
   # `--debug` flags and a composed `-f epub,md,txt,…` list. User
   # `-- …` flags append last so they win over the defaults.
   # Defensive empty-array expansion — bash 3.2.57 (the macOS

@@ -165,7 +165,7 @@ final class Surya2Tests: XCTestCase {
 
         let pipeline = PDFToEPUBPipeline(
             visionEngine: FixedEngine(), tesseractEngine: nil,
-            suryaConnection: nil, tableReader: nil, surya2: reader
+            tableReader: nil, surya2: reader
         )
         let stats = try await pipeline.convert(
             pdfURL: pdf, outputURL: folder.appendingPathComponent("book.epub"),

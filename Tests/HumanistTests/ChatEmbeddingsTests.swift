@@ -163,23 +163,6 @@ final class ChatEmbeddingsTests: XCTestCase {
 
     // MARK: - HybridRetriever
 
-    /// BM25-only style returns chapter-shaped hits; the embedding
-    /// path isn't consulted.
-    func test_hybrid_bm25_only_returns_bm25_chapters() {
-        let bm25 = BookKeywordIndex(chapters: [
-            .init(id: "c1", title: "Heterotopia", text: "Foucault discusses heterotopia at length here."),
-            .init(id: "c2", title: "Other", text: "An unrelated chapter about something else."),
-        ])
-        let retriever = HybridRetriever(
-            style: .bm25, bm25: bm25, embeddings: nil, queryVector: nil
-        )
-        let hits = retriever.search(query: "heterotopia", topK: 5)
-        XCTAssertGreaterThan(hits.count, 0)
-        // The chapter that mentions "heterotopia" outranks the other.
-        XCTAssertEqual(hits.first?.chapterIdx, 0)
-        XCTAssertNil(hits.first?.bm25Rank)  // BM25-only path doesn't fill rank fields
-    }
-
     /// Hybrid style without an embedding index falls back gracefully
     /// to the BM25-only chapter list.
     func test_hybrid_without_embedding_index_falls_back_to_bm25() {
@@ -188,11 +171,12 @@ final class ChatEmbeddingsTests: XCTestCase {
             .init(id: "c2", title: "Bar", text: "Lorem ipsum dolor."),
         ])
         let retriever = HybridRetriever(
-            style: .hybrid, bm25: bm25, embeddings: nil, queryVector: nil
+            bm25: bm25, embeddings: nil, queryVector: nil
         )
         let hits = retriever.search(query: "foo", topK: 5)
         XCTAssertGreaterThan(hits.count, 0)
         XCTAssertEqual(hits.first?.chapterIdx, 0)
+        XCTAssertNil(hits.first?.bm25Rank)
     }
 
     /// Four-way RRF: a paragraph that's matched by hierarchy +
@@ -215,7 +199,7 @@ final class ChatEmbeddingsTests: XCTestCase {
         // ranker contributes uniformly, so any winner is driven by
         // BM25 / hierarchy / entity boosts.
         var retriever = HybridRetriever(
-            style: .hybrid, bm25: bm25, embeddings: embeddings,
+            bm25: bm25, embeddings: embeddings,
             queryVector: [1, 0, 0]
         )
         // Tag (1, 0) as both hierarchy- and entity-matched. With
@@ -253,7 +237,7 @@ final class ChatEmbeddingsTests: XCTestCase {
             backend: StubBackend()
         )
         let retriever = HybridRetriever(
-            style: .hybrid, bm25: bm25, embeddings: embeddings,
+            bm25: bm25, embeddings: embeddings,
             queryVector: [1, 0, 0]  // exact match to (c0, p1)
         )
         let hits = retriever.search(query: "alpha", topK: 3)

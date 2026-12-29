@@ -15,16 +15,12 @@ final class ProfileWarningTests: XCTestCase {
         primaryLanguage: String? = nil,
         confidence: Double = 0,
         imageXObjectsPerPage: Double = 0,
-        useHighAccuracyOCR: Bool = false,
+        useSurya2: Bool = false,
         useWholePageOCR: Bool = false,
         processingMode: ProcessingMode = .privateLocal,
-        cloudFeatures: AISettings.CloudFeatures = AISettings.CloudFeatures(
-            hardRegionOCR: false, tableExtraction: false,
-            postOCRCleanup: false, semanticClassification: false, tocParsing: false
-        ),
         hasAPIKey: Bool = false,
         hasGeminiKey: Bool = false,
-        suryaAvailable: Bool = false,
+        surya2Available: Bool = false,
         pickerSupportedLanguages: [String] = ["en", "fr", "grc"]
     ) -> ProfileWarningInputs {
         let profile = DocumentProfile(
@@ -36,37 +32,23 @@ final class ProfileWarningTests: XCTestCase {
         )
         return ProfileWarningInputs(
             profile: profile,
-            useHighAccuracyOCR: useHighAccuracyOCR,
+            useSurya2: useSurya2,
             useWholePageOCR: useWholePageOCR,
             processingMode: processingMode,
-            cloudFeatures: cloudFeatures,
             hasAPIKey: hasAPIKey,
             hasGeminiKey: hasGeminiKey,
-            suryaAvailable: suryaAvailable,
+            surya2Available: surya2Available,
             pickerSupportedLanguages: pickerSupportedLanguages
         )
     }
 
     // MARK: - Complex-layout warning matrix
 
-    /// `CloudFeatures` with at least one feature on — used in
-    /// complex-layout tests so the orthogonal
-    /// `cloudModeButNoFeaturesEnabled` doesn't fire and obscure
-    /// what we're checking.
-    private var cloudWithFeatureOn: AISettings.CloudFeatures {
-        AISettings.CloudFeatures(
-            hardRegionOCR: true, tableExtraction: false,
-            postOCRCleanup: false,
-            semanticClassification: false, tocParsing: false
-        )
-    }
-
     func test_likely_scan_with_cloud_page_OCR_available_recommends_cloud() {
         // Cloud mode + Anthropic key → recommend page OCR.
         let inputs = make(
             isLikelyScan: true,
             processingMode: .cloud,
-            cloudFeatures: cloudWithFeatureOn,
             hasAPIKey: true
         )
         XCTAssertEqual(
@@ -81,25 +63,20 @@ final class ProfileWarningTests: XCTestCase {
         let inputs = make(
             isLikelyScan: true,
             processingMode: .cloud,
-            cloudFeatures: cloudWithFeatureOn,
             hasAPIKey: false,
             hasGeminiKey: true
         )
-        // Note: the cloud-without-Anthropic-key warning still
-        // fires because the existing `cloudModeButNoAPIKey`
-        // check looks for the Anthropic key specifically. The
-        // complex-layout path correctly recommends cloud page
-        // OCR; the noisy-second-warning is an existing concern
-        // orthogonal to this matrix change.
-        let warnings = ProfileWarningEvaluator.evaluate(inputs)
-        XCTAssertTrue(warnings.contains(.complexLayoutRecommendCloudPageOCR))
+        XCTAssertEqual(
+            ProfileWarningEvaluator.evaluate(inputs),
+            [.complexLayoutRecommendCloudPageOCR]
+        )
     }
 
     func test_likely_scan_in_private_mode_with_surya_recommends_surya() {
         let inputs = make(
             isLikelyScan: true,
             processingMode: .privateLocal,
-            suryaAvailable: true
+            surya2Available: true
         )
         XCTAssertEqual(
             ProfileWarningEvaluator.evaluate(inputs),
@@ -111,7 +88,7 @@ final class ProfileWarningTests: XCTestCase {
         let inputs = make(
             isLikelyScan: true,
             processingMode: .privateLocal,
-            suryaAvailable: false
+            surya2Available: false
         )
         XCTAssertEqual(
             ProfileWarningEvaluator.evaluate(inputs),
@@ -127,7 +104,6 @@ final class ProfileWarningTests: XCTestCase {
             isLikelyScan: false,
             imageXObjectsPerPage: 0.5,
             processingMode: .cloud,
-            cloudFeatures: cloudWithFeatureOn,
             hasAPIKey: true
         )
         XCTAssertEqual(
@@ -142,18 +118,17 @@ final class ProfileWarningTests: XCTestCase {
             isLikelyScan: false,
             imageXObjectsPerPage: 0.1,
             processingMode: .cloud,
-            cloudFeatures: cloudWithFeatureOn,
             hasAPIKey: true
         )
         XCTAssertEqual(ProfileWarningEvaluator.evaluate(inputs), [])
     }
 
-    func test_high_accuracy_already_picked_suppresses_complex_layout_warning() {
+    func test_surya_already_picked_suppresses_complex_layout_warning() {
         let inputs = make(
             isLikelyScan: true,
-            useHighAccuracyOCR: true,
+            useSurya2: true,
             processingMode: .privateLocal,
-            suryaAvailable: true
+            surya2Available: true
         )
         XCTAssertEqual(ProfileWarningEvaluator.evaluate(inputs), [])
     }
@@ -163,7 +138,6 @@ final class ProfileWarningTests: XCTestCase {
             isLikelyScan: true,
             useWholePageOCR: true,
             processingMode: .cloud,
-            cloudFeatures: cloudWithFeatureOn,
             hasAPIKey: true
         )
         XCTAssertEqual(ProfileWarningEvaluator.evaluate(inputs), [])
@@ -221,7 +195,7 @@ final class ProfileWarningTests: XCTestCase {
         )
     }
 
-    // MARK: - cloudModeButNoAPIKey / cloudModeButNoFeaturesEnabled
+    // MARK: - cloudModeButNoAPIKey
 
     func test_cloud_mode_without_key_emits_warning() {
         let inputs = make(processingMode: .cloud, hasAPIKey: false)
@@ -231,35 +205,13 @@ final class ProfileWarningTests: XCTestCase {
         )
     }
 
-    func test_cloud_mode_with_key_but_no_features_emits_warning() {
-        let inputs = make(
-            processingMode: .cloud,
-            cloudFeatures: AISettings.CloudFeatures(
-                hardRegionOCR: false, tableExtraction: false,
-                postOCRCleanup: false,
-                semanticClassification: false, tocParsing: false
-            ),
-            hasAPIKey: true
-        )
-        XCTAssertTrue(
-            ProfileWarningEvaluator.evaluate(inputs)
-                .contains(.cloudModeButNoFeaturesEnabled)
-        )
-    }
-
-    func test_cloud_mode_with_key_and_one_feature_does_not_emit_warning() {
-        let inputs = make(
-            processingMode: .cloud,
-            cloudFeatures: AISettings.CloudFeatures(
-                hardRegionOCR: true, tableExtraction: false,
-                postOCRCleanup: false,
-                semanticClassification: false, tocParsing: false
-            ),
-            hasAPIKey: true
-        )
-        let warnings = ProfileWarningEvaluator.evaluate(inputs)
-        XCTAssertFalse(warnings.contains(.cloudModeButNoAPIKey))
-        XCTAssertFalse(warnings.contains(.cloudModeButNoFeaturesEnabled))
+    func test_cloud_mode_with_either_key_does_not_emit_warning() {
+        for inputs in [
+            make(processingMode: .cloud, hasAPIKey: true),
+            make(processingMode: .cloud, hasGeminiKey: true),
+        ] {
+            XCTAssertEqual(ProfileWarningEvaluator.evaluate(inputs), [])
+        }
     }
 
     func test_private_mode_never_emits_cloud_warnings() {
@@ -268,7 +220,6 @@ final class ProfileWarningTests: XCTestCase {
         )
         let warnings = ProfileWarningEvaluator.evaluate(inputs)
         XCTAssertFalse(warnings.contains(.cloudModeButNoAPIKey))
-        XCTAssertFalse(warnings.contains(.cloudModeButNoFeaturesEnabled))
     }
 
     // MARK: - Empty / multi case
@@ -277,7 +228,6 @@ final class ProfileWarningTests: XCTestCase {
         let inputs = make(
             isLikelyScan: false,
             primaryLanguage: "en", confidence: 0.95,
-            useHighAccuracyOCR: false,
             processingMode: .privateLocal,
             pickerSupportedLanguages: ["en"]
         )
@@ -290,7 +240,6 @@ final class ProfileWarningTests: XCTestCase {
         // the no-API-key cloud-mode warning.
         let inputs = make(
             isLikelyScan: true,
-            useHighAccuracyOCR: false,
             processingMode: .cloud,
             hasAPIKey: false
         )

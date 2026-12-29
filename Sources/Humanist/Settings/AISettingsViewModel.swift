@@ -19,29 +19,17 @@ final class AISettingsViewModel: ObservableObject {
     /// Mirrored "is a Gemini key stored." Drives the Replace/Save
     /// affordance for the Gemini key field.
     @Published private(set) var hasGeminiKey: Bool
-    /// Mirrored "is a Google Cloud Vision key stored." Same shape.
-    @Published private(set) var hasGoogleCloudVisionKey: Bool
-    /// Mirrored "is a LandingAI ADE key stored." Same shape.
-    @Published private(set) var hasLandingAIKey: Bool
     /// Plain-text API key for the entry field. Only populated when
     /// the user is actively editing — saved to keychain on `commit`.
     @Published var pendingAPIKey: String = ""
     /// Plain-text Gemini key entry buffer.
     @Published var pendingGeminiKey: String = ""
-    /// Plain-text Google Cloud Vision key entry buffer.
-    @Published var pendingGoogleCloudVisionKey: String = ""
-    /// Plain-text LandingAI ADE key entry buffer.
-    @Published var pendingLandingAIKey: String = ""
     /// Result of the last Anthropic "Test Connection" call. Nil
     /// before any test fires; non-nil shows an inline status message.
     @Published var testResult: TestResult?
     /// Result of the last Gemini test. Per-provider field so the
-    /// four rows can show their own status without colliding.
+    /// rows can show their own status without colliding.
     @Published var geminiTestResult: TestResult?
-    /// Result of the last Google Cloud Vision test.
-    @Published var googleCloudVisionTestResult: TestResult?
-    /// Result of the last LandingAI ADE test.
-    @Published var landingAITestResult: TestResult?
 
     enum TestResult {
         case success(String)
@@ -51,8 +39,6 @@ final class AISettingsViewModel: ObservableObject {
     let settingsStore: AISettingsStore
     let keyStore: AnthropicAPIKeyStore
     let geminiKeyStore: GeminiAPIKeyStore
-    let googleCloudVisionKeyStore: GoogleCloudVisionAPIKeyStore
-    let landingAIKeyStore: LandingAIAPIKeyStore
     /// Closure that builds an API client from the current key. Held
     /// as a closure so tests can swap in a mocked transport.
     let clientFactory: @MainActor (AnthropicAPIKeyStore) -> AnthropicAPIClient
@@ -61,8 +47,6 @@ final class AISettingsViewModel: ObservableObject {
         settingsStore: AISettingsStore = AISettingsStore(),
         keyStore: AnthropicAPIKeyStore = AnthropicAPIKeyStore(),
         geminiKeyStore: GeminiAPIKeyStore = GeminiAPIKeyStore(),
-        googleCloudVisionKeyStore: GoogleCloudVisionAPIKeyStore = GoogleCloudVisionAPIKeyStore(),
-        landingAIKeyStore: LandingAIAPIKeyStore = LandingAIAPIKeyStore(),
         clientFactory: @escaping @MainActor (AnthropicAPIKeyStore) -> AnthropicAPIClient = { keyStore in
             AnthropicAPIClient(apiKeyProvider: { keyStore.read() })
         }
@@ -70,14 +54,10 @@ final class AISettingsViewModel: ObservableObject {
         self.settingsStore = settingsStore
         self.keyStore = keyStore
         self.geminiKeyStore = geminiKeyStore
-        self.googleCloudVisionKeyStore = googleCloudVisionKeyStore
-        self.landingAIKeyStore = landingAIKeyStore
         self.clientFactory = clientFactory
         self.settings = settingsStore.load()
         self.hasAPIKey = keyStore.hasKey
         self.hasGeminiKey = geminiKeyStore.hasKey
-        self.hasGoogleCloudVisionKey = googleCloudVisionKeyStore.hasKey
-        self.hasLandingAIKey = landingAIKeyStore.hasKey
     }
 
     // MARK: - API key flow
@@ -136,70 +116,6 @@ final class AISettingsViewModel: ObservableObject {
             pendingGeminiKey = ""
         } catch {
             testResult = .failure("Couldn't remove Gemini key: \(error.localizedDescription)")
-        }
-    }
-
-    // MARK: - Google Cloud Vision key flow
-
-    func commitGoogleCloudVisionKey() {
-        let trimmed = pendingGoogleCloudVisionKey
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        do {
-            if trimmed.isEmpty {
-                try googleCloudVisionKeyStore.delete()
-            } else {
-                try googleCloudVisionKeyStore.write(trimmed)
-            }
-            hasGoogleCloudVisionKey = googleCloudVisionKeyStore.hasKey
-            pendingGoogleCloudVisionKey = ""
-        } catch {
-            testResult = .failure(
-                "Couldn't save Cloud Vision key: \(error.localizedDescription)"
-            )
-        }
-    }
-
-    func deleteGoogleCloudVisionKey() {
-        do {
-            try googleCloudVisionKeyStore.delete()
-            hasGoogleCloudVisionKey = googleCloudVisionKeyStore.hasKey
-            pendingGoogleCloudVisionKey = ""
-        } catch {
-            testResult = .failure(
-                "Couldn't remove Cloud Vision key: \(error.localizedDescription)"
-            )
-        }
-    }
-
-    // MARK: - LandingAI ADE key flow
-
-    func commitLandingAIKey() {
-        let trimmed = pendingLandingAIKey
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        do {
-            if trimmed.isEmpty {
-                try landingAIKeyStore.delete()
-            } else {
-                try landingAIKeyStore.write(trimmed)
-            }
-            hasLandingAIKey = landingAIKeyStore.hasKey
-            pendingLandingAIKey = ""
-        } catch {
-            testResult = .failure(
-                "Couldn't save LandingAI key: \(error.localizedDescription)"
-            )
-        }
-    }
-
-    func deleteLandingAIKey() {
-        do {
-            try landingAIKeyStore.delete()
-            hasLandingAIKey = landingAIKeyStore.hasKey
-            pendingLandingAIKey = ""
-        } catch {
-            testResult = .failure(
-                "Couldn't remove LandingAI key: \(error.localizedDescription)"
-            )
         }
     }
 
@@ -265,133 +181,6 @@ final class AISettingsViewModel: ObservableObject {
         }
     }
 
-    /// Probe the Google Cloud Vision API with a tiny 1×1 PNG +
-    /// `LABEL_DETECTION` request. Costs ~$0.0015 — the cheapest
-    /// usable annotate call. Returning 200 with an empty
-    /// `responses` array confirms the key is valid and the Vision
-    /// API is enabled on the project. Anything 4xx surfaces the
-    /// server's error message (typical: `PERMISSION_DENIED` when
-    /// the Vision API isn't enabled).
-    func testGoogleCloudVisionConnection() async {
-        guard hasGoogleCloudVisionKey,
-              let key = googleCloudVisionKeyStore.read(),
-              !key.isEmpty
-        else {
-            googleCloudVisionTestResult = .failure("No Cloud Vision key set.")
-            return
-        }
-        // 1x1 transparent PNG (smallest valid PNG bytes).
-        let onePixelPNG: [UInt8] = [
-            0x89,0x50,0x4E,0x47,0x0D,0x0A,0x1A,0x0A,
-            0x00,0x00,0x00,0x0D,0x49,0x48,0x44,0x52,
-            0x00,0x00,0x00,0x01,0x00,0x00,0x00,0x01,
-            0x08,0x06,0x00,0x00,0x00,0x1F,0x15,0xC4,
-            0x89,0x00,0x00,0x00,0x0D,0x49,0x44,0x41,
-            0x54,0x78,0x9C,0x63,0x00,0x01,0x00,0x00,
-            0x05,0x00,0x01,0x0D,0x0A,0x2D,0xB4,0x00,
-            0x00,0x00,0x00,0x49,0x45,0x4E,0x44,0xAE,
-            0x42,0x60,0x82
-        ]
-        let base64 = Data(onePixelPNG).base64EncodedString()
-        let bodyJSON = """
-        {"requests":[{"image":{"content":"\(base64)"},"features":[{"type":"LABEL_DETECTION","maxResults":1}]}]}
-        """
-        guard let url = URL(string: "https://vision.googleapis.com/v1/images:annotate?key=\(key)") else {
-            googleCloudVisionTestResult = .failure("Invalid URL.")
-            return
-        }
-        var request = URLRequest(url: url, timeoutInterval: 30)
-        request.httpMethod = "POST"
-        request.addValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = bodyJSON.data(using: .utf8)
-        do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse else {
-                googleCloudVisionTestResult = .failure("Non-HTTP response.")
-                return
-            }
-            if (200..<300).contains(http.statusCode) {
-                googleCloudVisionTestResult = .success("Connected.")
-            } else {
-                let message = Self.googleErrorMessage(in: data)
-                    ?? "HTTP \(http.statusCode)"
-                googleCloudVisionTestResult = .failure(message)
-            }
-        } catch {
-            googleCloudVisionTestResult = .failure(error.localizedDescription)
-        }
-    }
-
-    /// Probe the LandingAI ADE API. There's no auth-only ping
-    /// endpoint; the cheapest probe is a real `:parse` call with a
-    /// 1×1 PNG on DPT-3 Pro. Costs ~1 credit ($0.01), so
-    /// the UI caption flags the cost. A 200 response confirms the
-    /// key + endpoint, even when the parsed markdown is empty.
-    func testLandingAIConnection() async {
-        guard hasLandingAIKey,
-              let key = landingAIKeyStore.read(),
-              !key.isEmpty
-        else {
-            landingAITestResult = .failure("No LandingAI key set.")
-            return
-        }
-        let onePixelPNG: [UInt8] = [
-            0x89,0x50,0x4E,0x47,0x0D,0x0A,0x1A,0x0A,
-            0x00,0x00,0x00,0x0D,0x49,0x48,0x44,0x52,
-            0x00,0x00,0x00,0x01,0x00,0x00,0x00,0x01,
-            0x08,0x06,0x00,0x00,0x00,0x1F,0x15,0xC4,
-            0x89,0x00,0x00,0x00,0x0D,0x49,0x44,0x41,
-            0x54,0x78,0x9C,0x63,0x00,0x01,0x00,0x00,
-            0x05,0x00,0x01,0x0D,0x0A,0x2D,0xB4,0x00,
-            0x00,0x00,0x00,0x49,0x45,0x4E,0x44,0xAE,
-            0x42,0x60,0x82
-        ]
-        let png = Data(onePixelPNG)
-        let boundary = "Boundary-" + UUID().uuidString
-        var body = Data()
-        body.append("--\(boundary)\r\n".data(using: .utf8)!)
-        body.append("Content-Disposition: form-data; name=\"model\"\r\n\r\ndpt-3-pro-latest\r\n".data(using: .utf8)!)
-        body.append("--\(boundary)\r\n".data(using: .utf8)!)
-        body.append(
-            "Content-Disposition: form-data; name=\"document\"; filename=\"probe.png\"\r\n".data(using: .utf8)!
-        )
-        body.append("Content-Type: image/png\r\n\r\n".data(using: .utf8)!)
-        body.append(png)
-        body.append("\r\n--\(boundary)--\r\n".data(using: .utf8)!)
-
-        guard let url = URL(string: "https://api.ade.landing.ai/v2/parse") else {
-            landingAITestResult = .failure("Invalid URL.")
-            return
-        }
-        var request = URLRequest(url: url, timeoutInterval: 60)
-        request.httpMethod = "POST"
-        request.addValue(
-            "multipart/form-data; boundary=\(boundary)",
-            forHTTPHeaderField: "Content-Type"
-        )
-        request.addValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
-        request.httpBody = body
-        do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse else {
-                landingAITestResult = .failure("Non-HTTP response.")
-                return
-            }
-            if (200..<300).contains(http.statusCode) {
-                landingAITestResult = .success("Connected.")
-            } else {
-                let body = String(data: data, encoding: .utf8) ?? ""
-                let trimmed = body.count > 140
-                    ? String(body.prefix(140)) + "…" : body
-                landingAITestResult = .failure(
-                    "HTTP \(http.statusCode): \(trimmed)"
-                )
-            }
-        } catch {
-            landingAITestResult = .failure(error.localizedDescription)
-        }
-    }
-
     /// Extract `error.message` from a Google API error envelope.
     /// Returns nil when the body isn't a recognizable Google
     /// error JSON.
@@ -421,6 +210,17 @@ final class AISettingsViewModel: ObservableObject {
     var isCloud: Bool {
         get { settings.processingMode == .cloud }
         set { settings.processingMode = newValue ? .cloud : .privateLocal }
+    }
+
+    /// Whether the chosen page reader has its key.
+    var hasKeyForReader: Bool {
+        settings.pageOCRProvider == .claude ? hasAPIKey : hasGeminiKey
+    }
+
+    /// The limit as typed, never below zero.
+    var spendingLimit: Double {
+        get { settings.spendingLimit }
+        set { settings.spendingLimit = max(0, newValue) }
     }
 
     func resetToDefaults() {

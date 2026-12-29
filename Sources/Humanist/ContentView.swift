@@ -17,7 +17,6 @@ struct ContentView: View {
     @EnvironmentObject private var library: LibraryStore
     @State private var isTargeted = false
     @State private var showingWelcome = false
-    @State private var showingSuryaSetup = false
     @State private var showingSurya2Setup = false
     @State private var showingTesseractSetup = false
     @StateObject private var twoUpProcessor = TwoUpProcessor()
@@ -60,10 +59,6 @@ struct ContentView: View {
         // ModeStrip strip is gone — the mode badge sits in the
         // toolbar's `.principal` placement now.
         VStack(spacing: 0) {
-            if SuryaConnection.shared == nil {
-                SuryaAbsentBanner { showingSuryaSetup = true }
-                Divider()
-            }
             VStack(spacing: 14) {
                 if store.jobs.isEmpty {
                     // Queue empty: hero drop zone takes the room.
@@ -117,9 +112,6 @@ struct ContentView: View {
         }
         .sheet(isPresented: $showingWelcome) {
             WelcomeSheet(isPresented: $showingWelcome)
-        }
-        .sheet(isPresented: $showingSuryaSetup) {
-            SuryaSetupSheet(isPresented: $showingSuryaSetup)
         }
         .sheet(isPresented: $showingSurya2Setup) {
             Surya2SetupSheet(isPresented: $showingSurya2Setup) {
@@ -242,8 +234,7 @@ struct ContentView: View {
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
         // Mode badge sits in the principal slot — clickable
-        // chip showing "Private" or "Cloud" and the per-feature
-        // detail. Tapping opens Settings → AI so the badge IS
+        // chip showing "Private" or "Cloud". Tapping opens Settings → AI so the badge IS
         // the discovery hook for mode configuration.
         ToolbarItem(placement: .principal) {
             ModeBadge()
@@ -295,34 +286,17 @@ struct ContentView: View {
         }
     }
 
-    /// OCR Engine Picker, packaged as a toolbar Menu. Replaces
-    /// the previous trio of mutually-exclusive Cloud-OCR toggles
-    /// (Claude OCR / Early Print / Manuscript) plus the
-    /// independent-but-redundant Surya OCR toggle. A single
-    /// 5-way choice cleanly expresses "what reads this book?"
-    /// without the user having to know which toggles to combine.
+    /// What reads this book. One choice, so the user doesn't have to
+    /// know which options go together.
     @ViewBuilder
     private var ocrEngineMenu: some View {
         Menu {
-            // Flat list, ordered by typical "first to reach for"
-            // descending: cascade default → offline-only Surya →
-            // budget cloud page-OCR (Gemini) → premium cloud
-            // page-OCR (Claude) → specialized period / manuscript
-            // modes. Gemini sits ahead of Claude Typeset because
-            // the per-page cost is ~7-10× lower at comparable
-            // quality on typeset prose; users who specifically want
-            // Sonnet still reach it one row down.
-            // Cloud-backed entries hide when their required API key
-            // isn't configured. Pasting a key in Settings → AI flips
-            // the gate the next time the launcher reappears (via
-            // `refreshAPIKeyAvailability()` on `.onAppear`). The
-            // `Auto` and `Surya` rows are always present — they don't
-            // need cloud access.
+            // Ordered by what to try first. A cloud reader shows only when
+            // its API key is saved; `refreshAPIKeyAvailability()` checks
+            // again each time the launcher appears.
             Picker("OCR Engine", selection: ocrEngineBinding) {
-                Text("Auto (Vision + Tesseract cascade)")
+                Text("Auto (built in)")
                     .tag(LauncherOCREngine.auto)
-                Text("Surya OCR (local, force)")
-                    .tag(LauncherOCREngine.surya)
                 Text("Surya 2.5 (local, whole pages)")
                     .tag(LauncherOCREngine.surya2)
                 if queue.hasGeminiKey {
@@ -336,10 +310,6 @@ struct ContentView: View {
                         .tag(LauncherOCREngine.earlyPrint)
                     Text("Claude OCR — Manuscript ($$$$)")
                         .tag(LauncherOCREngine.manuscript)
-                }
-                if queue.hasLandingAIKey {
-                    Text("LandingAI OCR — Typeset ($$$, diagram-heavy)")
-                        .tag(LauncherOCREngine.landingAITypeset)
                 }
             }
             .pickerStyle(.inline)
@@ -424,34 +394,17 @@ struct ContentView: View {
 
     // MARK: - OCR Engine model
 
-    /// Five-way mode the launcher's OCR Engine Picker exposes.
-    /// Maps to the existing mutually-exclusive cluster of
-    /// `useWholePageOCR` / `useEarlyPrintMode` / `useManuscriptMode`
-    /// / `useSuryaOCR` bools on QueueViewModel. Going through this
-    /// enum guarantees the bools stay coherent — earlier launcher
-    /// behavior allowed `useSuryaOCR` to combine with the Cloud
-    /// modes (it had no effect when Claude OCR was on), which the
-    /// β redesign cleans up: picking any Claude mode clears
-    /// `useSuryaOCR` too.
+    /// The choices in the launcher's OCR Engine menu. Each maps to one
+    /// combination of `QueueViewModel`'s reader options, so options that
+    /// exclude each other can't both be on.
     enum LauncherOCREngine: Hashable {
         case auto
-        case surya
         /// Surya 2.5, whole pages, on this Mac.
         case surya2
         case claudeTypeset
-        /// Same mode as `.claudeTypeset` (whole-page OCR) but routes
-        /// to Gemini 3.5 Flash-Lite via a per-conversion override on
-        /// `queue.pageOCRProvider`. Manuscript and Early Print stay
-        /// Claude-specific — Manuscript hard-pins Opus; Early Print
-        /// has a Claude-tuned normalizing prompt that hasn't been
-        /// validated against Gemini.
+        /// Gemini 3.5 Flash-Lite. Early print and manuscript stay with
+        /// Claude, whose instructions they were written for.
         case geminiTypeset
-        /// LandingAI ADE in whole-page mode — purpose-built for
-        /// diagram-heavy documents. DPT-3 Pro, ~$0.025/page for a
-        /// typical page (~5× Gemini Flash, ~40% under Sonnet 5.5).
-        /// Routed via per-conversion
-        /// override on `queue.pageOCRProvider = .landingAI`.
-        case landingAITypeset
         case earlyPrint
         case manuscript
     }
@@ -463,20 +416,9 @@ struct ContentView: View {
                 if queue.useManuscriptMode { return .manuscript }
                 if queue.useEarlyPrintMode { return .earlyPrint }
                 if queue.useWholePageOCR {
-                    // Any Gemini variant lights up the
-                    // "Gemini — Typeset" row in the picker; LandingAI
-                    // lights up its own row; otherwise it's the
-                    // Claude path. Goes through `isGeminiFamily` so
-                    // adding new Gemini variants doesn't silently
-                    // mis-classify the menu label.
-                    if queue.pageOCRProvider == .landingAI {
-                        return .landingAITypeset
-                    }
-                    return (queue.pageOCRProvider?.isGeminiFamily ?? false)
-                        ? .geminiTypeset
-                        : .claudeTypeset
+                    return queue.pageReader == .claude
+                        ? .claudeTypeset : .geminiTypeset
                 }
-                if queue.useSuryaOCR { return .surya }
                 return .auto
             },
             set: { newValue in
@@ -489,19 +431,16 @@ struct ContentView: View {
                 queue.useWholePageOCR = false
                 queue.useEarlyPrintMode = false
                 queue.useManuscriptMode = false
-                queue.useSuryaOCR = false
                 queue.pageOCRProvider = nil
                 switch newValue {
                 case .auto: break
-                case .surya: queue.useSuryaOCR = true
                 case .surya2: queue.useSurya2 = true
-                case .claudeTypeset: queue.useWholePageOCR = true
+                case .claudeTypeset:
+                    queue.useWholePageOCR = true
+                    queue.pageOCRProvider = .claude
                 case .geminiTypeset:
                     queue.useWholePageOCR = true
                     queue.pageOCRProvider = .gemini35FlashLite
-                case .landingAITypeset:
-                    queue.useWholePageOCR = true
-                    queue.pageOCRProvider = .landingAI
                 case .earlyPrint: queue.useEarlyPrintMode = true
                 case .manuscript: queue.useManuscriptMode = true
                 }
@@ -515,11 +454,9 @@ struct ContentView: View {
     private var ocrEngineMenuLabel: String {
         switch ocrEngineBinding.wrappedValue {
         case .auto: return "Auto OCR"
-        case .surya: return "Surya OCR"
         case .surya2: return "Surya 2.5"
         case .claudeTypeset: return "Claude — Typeset"
         case .geminiTypeset: return "Gemini — Typeset"
-        case .landingAITypeset: return "LandingAI — Typeset"
         case .earlyPrint:
             return "Claude — Early Print (\(queue.earlyPrintTypeface.displayName))"
         case .manuscript:
@@ -530,17 +467,13 @@ struct ContentView: View {
     private var ocrEngineHelp: String {
         switch ocrEngineBinding.wrappedValue {
         case .auto:
-            return "Standard cascade: Vision → Tesseract → optional Cloud Sonnet on hard regions (when Cloud features are enabled in Settings)."
-        case .surya:
-            return "Force Surya for every region. Local-only; works without an API key. Slower than the standard cascade — use when offline."
+            return "Apple's built-in text recognition, with Tesseract for lines in Greek, Latin and Hebrew that it isn't sure about. Free, and stays on this Mac."
         case .surya2:
             return "Surya 2.5 reads each page end-to-end on this Mac. Best local choice for scans with columns or tables. Free, works in Private mode; around 10 to 20 seconds a page. Check important figures, because it can write a wrong digit."
         case .claudeTypeset:
             return "Sonnet OCRs each page end-to-end. Best for modern printed material with hard scripts or dense academic prose. Requires Cloud mode + API key. ≈ $15–25 per book."
         case .geminiTypeset:
             return "Gemini 3.5 Flash-Lite OCRs each page end-to-end. Same XHTML output as Claude Typeset at ~7–10× lower cost (~$2 per book). Best suited to typeset prose; prefer Sonnet for dense academic layouts. Requires Cloud mode + a Google AI Studio key in Settings → AI."
-        case .landingAITypeset:
-            return "LandingAI ADE (DPT-3 Pro) OCRs each page via /v2/parse. Purpose-built for diagram-heavy documents (technical reports, multi-figure papers, dense tables-and-figures interleaved with prose). Best segmentation of the lot; billed per page plus output length (~$0.025 for a typical page, more for dense ones; ~$8–12 per book). No batch API; pages dispatch synchronously. Requires Cloud mode + a LandingAI ADE key in Settings → AI."
         case .earlyPrint:
             return "Sonnet with a normalizing prompt tuned for 15th–18th c. printed material (long-s, u/v, i/j, ligatures). Pick a typeface inside the menu; \"Auto\" lets the model identify Roman vs Blackletter."
         case .manuscript:
@@ -583,10 +516,8 @@ struct ContentView: View {
                     Toggle("Force Private", isOn: $queue.privateMode)
                         .toggleStyle(.checkbox)
                         .help("""
-                            Per-job override that disables every cloud feature \
-                            regardless of your global Settings. Redundant when \
-                            the toolbar's mode badge already shows "Private" — \
-                            but harmless.
+                            Convert the next books without any cloud calls, \
+                            whatever the AI settings say.
                             """)
                     Toggle("Force OCR", isOn: $queue.forceOCR)
                         .toggleStyle(.checkbox)
@@ -601,21 +532,16 @@ struct ContentView: View {
                             or for facing-page editions outside the classical \
                             language set (Greek / Latin / Hebrew).
                             """)
-                    Toggle("Batch API",
+                    Toggle("Half-price batch",
                            isOn: $queue.useBatchAPI)
                         .toggleStyle(.checkbox)
                         .help("""
-                            Applies only to full-page OCR modes (Page OCR / \
-                            Manuscript / Early Print). Cascade-mode calls \
-                            stay synchronous regardless. When active: \
-                            submit all pages as one batch via the provider \
-                            you've picked — half the per-token cost in \
-                            exchange for asynchronous processing. Claude \
-                            documents most batches under an hour (24 h \
-                            cap); Gemini's target is 24 h with a 48 h \
-                            hard cap. Seeded from Settings → AI → \
-                            Throughput; per-session flip doesn't write \
-                            back. Good for overnight or background runs.
+                            Half the price when a cloud model reads whole \
+                            pages (Claude, Gemini, early print or \
+                            manuscript). All pages go off as one batch. Most \
+                            finish within an hour, but Claude allows up to \
+                            24 hours and Gemini up to 48. Good for \
+                            overnight. Off again at each launch.
                             """)
                     Spacer()
                 }
@@ -731,14 +657,13 @@ private struct JobRow: View {
     @Environment(\.openWindow) private var openWindow
 
     /// One-line cost estimate for the queue row, shown only when
-    /// Cloud mode is on and at least one feature is enabled (i.e.
-    /// the estimate is non-zero). Tooltip carries the per-feature
+    /// Cloud mode is on. Tooltip carries the per-feature
     /// breakdown.
     private func costEstimateSummary(_ job: Job) -> String? {
         guard let est = job.costEstimate, est.estimatedCalls > 0 else {
             return nil
         }
-        let prefix = est.clampedByCap ? "Cloud (capped): " : "Cloud: "
+        let prefix = est.clampedByCap ? "Cloud (up to your limit): " : "Cloud: "
         return "\(prefix)~\(est.estimatedCalls) calls (~\(formatCost(est.estimatedCostUSD)))"
     }
 
@@ -755,10 +680,10 @@ private struct JobRow: View {
             )
         }
         if est.clampedByCap {
-            lines.append("Capped by per-book limit; unclamped estimate above.")
+            lines.append("The whole book would cost more than your spending limit, so some pages will be read on this Mac.")
         }
         lines.append(
-            "Estimate is approximate — actual cost depends on which regions trip the cascade's quality floor."
+            "This is a rough guess from the number of pages."
         )
         return lines.joined(separator: "\n")
     }
@@ -902,7 +827,7 @@ private struct JobRow: View {
 
     /// Render one warning row. Most warnings are read-only Labels
     /// (the original posture); the two complex-layout cases that
-    /// have a clear local fix (enable Page OCR / enable Surya)
+    /// have a clear local fix (enable Page OCR / use Surya 2.5)
     /// also surface an inline link button so the user can flip the
     /// per-job toggle directly from the queue row, without going
     /// back to Settings.
@@ -921,10 +846,9 @@ private struct JobRow: View {
                 enableLabel: "Enable Page OCR for this job",
                 disableLabel: "Page OCR enabled · Undo",
                 helpText: """
-                    Routes every page through Claude Sonnet or Gemini Flash \
-                    (whichever provider you've configured). Best quality on \
-                    scans and figure-rich layouts; costs ~$0.005–0.04/page. \
-                    Per-job override — doesn't change your launcher defaults.
+                    The cloud reader you picked in Settings reads every page, \
+                    for about half a cent to five cents a page. Changes this \
+                    job only.
                     """,
                 mutate: { newValue in
                     store.update(job.id) { mutable in
@@ -938,23 +862,18 @@ private struct JobRow: View {
         case .complexLayoutRecommendSurya:
             actionableWarning(
                 warning: warning,
-                isOn: job.options.useSuryaOCR,
-                enableLabel: "Enable Surya OCR for this job",
-                disableLabel: "Surya OCR enabled · Undo",
+                isOn: job.options.useSurya2,
+                enableLabel: "Use Surya 2.5 for this job",
+                disableLabel: "Surya 2.5 will read this job · Undo",
                 helpText: """
-                    Routes every page through Surya's layout-aware OCR \
-                    (free, on-device). Better than Vision on scans and \
-                    figure-rich layouts. Per-job override — doesn't change \
-                    your launcher defaults.
+                    Surya 2.5 reads every page on this Mac, for free. More \
+                    accurate than the built-in reader on scans, at around \
+                    10 to 20 seconds a page.
                     """,
                 mutate: { newValue in
                     store.update(job.id) { mutable in
-                        mutable.options.useSuryaOCR = newValue
+                        mutable.options.useSurya2 = newValue
                     }
-                    // Surya is free, so cost doesn't change —
-                    // but recompute anyway for symmetry and so
-                    // any future Surya-related estimate logic
-                    // shows up here uniformly.
                     queue.recomputeCostEstimate(forJobID: job.id)
                 }
             )
@@ -1165,39 +1084,11 @@ private extension Job {
     }
 }
 
-/// Shown at the top of the launcher when Surya isn't installed.
-/// Communicates Vision-only mode and offers a direct path to setup.
-private struct SuryaAbsentBanner: View {
-    let onSetup: () -> Void
-    var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "exclamationmark.triangle")
-                .foregroundStyle(.orange)
-            VStack(alignment: .leading, spacing: 1) {
-                Text("Surya not installed — layout analysis disabled")
-                    .font(.callout.weight(.semibold))
-                Text("Conversions will use Apple Vision OCR only. For better structure (headings, footnotes, figures), set up Surya below.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-            Button("Set up Surya…") { onSetup() }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
-        .background(Color.orange.opacity(0.08))
-    }
-}
-
 /// Compact processing-mode badge for the launcher toolbar's
 /// `.principal` slot (replacing the old in-content `ModeStrip`).
 /// Click → opens Settings → AI so the badge IS the discovery
 /// entry point for mode configuration. The badge tints orange
-/// in Cloud mode when the user's setup is incomplete (no API
-/// key, or every Cloud feature toggled off) so misconfigurations
-/// stay surfaced without a separate detail line.
+/// in Cloud mode when there is no API key.
 ///
 /// Refreshes itself off the AISettings store on appear and
 /// whenever the Settings sheet might have closed (`scenePhase`
@@ -1253,8 +1144,7 @@ private struct ModeBadge: View {
 
     private var isCloudMisconfigured: Bool {
         guard settings.processingMode == .cloud else { return false }
-        if !hasAPIKey { return true }
-        return enabledFeatureCount(settings.cloudFeatures) == 0
+        return !hasAPIKey
     }
 
     private var helpText: String {
@@ -1265,11 +1155,9 @@ private struct ModeBadge: View {
             if !hasAPIKey {
                 return "Cloud mode but no API key set. Click to open AI Settings (⌘,)."
             }
-            let active = enabledFeatureCount(settings.cloudFeatures)
-            if active == 0 {
-                return "Cloud mode but every Cloud feature is off. Click to open AI Settings (⌘,)."
-            }
-            return "Cloud mode — \(active) feature\(active == 1 ? "" : "s") enabled, cap \(settings.perBookCallCap) calls/book. Click to open AI Settings (⌘,)."
+            let limit = settings.spendingLimit
+                .formatted(.currency(code: "USD").precision(.fractionLength(0...2)))
+            return "Cloud mode — up to \(limit) a book. Click to open AI Settings (⌘,)."
         }
     }
 
@@ -1283,19 +1171,9 @@ private struct ModeBadge: View {
         }
     }
 
-    private func enabledFeatureCount(_ f: AISettings.CloudFeatures) -> Int {
-        var n = 0
-        if f.hardRegionOCR { n += 1 }
-        if f.tableExtraction { n += 1 }
-        if f.postOCRCleanup { n += 1 }
-        if f.semanticClassification { n += 1 }
-        if f.tocParsing { n += 1 }
-        return n
-    }
-
     private func refresh() {
         settings = AISettingsStore().load()
-        hasAPIKey = AnthropicAPIKeyStore().hasKey
+        hasAPIKey = AnthropicAPIKeyStore().hasKey || GeminiAPIKeyStore().hasKey
     }
 }
 

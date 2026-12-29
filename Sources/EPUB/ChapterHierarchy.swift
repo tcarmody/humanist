@@ -9,8 +9,8 @@ import Document
 /// "Sub-section" = any heading block in the chapter whose level is
 /// **deeper** than the chapter's own opening heading. A typical
 /// academic book might split chapters at H1; sub-sections are then
-/// any H2 / H3 / H4 inside. Books that split at H2 (Surya labels
-/// the title page H1 + chapter starts H2 — common, see
+/// any H2 / H3 / H4 inside. Books that split at H2 (title
+/// page H1 and chapter starts H2 is common, see
 /// `ChapterSplitter.detectChapterLevel`) carry H3 / H4 as
 /// sub-sections.
 ///

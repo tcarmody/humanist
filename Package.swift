@@ -71,10 +71,8 @@ let package = Package(
             dependencies: ["Document", "ZIPFoundation"],
             path: "Sources/EPUB"
         ),
-        // Surya layout sidecar bridge. Phase 4 lite: requires user to
-        // `uv tool install surya-ocr`; the bridge auto-detects the
-        // tool's Python interpreter at runtime. Phase 4.6 will bundle
-        // the runtime + weights into the .app.
+        // Finds pictures on scanned pages, and talks to the helper script
+        // that runs Surya 2.5.
         .target(
             name: "Layout",
             dependencies: ["Document", "OCR"],
@@ -126,25 +124,6 @@ let package = Package(
                 // at runtime via Bundle.module by HelpTopic.
                 .copy("Resources/Help"),
             ]
-        ),
-        // One-shot CLI for the Cloud-mode validation spike (PLANS.md
-        // Tier 2 Phase 4). Compares CER of `.privateLocal` vs `.cloud`
-        // pipeline output against a hand-corrected RTF reference.
-        // Not part of `swift test` — needs the user's API key + spends
-        // tokens. Invoke via `swift run SpikeRunner`.
-        .executableTarget(
-            name: "SpikeRunner",
-            dependencies: ["Pipeline", "AI", "EPUB", "ZIPFoundation"],
-            path: "Sources/SpikeRunner"
-        ),
-        // Live smoke test for LandingAIDocumentEngine: feeds one image
-        // to /v1/ade/parse and prints the returned markdown. Hits the
-        // live LandingAI API and spends credits — invoke explicitly via
-        // `swift run LandingAISmoke <image-path>`.
-        .executableTarget(
-            name: "LandingAISmoke",
-            dependencies: ["Pipeline", "AI", "OCR"],
-            path: "Sources/LandingAISmoke"
         ),
         // Command-line interface to the conversion pipeline.
         // Same engines as the SwiftUI app, exposed as `humanist-cli`
@@ -199,7 +178,7 @@ let package = Package(
     ],
     // Swift 6 strict concurrency mode. Per-pass debug state was
     // refactored from static-mutable singletons into return-value
-    // structs (`RegionAwareReflow.Diagnostics`,
+    // structs (such as
     // `TwoUpDetector.Detection`); LoadedPDF carries an `@unchecked
     // Sendable` defense documented in `PDFLoader.swift`; Sendable-
     // unsafe wire formats (e.g. SidecarBridge) flipped to `Data`.

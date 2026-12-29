@@ -22,16 +22,11 @@ public struct OCRHints: Sendable, Equatable {
 /// Where a text observation came from. Vision OCR is the primary
 /// source; the embedded PDF text layer fills gaps where Vision is
 /// silent (see `Pipeline.EmbeddedTextGapFiller`); Tesseract handles
-/// ancient and non-Latin scripts where Vision is weak; Surya is the
-/// "high accuracy" engine for book pages where Vision misses lines;
-/// Claude is the optional Cloud-mode final tier for regions nothing
-/// else got right (polytonic Greek, Hebrew, mixed scripts).
+/// ancient and non-Latin scripts where Vision is weak.
 public enum ObservationSource: String, Sendable, Equatable, Codable {
     case vision
     case embedded
     case tesseract
-    case surya
-    case claude
 }
 
 /// One recognized text region, with location and confidence. Bounding

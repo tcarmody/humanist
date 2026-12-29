@@ -15,9 +15,8 @@ import OCR
 /// single full-width title bin lights up the whole gutter band and
 /// detection fails. Spans above the column body are emitted before the
 /// columns; spans below are emitted after. Spans interleaved with
-/// column body (rare) collapse to the spans-above bucket — this is a
-/// known limitation of the heuristic path; the layout-aware reflow
-/// handles section breaks via separate Surya regions.
+/// column body (rare) collapse to the spans-above bucket, which
+/// is a known limitation.
 ///
 /// **Narrow gutters**: older books set their columns so close together
 /// that the gap is only about 1% of the page, and the running head

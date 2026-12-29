@@ -4,786 +4,413 @@ import ImageIO
 import UniformTypeIdentifiers
 import AI
 import Document
-import EPUB
-import Layout
 import OCR
 import PDFIngest
 
-// MARK: - C-Pipeline-File-Split Stage 2 (page-OCR dispatch)
-//
-// Extracted from `PDFToEPUBPipeline.swift` 2026-05-18. Holds the
-// Cloud page-OCR path: per-page Sonnet/Gemini dispatch (sync
-// TaskGroup + Anthropic Messages Batches API), the
-// `PendingPageOCR` outcome bundle, the page-OCR-side debug
-// dump for `claude-pages.txt`, and the related batch-id helpers.
-// Behavior-equivalent to the prior inline shape.
+/// Reading whole pages with a model: one call per page, or all pages in a
+/// half-price batch.
 extension PDFToEPUBPipeline {
 
+    /// One page of a book that a whole-page reader is reading.
     struct PendingPageOCR: Sendable {
         let pageIndex: Int
-        let anchorId: String
-        let pageBoundsCG: CGSize
-        let blocks: [Block]
-        let footnotes: [Footnote]
-        let figures: [FigureExtractor.ExtractedFigure]
+        let pageBounds: CGSize
+        var blocks: [Block] = []
+        var footnotes: [Footnote] = []
+        var figures: [FigureExtractor.ExtractedFigure] = []
         let verdict: EmbeddedTextQualityScorer.Verdict
-        let qualityScore: EmbeddedTextQualityScorer.Score?
-        let extractorDiagnostics: EmbeddedTextExtractor.Diagnostics?
+        /// Nil when the page's own text wasn't looked at.
+        var qualityScore: EmbeddedTextQualityScorer.Score?
+        var extractorDiagnostics: EmbeddedTextExtractor.Diagnostics?
+        /// What the reader did with the page.
+        var pageOCRStatus: ProviderStatus
+        /// Empty for a page that was read by an earlier conversion.
+        var providerId = ""
+        /// The engine on this Mac, "vision" or "tesseract", that read the
+        /// page after the reader failed. Empty when none did.
+        var localFallbackEngineId = ""
 
-        init(
-            pageIndex: Int,
-            anchorId: String,
-            pageBoundsCG: CGSize,
-            blocks: [Block],
-            footnotes: [Footnote],
-            figures: [FigureExtractor.ExtractedFigure],
-            verdict: EmbeddedTextQualityScorer.Verdict,
-            qualityScore: EmbeddedTextQualityScorer.Score?,
-            extractorDiagnostics: EmbeddedTextExtractor.Diagnostics?,
-            pageOCRStatus: ProviderStatus,
-            providerId: String,
-            usedLocalFallback: Bool,
-            localFallbackEngineId: String = ""
-        ) {
-            self.pageIndex = pageIndex
-            self.anchorId = anchorId
-            self.pageBoundsCG = pageBoundsCG
-            self.blocks = blocks
-            self.footnotes = footnotes
-            self.figures = figures
-            self.verdict = verdict
-            self.qualityScore = qualityScore
-            self.extractorDiagnostics = extractorDiagnostics
-            self.pageOCRStatus = pageOCRStatus
-            self.providerId = providerId
-            self.usedLocalFallback = usedLocalFallback
-            self.localFallbackEngineId = localFallbackEngineId
-        }
-        /// What the page-OCR provider did. `.succeeded` means blocks
-        /// came from the provider directly; `.refused` / `.empty` /
-        /// `.apiError` mean the provider failed and (possibly)
-        /// Vision filled in (`usedLocalFallback`).
-        let pageOCRStatus: ProviderStatus
-        /// Which provider was invoked. Empty for trust-routed pages
-        /// (no provider call). "claude" / "gemini-3.5-flash-lite" etc.
-        let providerId: String
-        /// True when the provider failed for this page and the local
-        /// OCR fallback produced blocks instead. Surfaced in the
-        /// debug log so the user can see which pages didn't get the
-        /// full provider treatment (typical causes: refusal,
-        /// content-filter false positives, transient API overload).
-        let usedLocalFallback: Bool
-        /// Which local engine handled the fallback. Empty when no
-        /// fallback fired; "vision" or "tesseract" otherwise — the
-        /// stats aggregation buckets per-engine so a Greek/Latin/
-        /// Arabic/Hebrew book's Tesseract fallbacks don't show up
-        /// labeled as Vision in the post-conversion summary.
-        let localFallbackEngineId: String
-
-        /// Convenience: page-OCR call returned usable content.
-        var sonnetSucceeded: Bool { pageOCRStatus == .succeeded }
-
-        /// The same page with a different provider outcome.
-        func with(status: ProviderStatus) -> PendingPageOCR {
-            PendingPageOCR(
-                pageIndex: pageIndex, anchorId: anchorId,
-                pageBoundsCG: pageBoundsCG, blocks: blocks,
-                footnotes: footnotes, figures: figures, verdict: verdict,
-                qualityScore: qualityScore,
-                extractorDiagnostics: extractorDiagnostics,
-                pageOCRStatus: status, providerId: providerId,
-                usedLocalFallback: usedLocalFallback,
-                localFallbackEngineId: localFallbackEngineId
-            )
-        }
+        var usedLocalFallback: Bool { !localFallbackEngineId.isEmpty }
+        var wasRead: Bool { pageOCRStatus == .succeeded }
     }
 
-    /// Process one page through the page-OCR (Sonnet) path. Handles
-    /// E-Routing trust-check, render, parallel Surya layout, the
-    /// Sonnet call, and figure extraction. Returns a `PendingPageOCR`
-    /// the caller appends to a per-conversion dict; the document-
-    /// ordered assembly happens after all pages complete.
-    ///
-    /// Throws only on cancellation; Sonnet failures (refusal,
-    /// network, parse) are absorbed and surface via
-    /// `sonnetSucceeded == false` on the returned value.
-    /// `nonisolated` so the page-OCR TaskGroup in `convert` can dispatch
-    /// it from `addTask` without tripping Swift 6's "sending closure
-    /// from self-isolated context" check. The body only reads the
-    /// pipeline's `let` engine properties and `await`s other actor-
-    /// isolated methods explicitly — no actor state is mutated.
-    nonisolated func runPageOCRPage(
-        pageIndex i: Int,
+    /// Pages read, or prepared for a batch, at the same time.
+    static let concurrentPages = 4
+
+    /// Reads `indices` and puts the results in `pendingByIndex`. Only
+    /// cancellation is thrown. A page the reader fails on is read by
+    /// Vision or Tesseract instead.
+    func readWholePages(
+        _ indices: [Int],
+        engine: any PageOCREngine,
         pdf: LoadedPDF,
         options: Options,
         stagingDir: URL,
-        pageEngine: any PageOCREngine,
-        figureExtractor: FigureExtractor
-    ) async throws -> PendingPageOCR {
-        try Task.checkCancellation()
-        let anchorId = RegionAwareReflow.anchorId(forPageIndex: i)
-
-        // E-Routing: trust-verdict pages skip Sonnet.
-        var routingScore: EmbeddedTextQualityScorer.Score?
-        var routingDiagnostics: EmbeddedTextExtractor.Diagnostics?
-        if options.cloudFeatures.adaptivePageRouting
-           && !options.shouldForceOCR(forPageIndex: i) {
-            let extracted = autoreleasepool {
-                embeddedExtractor.extract(from: pdf, pageIndex: i)
-            }
-            let score = qualityScorer.score(
-                lines: extracted.lines,
-                expectedLanguages: options.languages.map(\.rawValue)
+        totalPages: Int,
+        progress: ProgressHandler?,
+        pendingByIndex: inout [Int: PendingPageOCR]
+    ) async throws {
+        guard !indices.isEmpty else { return }
+        func logURL(_ name: String) -> URL? {
+            options.emitDebugLog ? stagingDir.appendingPathComponent(name) : nil
+        }
+        if options.useBatchAPI, let claude = engine as? ClaudePageOCREngine,
+           let key = options.anthropicAPIKeyProvider(), !key.isEmpty {
+            let log = logURL("claude-batch.txt")
+            try await dispatchPageOCRViaBatch(
+                freshIndices: indices, pdf: pdf, options: options,
+                pageEngine: claude, apiKey: key, progress: progress,
+                totalPages: totalPages, debugLogURL: log,
+                pendingByIndex: &pendingByIndex
             )
-            routingScore = score
-            routingDiagnostics = extracted.diagnostics
+            await claude.budget.release()
+            try await readPagesLeftByBatch(
+                pdf: pdf, options: options, debugLogURL: log,
+                pendingByIndex: &pendingByIndex
+            )
+            return
+        }
+        if options.useBatchAPI, let gemini = engine as? GeminiPageOCREngine,
+           let key = options.geminiAPIKeyProvider(), !key.isEmpty {
+            let log = logURL("gemini-batch.txt")
+            try await dispatchGeminiPageOCRViaBatch(
+                freshIndices: indices, pdf: pdf, options: options,
+                pageEngine: gemini, apiKey: key, progress: progress,
+                totalPages: totalPages, debugLogURL: log,
+                pendingByIndex: &pendingByIndex
+            )
+            await gemini.budget.release()
+            try await readPagesLeftByBatch(
+                pdf: pdf, options: options, debugLogURL: log,
+                pendingByIndex: &pendingByIndex
+            )
+            return
+        }
+        let read = self.runPageOCRPage
+        try await Self.forEachPage(
+            indices, atOnce: engine.concurrentPages ?? Self.concurrentPages
+        ) { i in
+            try await read(i, pdf, options, engine)
+        } each: { page in
+            pendingByIndex[page.pageIndex] = page
+            progress?(Progress(
+                totalPages: totalPages,
+                completedPages: pendingByIndex.count,
+                currentPageMeanConfidence: 1.0
+            ))
+        }
+    }
 
-            if score.verdict == .trust {
-                let observations = extracted.lines.map { line in
-                    TextObservation(line, confidence: 0.95)
+    /// Runs `work` on each page, `atOnce` at a time, and hands over each
+    /// result as it comes in.
+    private static func forEachPage<Result: Sendable>(
+        _ indices: [Int], atOnce: Int,
+        work: @escaping @Sendable (Int) async throws -> Result,
+        each: (Result) -> Void
+    ) async throws {
+        try await withThrowingTaskGroup(of: Result.self) { group in
+            var remaining = indices[...]
+            for i in remaining.prefix(max(1, atOnce)) {
+                group.addTask { try await work(i) }
+            }
+            remaining = remaining.dropFirst(max(1, atOnce))
+            while let result = try await group.next() {
+                each(result)
+                if let i = remaining.popFirst() {
+                    group.addTask { try await work(i) }
                 }
-                let trustBlocks = ParagraphReflow().reflow(observations)
-                let bounds: CGSize = autoreleasepool {
-                    if let pdfPage = pdf.document.page(at: i) {
-                        return PDFPageGeometry(page: pdfPage).displaySize
-                    }
-                    return .zero
-                }
-                return PendingPageOCR(
+            }
+        }
+    }
+
+    /// Everything about a page but its reading. `image` is nil when the
+    /// page's own text is good, and then `page` is finished.
+    nonisolated func preparePage(
+        _ i: Int, pdf: LoadedPDF, options: Options, engine: any PageOCREngine
+    ) throws -> (page: PendingPageOCR, image: CGImage?) {
+        try Task.checkCancellation()
+        var score: EmbeddedTextQualityScorer.Score?
+        var diagnostics: EmbeddedTextExtractor.Diagnostics?
+        if !options.shouldForceOCR(forPageIndex: i) {
+            let (text, quality) = embeddedText(
+                of: pdf, pageIndex: i, options: options
+            )
+            score = quality
+            diagnostics = text.diagnostics
+            if quality.verdict == .trust {
+                return (PendingPageOCR(
                     pageIndex: i,
-                    anchorId: anchorId,
-                    pageBoundsCG: bounds,
-                    blocks: trustBlocks,
-                    footnotes: [],
-                    figures: try trustedPageFigures(pdf: pdf, pageIndex: i, options: options),
+                    pageBounds: Self.displaySize(of: pdf, pageIndex: i),
+                    blocks: ParagraphReflow().reflow(text.lines.map {
+                        TextObservation($0, confidence: 0.95)
+                    }),
+                    figures: try trustedPageFigures(
+                        pdf: pdf, pageIndex: i, options: options
+                    ),
                     verdict: .trust,
-                    qualityScore: score,
-                    extractorDiagnostics: extracted.diagnostics,
+                    qualityScore: quality,
+                    extractorDiagnostics: text.diagnostics,
                     pageOCRStatus: .skippedTrustRouted,
-                    providerId: pageEngine.providerId,
-                    usedLocalFallback: false
+                    providerId: engine.providerId
+                ), nil)
+            }
+        }
+        let image = try PDFRenderer(dpi: options.dpi).renderPage(at: i, of: pdf)
+        return (PendingPageOCR(
+            pageIndex: i,
+            pageBounds: CGSize(width: image.width, height: image.height),
+            figures: engine.findsPictures ? [] : FigureExtractor().extract(
+                pageIndex: i,
+                boxes: placedPictures(in: pdf, pageIndex: i),
+                pageImage: image
+            ),
+            verdict: .reocr,
+            qualityScore: score,
+            extractorDiagnostics: diagnostics,
+            pageOCRStatus: .empty,
+            providerId: engine.providerId
+        ), image)
+    }
+
+    /// Reads one page with one call.
+    nonisolated func runPageOCRPage(
+        _ i: Int, pdf: LoadedPDF, options: Options, engine: any PageOCREngine
+    ) async throws -> PendingPageOCR {
+        var (page, image) = try preparePage(
+            i, pdf: pdf, options: options, engine: engine
+        )
+        guard let image else { return page }
+        do {
+            let result = try await engine.recognize(
+                pageImage: image, pageIndex: i, languages: options.languages
+            )
+            page.blocks = result.blocks
+            page.footnotes = result.footnotes
+            page.pageOCRStatus = .succeeded
+            if engine.findsPictures {
+                page.figures = FigureExtractor().extract(
+                    pageIndex: i, boxes: result.pictures, pageImage: image
                 )
             }
-            // Verdict was .reocr; fall through to Sonnet but
-            // remember the score + diagnostics so the assembly
-            // pass logs them.
-        }
-
-        // Sonnet path.
-        let renderer = PDFRenderer(dpi: options.dpi)
-        let image = try renderer.renderPage(at: i, of: pdf)
-        let pageBoundsCG = CGSize(
-            width: image.width, height: image.height
-        )
-        let pngURL = stagingDir.appendingPathComponent(
-            String(format: "page-%05d.png", i)
-        )
-        Self.savePNG(image, to: pngURL)
-
-        // Surya layout in parallel with the Sonnet call.
-        let layoutTask = Task<[LayoutRegion]?, Never> {
-            guard !pageEngine.findsPictures else { return nil }
-            let outcome = await self.analyzeLayoutWithRetry(
-                pdf: pdf,
-                pageIndex: i,
-                initialDPI: options.dpi,
-                initialPNGURL: pngURL,
-                initialPageBounds: pageBoundsCG,
-                stagingDir: stagingDir
-            )
-            return outcome.layout
-        }
-
-        var sonnetBlocks: [Block] = []
-        var sonnetFootnotes: [Footnote] = []
-        var pageOCRStatus: ProviderStatus = .empty
-        var usedLocalFallback = false
-        var localFallbackEngineId = ""
-        var pictures: [LayoutRegion]?
-        do {
-            let result = try await pageEngine.recognize(
-                pageImage: image, pageIndex: i,
-                languages: options.languages
-            )
-            sonnetBlocks = result.blocks
-            sonnetFootnotes = result.footnotes
-            pageOCRStatus = .succeeded
-            if pageEngine.findsPictures {
-                pictures = result.pictures.enumerated().map { order, box in
-                    LayoutRegion(
-                        kind: .picture, box: box, readingOrder: order, confidence: 1
-                    )
-                }
-            }
         } catch is CancellationError {
-            // Cancel the layout task too before propagating.
-            layoutTask.cancel()
             throw CancellationError()
         } catch {
-            // Provider failed for this page — refusal, content-filter
-            // false positive, transient network/overload error, etc.
-            // Classify the error so the refusal-rate stat can bucket
-            // it, then fall back to local OCR so the page contributes
-            // *something* to the EPUB instead of going blank.
-            // Tesseract beats Vision for the language set in
-            // `shouldPreferTesseract` (polytonic Greek, classical
-            // Latin, vocalized Hebrew, Arabic with diacritics, CJK,
-            // Cyrillic, Syriac / Coptic / OCS) — route there when
-            // applicable instead of always going to Vision. The user
-            // can still Re-OCR a single page from the editor to
-            // retry the provider later.
-            pageOCRStatus = pageEngine.classify(error: error)
-            let hints = OCRHints(
-                languages: options.languages,
-                quality: options.ocrQuality
-            )
-            if let (fallbackEngine, fallbackId) =
-                selectLocalFallbackEngine(for: options.languages) {
-                do {
-                    let result = try await fallbackEngine.recognize(
-                        image: image, hints: hints
-                    )
-                    let blocks = ParagraphReflow().reflow(
-                        result.observations
-                    )
-                    if !blocks.isEmpty {
-                        sonnetBlocks = blocks
-                        usedLocalFallback = true
-                        localFallbackEngineId = fallbackId
-                    }
-                } catch {
-                    // Local fallback also failed — leave the page
-                    // empty. The claude-pages.txt dump still records
-                    // the original provider error so the user can
-                    // diagnose.
-                }
-            }
+            page.pageOCRStatus = engine.classify(error: error)
+            try await readLocally(&page, image: image, options: options)
         }
+        return page
+    }
 
-        let detectedLayout = await layoutTask.value
-        let layoutRegions = pictures ?? detectedLayout
-        var figures: [FigureExtractor.ExtractedFigure] = []
-        if let regions = layoutRegions, !regions.isEmpty {
-            figures = figureExtractor.extract(
-                pageIndex: i, regions: regions, pageImage: image
+    /// Reads a page that the model gave no text for with Vision or
+    /// Tesseract. Its status stays, so that the figures on refusals are
+    /// right. If this fails too, the page stays empty.
+    nonisolated func readLocally(
+        _ page: inout PendingPageOCR, image: CGImage, options: Options
+    ) async throws {
+        let (engine, id) = localEngine(for: options.languages)
+        do {
+            let result = try await engine.recognize(
+                image: image,
+                hints: OCRHints(
+                    languages: options.languages, quality: options.ocrQuality
+                )
             )
-        }
-        // Fallback figures when Surya didn't provide a layout.
-        // Page-OCR mode has no text observations from a Vision
-        // pass (we bypass the cascade), so we deliberately pass
-        // empty — the fallback then skips Vision saliency (its
-        // false-positive rate is too high without anchors) and
-        // returns just PDFKit-XObject figures for born-digital
-        // pages. Scanned books in page-OCR mode without Surya
-        // get no fallback figures, only the cover image.
-        let fallbackFigures = await extractFallbackFigures(
-            pdf: pdf, pageIndex: i,
-            pageImage: image,
-            textObservations: [],
-            layoutAvailable: layoutRegions != nil
-        )
-        figures.append(contentsOf: fallbackFigures)
+            let blocks = ParagraphReflow().reflow(result.observations)
+            guard !blocks.isEmpty else { return }
+            page.blocks = blocks
+            page.localFallbackEngineId = id
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {}
+    }
 
-        return PendingPageOCR(
-            pageIndex: i,
-            anchorId: anchorId,
-            pageBoundsCG: pageBoundsCG,
-            blocks: sonnetBlocks,
-            footnotes: sonnetFootnotes,
-            figures: figures,
-            verdict: .reocr,
-            qualityScore: routingScore,
-            extractorDiagnostics: routingDiagnostics,
-            pageOCRStatus: pageOCRStatus,
-            providerId: pageEngine.providerId,
-            usedLocalFallback: usedLocalFallback,
-            localFallbackEngineId: localFallbackEngineId
+    /// The book's blocks from its pages, in order. Pictures go at the end
+    /// of their page, because the readers don't say where they belong.
+    static func assemblePages(_ pages: [PendingPageOCR]) -> ReflowOutput {
+        let figures = FigureAssets(extractions: Dictionary(
+            uniqueKeysWithValues: pages.map { ($0.pageIndex, $0.figures) }
+        ))
+        var blocks: [Block] = []
+        for page in pages {
+            blocks.append(.anchor(
+                id: anchorId(forPageIndex: page.pageIndex),
+                label: "Page \(page.pageIndex + 1)"
+            ))
+            blocks += page.blocks
+            blocks += figures.blocks(onPage: page.pageIndex).map(\.block)
+        }
+        return ReflowOutput(
+            blocks: blocks,
+            footnotes: pages.flatMap(\.footnotes),
+            pageAnchors: pages.map {
+                PageAnchor(
+                    pdfPage: $0.pageIndex,
+                    anchorId: anchorId(forPageIndex: $0.pageIndex)
+                )
+            },
+            figureAssets: figures.assets
         )
     }
 
-    /// Tier 9 / E-Batches step 2 internal: per-page prep result
-    /// from `preparePageForBatch`. `request == nil` means the page
-    /// was trust-routed and `partial` is fully populated; otherwise
-    /// `partial` has empty blocks/footnotes that the batch result
-    /// fills in.
-    struct BatchPrepared: Sendable {
-        let pageIndex: Int
-        let partial: PendingPageOCR
-        let request: AnthropicMessageRequest?
+    // MARK: - Batches
+
+    /// Prepares pages for a batch and sets aside what they may cost.
+    ///
+    /// Every page goes into `pendingByIndex`, still empty when it needs
+    /// reading, so a batch that fails at any step leaves pages for
+    /// `readPagesLeftByBatch` and none is lost. Pages past the spending
+    /// limit are left out of the returned requests.
+    private func prepareBatch<Request: Sendable>(
+        _ indices: [Int], pdf: LoadedPDF, options: Options,
+        engine: any PageOCREngine, budget: CloudBudget, estimate: Double,
+        totalPages: Int, progress: ProgressHandler?, debugLogURL: URL?,
+        pendingByIndex: inout [Int: PendingPageOCR],
+        request: @escaping @Sendable (CGImage, Int) -> Request?
+    ) async throws -> [(pageIndex: Int, request: Request)] {
+        var requests: [Int: Request] = [:]
+        try await Self.forEachPage(indices, atOnce: Self.concurrentPages) { i in
+            let (page, image) = try self.preparePage(
+                i, pdf: pdf, options: options, engine: engine
+            )
+            return (page, image.flatMap { request($0, i) })
+        } each: { (page: PendingPageOCR, request: Request?) in
+            pendingByIndex[page.pageIndex] = page
+            requests[page.pageIndex] = request
+            progress?(Progress(
+                totalPages: totalPages,
+                completedPages: pendingByIndex.count,
+                currentPageMeanConfidence: 1.0
+            ))
+        }
+        let ordered = requests.sorted { $0.key < $1.key }
+        let granted = await budget.reserve(estimate, count: ordered.count)
+        for (i, _) in ordered.dropFirst(granted) {
+            pendingByIndex[i]?.pageOCRStatus = .budgetExhausted
+        }
+        Self.batchLog(
+            "\(indices.count) pages prepared, \(ordered.count) need reading, "
+                + "\(granted) within the spending limit",
+            to: debugLogURL
+        )
+        guard granted > 0 else { return [] }
+        // The queue shows a spinner while the batch runs.
+        progress?(Progress(
+            totalPages: totalPages,
+            completedPages: pendingByIndex.count,
+            currentPageMeanConfidence: 1.0,
+            phase: .batchWaiting
+        ))
+        return ordered.prefix(granted).map { ($0.key, $0.value) }
     }
 
-    /// Tier 9 / E-Batches step 2. Dispatch the page-OCR Sonnet
-    /// calls as a single Anthropic Batches API request. Each
-    /// fresh page goes through:
-    ///   * **Phase A** (parallel TaskGroup) — render, save PNG,
-    ///     run Surya layout + figure extraction, build the
-    ///     Sonnet request. Trust-routed pages emit reflowed
-    ///     embedded text directly here, skipping the batch.
-    ///   * **Phase B** (single batch round-trip) — submit all
-    ///     non-trust pages' requests as one batch, wait for
-    ///     completion, fetch the JSONL result stream.
-    ///   * **Phase C** (sequential) — walk results by custom_id
-    ///     ("page-NNN"), parse each into blocks + footnotes,
-    ///     fill in the corresponding `PendingPageOCR` slot.
-    ///
-    /// Trades wall time (Anthropic documents most batches under
-    /// an hour, hard cap 24 h) for a 50% input + output token
-    /// discount on the Sonnet calls. Figure extraction happens
-    /// in Phase A so the page images don't need to stay alive
-    /// across the batch wait.
-    ///
-    /// Pages the batch doesn't read, for any reason, come back with no
-    /// blocks. The caller then runs `readPagesLeftByBatch`.
+    /// Reads pages with Anthropic's Message Batches API.
     func dispatchPageOCRViaBatch(
         freshIndices: [Int],
         pdf: LoadedPDF,
         options: Options,
-        stagingDir: URL,
         pageEngine: ClaudePageOCREngine,
-        figureExtractor: FigureExtractor,
         apiKey: String,
         progress: ProgressHandler?,
         totalPages: Int,
         debugLogURL: URL?,
         pendingByIndex: inout [Int: PendingPageOCR]
     ) async throws {
-        // Mirror of the Gemini dispatcher's logger. Nil URL =
-        // no-op so the diagnostic path costs nothing when the
-        // caller doesn't request it.
-        func dispatchLog(_ message: String) {
-            guard let url = debugLogURL else { return }
-            let stamp = ISO8601DateFormatter().string(from: Date())
-            let line = "[\(stamp)] [dispatch] \(message)\n"
-            guard let data = line.data(using: .utf8) else { return }
-            if FileManager.default.fileExists(atPath: url.path) {
-                if let handle = try? FileHandle(forWritingTo: url) {
-                    _ = try? handle.seekToEnd()
-                    try? handle.write(contentsOf: data)
-                    try? handle.close()
-                }
-            } else {
-                try? data.write(to: url)
-            }
+        let languages = options.languages
+        let requests = try await prepareBatch(
+            freshIndices, pdf: pdf, options: options, engine: pageEngine,
+            budget: pageEngine.budget,
+            estimate: CostEstimator.costPerPage(pageEngine.model) / 2,
+            totalPages: totalPages, progress: progress,
+            debugLogURL: debugLogURL, pendingByIndex: &pendingByIndex
+        ) { image, _ in
+            pageEngine.buildBatchRequest(pageImage: image, languages: languages)
         }
-        dispatchLog("dispatch begin — freshIndices=\(freshIndices.count) totalPages=\(totalPages)")
-        // Phase A: per-page prep. Trust-routed pages emit final
-        // PendingPageOCR; Sonnet pages emit a partial pending +
-        // a request-builder. Run in parallel since prep is I/O-
-        // and-CPU bound (render + Surya + base64 encode).
-        let concurrency = max(
-            1, options.cloudFeatures.parallelPageOCRConcurrency
-        )
-        // Progress baseline: any pages already in `pendingByIndex`
-        // were restored from checkpoints by the for-loop in
-        // `convert(...)` (resume path) — count them so this dispatch's
-        // emits don't backtrack the queue UI.
-        let baselineCount = pendingByIndex.count
-        var prepared: [Int: BatchPrepared] = [:]
-        var preppedCount = 0
-        try await withThrowingTaskGroup(of: BatchPrepared.self) { group in
-            var nextSubmit = 0
-            var inflight = 0
-            while nextSubmit < freshIndices.count || inflight > 0 {
-                while inflight < concurrency
-                    && nextSubmit < freshIndices.count {
-                    let i = freshIndices[nextSubmit]
-                    nextSubmit += 1
-                    let perform = self.preparePageForBatch
-                    let pdfRef = pdf
-                    group.addTask { @Sendable in
-                        let tuple = try await perform(
-                            i,
-                            pdfRef, options,
-                            stagingDir,
-                            pageEngine,
-                            figureExtractor
-                        )
-                        return BatchPrepared(
-                            pageIndex: tuple.pageIndex,
-                            partial: tuple.partial,
-                            request: tuple.request
-                        )
-                    }
-                    inflight += 1
-                }
-                if let p = try await group.next() {
-                    inflight -= 1
-                    prepared[p.pageIndex] = p
-                    // Per-page heartbeat so the queue UI shows
-                    // forward motion during prep (render + Surya
-                    // layout). Without this, the row sits at the
-                    // for-loop's initial "0/N" emit until Phase C
-                    // results come back minutes later — when the
-                    // batch submit + poll is in flight, that gap
-                    // is long enough to look like a hang.
-                    preppedCount += 1
-                    progress?(Progress(
-                        totalPages: totalPages,
-                        completedPages: baselineCount + preppedCount,
-                        currentPageMeanConfidence: 1.0
-                    ))
-                }
-            }
-        }
+        guard !requests.isEmpty else { return }
 
-        // Trust-routed pages are already fully populated;
-        // settle them now so the assembly walk doesn't see them
-        // as fresh-but-missing.
-        let trustCount = prepared.values.filter { $0.request == nil }.count
-        for (i, p) in prepared where p.request == nil {
-            pendingByIndex[i] = p.partial
-        }
-        dispatchLog("Phase A complete — preppedCount=\(preppedCount) trustRouted=\(trustCount)")
-
-        // Phase B: build + submit batch from Sonnet pages.
-        let allSonnetEntries = freshIndices.compactMap { i -> (Int, AnthropicMessageRequest)? in
-            guard let p = prepared[i], let req = p.request else { return nil }
-            return (i, req)
-        }
-        guard !allSonnetEntries.isEmpty else {
-            dispatchLog("no Sonnet-bound entries — all pages trust-routed; returning")
-            return
-        }
-
-        // One call per page. Pages over the limit aren't sent, and
-        // `convert` reads them on this Mac afterwards.
-        let granted = await Self.reserveCalls(
-            for: allSonnetEntries.count, from: pageEngine.budget
-        )
-        for (i, _) in allSonnetEntries.dropFirst(granted) {
-            pendingByIndex[i] = prepared[i]?.partial.with(status: .budgetExhausted)
-        }
-        let sonnetEntries = Array(allSonnetEntries.prefix(granted))
-        dispatchLog("sending \(granted) of \(allSonnetEntries.count) pages (call limit)")
-        guard !sonnetEntries.isEmpty else { return }
-
-        let batchRequests = sonnetEntries.map { (i, req) in
-            AnthropicBatchSubmitRequest.Request(
-                customId: String(format: "page-%05d", i),
-                params: req
-            )
-        }
-        let batchClient = AnthropicBatchAPIClient(
-            apiKeyProvider: { apiKey },
-            debugLogURL: debugLogURL
-        )
-
-        // Anthropic's Messages Batches API caps requests at 256 MB.
-        // A long book of typeset / scanned pages routinely blows
-        // through that (Habermas Vol.1, 277 pages, encoded to
-        // ~295 MB and hit 413). Greedy-pack into sub-batches under
-        // a conservative 180 MB threshold so the JSON envelope +
-        // boundary overhead stays well under the cap, then submit
-        // each chunk concurrently. Sub-batches share the same
-        // batch-job semantics; the merged results map still keys
-        // by customId so the parsing path downstream is unchanged.
+        // The API takes at most 256 MB per batch, which a long scanned
+        // book passes (277 pages came to about 295 MB). 180 MB leaves
+        // room for the JSON around the images.
         let chunks = Self.chunkBatchRequestsBySize(
-            batchRequests, maxBodyBytes: 180_000_000
+            requests.map {
+                AnthropicBatchSubmitRequest.Request(
+                    customId: String(format: "page-%05d", $0.pageIndex),
+                    params: $0.request
+                )
+            },
+            maxBodyBytes: 180_000_000
         )
-        dispatchLog("partitioned \(batchRequests.count) requests into \(chunks.count) sub-batch(es)")
-
-        // Tell the queue UI we've entered the poll-wait window so
-        // it can swap the linear bar for an indeterminate spinner
-        // + a "Waiting for batch · usually <1 h" label. Emit
-        // once for the whole multi-chunk submission so the UI
-        // doesn't flicker per chunk.
-        progress?(Progress(
-            totalPages: totalPages,
-            completedPages: baselineCount + preppedCount,
-            currentPageMeanConfidence: 1.0,
-            phase: .batchWaiting
-        ))
-
-        // Per-chunk submit → await → fetch, run concurrently via
-        // TaskGroup. A 277-page book splits into 2 chunks; both
-        // batches run in parallel on Anthropic's side so wall
-        // time isn't worse than a single big batch would have
-        // been. If any individual chunk throws, we settle just
-        // that chunk's partials and continue with the rest —
-        // partial coverage of a long book is strictly better
-        // than zero coverage.
-        var results: [AnthropicBatchResultLine] = []
-        let chunkOutcomes = await withTaskGroup(
-            of: ChunkOutcome.self
-        ) { group in
+        let client = AnthropicBatchAPIClient(
+            apiKeyProvider: { apiKey }, debugLogURL: debugLogURL
+        )
+        let outcomes = await withTaskGroup(of: ChunkOutcome.self) { group in
             for chunk in chunks {
                 group.addTask {
                     await Self.runChunk(
-                        chunk,
-                        client: batchClient,
-                        debugLogURL: debugLogURL
+                        chunk, client: client, debugLogURL: debugLogURL
                     )
                 }
             }
-            var collected: [ChunkOutcome] = []
-            for await outcome in group { collected.append(outcome) }
-            return collected
+            return await group.reduce(into: []) { $0.append($1) }
         }
-        for outcome in chunkOutcomes {
-            switch outcome {
-            case .success(let lines):
-                results.append(contentsOf: lines)
-            case .failed(let customIds, let reason):
-                dispatchLog("chunk failed (\(reason)) — settling \(customIds.count) partials")
-                for customId in customIds {
-                    guard let i = Self.pageIndexFromCustomId(customId),
-                          pendingByIndex[i] == nil,
-                          let p = prepared[i]
-                    else { continue }
-                    pendingByIndex[i] = p.partial
+
+        var answered: Set<Int> = []
+        for outcome in outcomes {
+            guard case .success(let lines) = outcome else {
+                if case .failed(let ids, let reason) = outcome {
+                    Self.batchLog(
+                        "chunk of \(ids.count) pages failed: \(reason)",
+                        to: debugLogURL
+                    )
+                }
+                continue
+            }
+            for line in lines {
+                guard let i = Self.pageIndexFromCustomId(line.customId),
+                      pendingByIndex[i] != nil else { continue }
+                answered.insert(i)
+                var status = ProviderStatus.apiError
+                var detail = ""
+                switch line.result {
+                case .succeeded(let message):
+                    await pageEngine.settleBatchPage(message.usage)
+                    let outcome = pageEngine.parseBatchMessageOutcome(
+                        message, pageIndex: i
+                    )
+                    status = outcome.result == nil ? outcome.status : .succeeded
+                    pendingByIndex[i]?.blocks = outcome.result?.blocks ?? []
+                    pendingByIndex[i]?.footnotes = outcome.result?.footnotes ?? []
+                case .refused(let message):
+                    await pageEngine.settleBatchPage(message.usage)
+                    status = .refused
+                case .errored(let message): detail = message
+                case .canceled: detail = "canceled"
+                case .expired: detail = "expired"
+                }
+                pendingByIndex[i]?.pageOCRStatus = status
+                if status != .succeeded {
+                    Self.batchLog("page \(i): \(status) \(detail)", to: debugLogURL)
                 }
             }
         }
-        // Phase C: walk results, parse each, fill in the
-        // matching pending slot. Result order is unspecified;
-        // we look up by custom_id.
-        var matchedCount = 0
-        var unmatchedKeyCount = 0
-        var unknownPageCount = 0
-        var statusHistogram: [ProviderStatus: Int] = [:]
-        var nonSuccessPages: [(Int, ProviderStatus, String?)] = []
-        for line in results {
-            guard let pageIndex = Self.pageIndexFromCustomId(line.customId) else {
-                unmatchedKeyCount += 1
-                continue
-            }
-            guard let prep = prepared[pageIndex] else {
-                unknownPageCount += 1
-                continue
-            }
-            matchedCount += 1
-            let parsedBlocks: [Block]
-            let parsedFootnotes: [Footnote]
-            let status: ProviderStatus
-            var failureDetail: String? = nil
-            switch line.result {
-            case .succeeded(let msg):
-                await pageEngine.recordBatchUsage(msg.usage)
-                let outcome = pageEngine.parseBatchMessageOutcome(
-                    msg, pageIndex: pageIndex
-                )
-                if let parsed = outcome.result {
-                    parsedBlocks = parsed.blocks
-                    parsedFootnotes = parsed.footnotes
-                    status = .succeeded
-                } else {
-                    parsedBlocks = []
-                    parsedFootnotes = []
-                    status = outcome.status
-                }
-            case .refused(let msg):
-                await pageEngine.recordBatchUsage(msg.usage)
-                parsedBlocks = []
-                parsedFootnotes = []
-                status = .refused
-            case .errored(let message):
-                parsedBlocks = []
-                parsedFootnotes = []
-                status = .apiError
-                failureDetail = message
-            case .canceled:
-                parsedBlocks = []
-                parsedFootnotes = []
-                status = .apiError
-                failureDetail = "canceled"
-            case .expired:
-                parsedBlocks = []
-                parsedFootnotes = []
-                status = .apiError
-                failureDetail = "expired"
-            }
-            statusHistogram[status, default: 0] += 1
-            if status != .succeeded || parsedBlocks.isEmpty {
-                nonSuccessPages.append((pageIndex, status, failureDetail))
-            }
-            // Re-emit a final PendingPageOCR with Sonnet content
-            // merged in. Preserves the partial's anchor / bounds /
-            // figures / verdict / quality / diagnostics.
-            // `usedLocalFallback` stays false here; the
-            // Q-Vision-Backfill-Batch pass below upgrades it for
-            // pages that took the Vision fallback path.
-            let final = PendingPageOCR(
-                pageIndex: prep.partial.pageIndex,
-                anchorId: prep.partial.anchorId,
-                pageBoundsCG: prep.partial.pageBoundsCG,
-                blocks: parsedBlocks,
-                footnotes: parsedFootnotes,
-                figures: prep.partial.figures,
-                verdict: prep.partial.verdict,
-                qualityScore: prep.partial.qualityScore,
-                extractorDiagnostics: prep.partial.extractorDiagnostics,
-                pageOCRStatus: status,
-                providerId: pageEngine.providerId,
-                usedLocalFallback: false
-            )
-            pendingByIndex[pageIndex] = final
-            // Clamp upward against the Phase A high-water mark so
-            // the queue UI never appears to regress between phases.
-            // pendingByIndex.count starts at `baselineCount +
-            // trustCount` (after the trust settlement above) and
-            // climbs to totalPages as Sonnet results land; max'ing
-            // with `prepHighWater` keeps the bar at the prep mark
-            // until results actually overtake it.
-            let prepHighWater = baselineCount + preppedCount
-            progress?(Progress(
-                totalPages: totalPages,
-                completedPages: max(prepHighWater, pendingByIndex.count),
-                currentPageMeanConfidence: 1.0
-            ))
-        }
-
-        // Any Sonnet pages whose result didn't show up in the
-        // JSONL (corrupt line, unknown custom_id) get their
-        // partial as final so the page emits empty.
-        var orphanedPageCount = 0
-        var orphanedPages: [Int] = []
-        for (i, _) in sonnetEntries where pendingByIndex[i] == nil {
-            if let p = prepared[i] {
-                pendingByIndex[i] = p.partial
-                orphanedPageCount += 1
-                orphanedPages.append(i)
-            }
-        }
-        let histogramSummary = statusHistogram
-            .sorted(by: { $0.value > $1.value })
-            .map { "\($0.key)=\($0.value)" }
-            .joined(separator: " ")
-        dispatchLog("Phase C summary: results=\(results.count) matched=\(matchedCount) unmatchedKey=\(unmatchedKeyCount) unknownPage=\(unknownPageCount) orphanedPages=\(orphanedPageCount) statusHistogram={\(histogramSummary)}")
-        if !nonSuccessPages.isEmpty {
-            dispatchLog("non-success pages (pageIdx,status,detail):")
-            for (idx, status, detail) in nonSuccessPages.sorted(by: { $0.0 < $1.0 }) {
-                dispatchLog("  page=\(idx) status=\(status) detail=\(detail ?? "")")
-            }
-        }
-        if !orphanedPages.isEmpty {
-            dispatchLog("orphaned pages (no result line returned): \(orphanedPages.sorted())")
-        }
-
-        dispatchLog("dispatch end")
+        Self.logUnanswered(
+            requests.map(\.pageIndex), answered: answered, to: debugLogURL
+        )
+        progress?(Progress(
+            totalPages: totalPages,
+            completedPages: pendingByIndex.count,
+            currentPageMeanConfidence: 1.0
+        ))
     }
 
-    /// Helper for `dispatchPageOCRViaBatch`. Does Phase A for
-    /// one page: trust check (returns final pending if trust),
-    /// else render + Surya layout + figure extraction + build
-    /// Sonnet request (returns partial pending + request).
-    /// `nonisolated` for the same reason as `runPageOCRPage` — called
-    /// from a TaskGroup in the batch-API dispatch path; needs to be
-    /// safely sendable as a closure.
-    nonisolated func preparePageForBatch(
-        pageIndex i: Int,
-        pdf: LoadedPDF,
-        options: Options,
-        stagingDir: URL,
-        pageEngine: ClaudePageOCREngine,
-        figureExtractor: FigureExtractor
-    ) async throws -> (pageIndex: Int, partial: PendingPageOCR, request: AnthropicMessageRequest?) {
-        try Task.checkCancellation()
-        let anchorId = RegionAwareReflow.anchorId(forPageIndex: i)
-
-        var routingScore: EmbeddedTextQualityScorer.Score?
-        var routingDiagnostics: EmbeddedTextExtractor.Diagnostics?
-        if options.cloudFeatures.adaptivePageRouting
-           && !options.shouldForceOCR(forPageIndex: i) {
-            let extracted = autoreleasepool {
-                embeddedExtractor.extract(from: pdf, pageIndex: i)
-            }
-            let score = qualityScorer.score(
-                lines: extracted.lines,
-                expectedLanguages: options.languages.map(\.rawValue)
-            )
-            routingScore = score
-            routingDiagnostics = extracted.diagnostics
-            if score.verdict == .trust {
-                let observations = extracted.lines.map { line in
-                    TextObservation(line, confidence: 0.95)
-                }
-                let trustBlocks = ParagraphReflow().reflow(observations)
-                let bounds: CGSize = autoreleasepool {
-                    if let pdfPage = pdf.document.page(at: i) {
-                        return PDFPageGeometry(page: pdfPage).displaySize
-                    }
-                    return .zero
-                }
-                let pending = PendingPageOCR(
-                    pageIndex: i,
-                    anchorId: anchorId,
-                    pageBoundsCG: bounds,
-                    blocks: trustBlocks,
-                    footnotes: [],
-                    figures: try trustedPageFigures(pdf: pdf, pageIndex: i, options: options),
-                    verdict: .trust,
-                    qualityScore: score,
-                    extractorDiagnostics: extracted.diagnostics,
-                    pageOCRStatus: .skippedTrustRouted,
-                    providerId: pageEngine.providerId,
-                    usedLocalFallback: false
-                )
-                return (i, pending, nil)
-            }
-        }
-
-        // Sonnet path: render, save PNG, kick layout, do figure
-        // extraction NOW (before batch wait so we don't hold the
-        // page image alive across the batch wait), build request.
-        let renderer = PDFRenderer(dpi: options.dpi)
-        let image = try renderer.renderPage(at: i, of: pdf)
-        let pageBoundsCG = CGSize(
-            width: image.width, height: image.height
+    private static func logUnanswered(
+        _ sent: [Int], answered: Set<Int>, to url: URL?
+    ) {
+        let missing = sent.filter { !answered.contains($0) }
+        batchLog(
+            "\(answered.count) of \(sent.count) pages answered"
+                + (missing.isEmpty ? "" : ", no answer for \(missing)"),
+            to: url
         )
-        let pngURL = stagingDir.appendingPathComponent(
-            String(format: "page-%05d.png", i)
-        )
-        Self.savePNG(image, to: pngURL)
-
-        let layoutOutcome = await analyzeLayoutWithRetry(
-            pdf: pdf, pageIndex: i,
-            initialDPI: options.dpi,
-            initialPNGURL: pngURL,
-            initialPageBounds: pageBoundsCG,
-            stagingDir: stagingDir
-        )
-        var figures: [FigureExtractor.ExtractedFigure] = []
-        if let regions = layoutOutcome.layout, !regions.isEmpty {
-            figures = figureExtractor.extract(
-                pageIndex: i, regions: regions, pageImage: image
-            )
-        }
-        // PDFKit XObject fallback when Surya isn't installed. Same
-        // posture as the sync page-OCR path: skip Vision saliency
-        // in page-OCR mode (no text-observation anchor) so only
-        // born-digital pages produce fallback figures here.
-        let fallbackFigures = await extractFallbackFigures(
-            pdf: pdf, pageIndex: i,
-            pageImage: image,
-            textObservations: [],
-            layoutAvailable: layoutOutcome.layout != nil
-        )
-        figures.append(contentsOf: fallbackFigures)
-
-        let request = pageEngine.buildBatchRequest(
-            pageImage: image, languages: options.languages
-        )
-
-        // Placeholder status — Phase C overwrites with the real
-        // result. `.empty` is the right default for "Sonnet entry
-        // built, no response yet"; pages that never get a result
-        // surface as empty (their pending stays at this default
-        // in `dispatchPageOCRViaBatch`'s "didn't show up" fallthrough).
-        let partial = PendingPageOCR(
-            pageIndex: i,
-            anchorId: anchorId,
-            pageBoundsCG: pageBoundsCG,
-            blocks: [],
-            footnotes: [],
-            figures: figures,
-            verdict: .reocr,
-            qualityScore: routingScore,
-            extractorDiagnostics: routingDiagnostics,
-            pageOCRStatus: .empty,
-            providerId: pageEngine.providerId,
-            usedLocalFallback: false
-        )
-        return (i, partial, request)
     }
 
     /// `"page-00042"` → `42`. Returns nil if the custom_id
@@ -797,10 +424,6 @@ extension PDFToEPUBPipeline {
     // MARK: - Sub-batch chunking (Anthropic 256 MB cap)
 
     /// Outcome of one chunk's submit → await → fetch pipeline.
-    /// Drives the merge loop in the dispatcher: success contributes
-    /// result lines; failure surfaces the custom_ids so the
-    /// dispatcher can settle just those pages' partials without
-    /// touching the chunks that succeeded.
     enum ChunkOutcome: Sendable {
         case success([AnthropicBatchResultLine])
         case failed(customIds: [String], reason: String)
@@ -864,11 +487,8 @@ extension PDFToEPUBPipeline {
 
     /// One chunk's submit → await → fetch cycle. Wraps each step
     /// in a do/catch so a thrown error converts to a `.failed`
-    /// outcome carrying the chunk's custom_ids; the caller settles
-    /// just those pages' partials without affecting other chunks.
-    /// `debugLogURL` is captured by value so the closure stays
-    /// `Sendable` for TaskGroup use — the parent's nested
-    /// `dispatchLog` closure isn't Sendable.
+    /// outcome carrying the chunk's custom_ids, and the other chunks
+    /// still count.
     static func runChunk(
         _ chunk: [AnthropicBatchSubmitRequest.Request],
         client: AnthropicBatchAPIClient,
@@ -894,7 +514,7 @@ extension PDFToEPUBPipeline {
         }
         do {
             let lines = try await client.fetchResults(from: resultsURL)
-            appendDispatchLog(
+            Self.batchLog(
                 "chunk \(submitted.id) returned \(lines.count) results",
                 to: debugLogURL
             )
@@ -904,18 +524,13 @@ extension PDFToEPUBPipeline {
         }
     }
 
-    /// Sendable equivalent of the dispatcher's nested
-    /// `dispatchLog` closure. Same log format ("[ISO8601] [dispatch]
-    /// message") so claude-batch.txt entries from concurrent chunks
-    /// interleave cleanly. No-op when `url` is nil.
-    private static func appendDispatchLog(
-        _ message: String, to url: URL?
-    ) {
+    /// Adds a line to a batch's debug log. Does nothing without a URL.
+    private static func batchLog(_ message: String, to url: URL?) {
         guard let url else { return }
         let line = "[\(ISO8601DateFormatter().string(from: Date()))] [dispatch] \(message)\n"
-        guard let data = line.data(using: .utf8) else { return }
+        let data = Data(line.utf8)
         if let handle = try? FileHandle(forWritingTo: url) {
-            try? handle.seekToEnd()
+            _ = try? handle.seekToEnd()
             try? handle.write(contentsOf: data)
             try? handle.close()
         } else {
@@ -923,654 +538,135 @@ extension PDFToEPUBPipeline {
         }
     }
 
-    // MARK: - Local reading for pages a batch didn't read
-
-    /// Claims up to `count` calls and returns how many were granted.
-    static func reserveCalls(
-        for count: Int, from budget: CloudCallBudget
-    ) async -> Int {
-        var granted = 0
-        while granted < count, await budget.tryConsume() { granted += 1 }
-        return granted
-    }
-
-    /// Reads with Vision or Tesseract every page the batch left without
-    /// text: over the call limit, refused, or lost to a failed upload,
-    /// submission or download. The page keeps its original status so
-    /// the refusal figures stay right, and is marked `usedLocalFallback`.
-    /// Pages whose own text was trusted are left alone.
+    /// Reads on this Mac every page a batch left without text: past the
+    /// spending limit, refused, or lost to a failed upload, submission or
+    /// download. Pages whose own text was used are left alone.
     func readPagesLeftByBatch(
         pdf: LoadedPDF,
         options: Options,
         debugLogURL: URL?,
         pendingByIndex: inout [Int: PendingPageOCR]
     ) async throws {
-        // Local logger — same shape as the dispatcher's, but
-        // prefixed `[vision-backfill]` so the log clearly shows
-        // which phase emitted the line.
-        func log(_ message: String) {
-            guard let url = debugLogURL else { return }
-            let stamp = ISO8601DateFormatter().string(from: Date())
-            let line = "[\(stamp)] [vision-backfill] \(message)\n"
-            guard let data = line.data(using: .utf8) else { return }
-            if FileManager.default.fileExists(atPath: url.path) {
-                if let handle = try? FileHandle(forWritingTo: url) {
-                    _ = try? handle.seekToEnd()
-                    try? handle.write(contentsOf: data)
-                    try? handle.close()
-                }
-            } else {
-                try? data.write(to: url)
-            }
-        }
-
-        let needsFallback = pendingByIndex.values.filter {
-            !$0.sonnetSucceeded && $0.pageOCRStatus != .skippedTrustRouted
+        let left = pendingByIndex.values.filter {
+            !$0.wasRead && $0.pageOCRStatus != .skippedTrustRouted
                 && $0.blocks.isEmpty
         }.map(\.pageIndex).sorted()
-        guard !needsFallback.isEmpty else {
-            log("no pages need backfill")
-            return
-        }
-        log("needed for \(needsFallback.count) pages: \(needsFallback)")
-        let visionRenderer = PDFRenderer(dpi: options.dpi)
-        let hints = OCRHints(
-            languages: options.languages,
-            quality: options.ocrQuality
-        )
-        guard let (fallbackEngine, fallbackId) =
-            selectLocalFallbackEngine(for: options.languages)
-        else {
-            log("no local fallback engine available for these languages — leaving pages empty")
-            return
-        }
-        var fallbackSucceeded = 0
-        var fallbackFailed = 0
-        var fallbackProducedNoBlocks = 0
-        for i in needsFallback {
-            try Task.checkCancellation()
-            guard let partial = pendingByIndex[i] else { continue }
-            do {
-                let image = try visionRenderer.renderPage(at: i, of: pdf)
-                let result = try await fallbackEngine.recognize(
-                    image: image, hints: hints
-                )
-                let blocks = ParagraphReflow().reflow(result.observations)
-                guard !blocks.isEmpty else {
-                    fallbackProducedNoBlocks += 1
-                    continue
-                }
-                pendingByIndex[i] = PendingPageOCR(
-                    pageIndex: partial.pageIndex,
-                    anchorId: partial.anchorId,
-                    pageBoundsCG: partial.pageBoundsCG,
-                    blocks: blocks,
-                    footnotes: partial.footnotes,
-                    figures: partial.figures,
-                    verdict: partial.verdict,
-                    qualityScore: partial.qualityScore,
-                    extractorDiagnostics: partial.extractorDiagnostics,
-                    pageOCRStatus: partial.pageOCRStatus,
-                    providerId: partial.providerId,
-                    usedLocalFallback: true,
-                    localFallbackEngineId: fallbackId
-                )
-                fallbackSucceeded += 1
-            } catch {
-                // Local OCR also failed — leave the page empty.
-                // Same posture as the sync path's nested catch.
-                fallbackFailed += 1
-            }
-        }
-        log("end — succeeded=\(fallbackSucceeded) producedNoBlocks=\(fallbackProducedNoBlocks) failed=\(fallbackFailed) engine=\(fallbackId)")
-    }
-
-    // MARK: - Gemini batch dispatch (P-Gemini-Batch)
-
-    /// Internal per-page Gemini Phase A result. Parallel to
-    /// `BatchPrepared` but carries a JSONL-line `Data` instead of
-    /// an `AnthropicMessageRequest`. `entryLine == nil` means the
-    /// page was trust-routed and `partial` is fully populated.
-    struct GeminiBatchPrepared: Sendable {
-        let pageIndex: Int
-        let partial: PendingPageOCR
-        let entryLine: Data?
-    }
-
-    /// Phase A for one page in the Gemini batch path. Same trust-
-    /// routing + render + Surya + figure extraction as
-    /// `preparePageForBatch`; the only divergence is the request
-    /// build at the end (Gemini batch entry JSON instead of
-    /// `AnthropicMessageRequest`).
-    nonisolated func prepareGeminiPageForBatch(
-        pageIndex i: Int,
-        pdf: LoadedPDF,
-        options: Options,
-        stagingDir: URL,
-        pageEngine: GeminiPageOCREngine,
-        figureExtractor: FigureExtractor
-    ) async throws -> GeminiBatchPrepared {
-        try Task.checkCancellation()
-        let anchorId = RegionAwareReflow.anchorId(forPageIndex: i)
-
-        var routingScore: EmbeddedTextQualityScorer.Score?
-        var routingDiagnostics: EmbeddedTextExtractor.Diagnostics?
-        if options.cloudFeatures.adaptivePageRouting
-           && !options.shouldForceOCR(forPageIndex: i) {
-            let extracted = autoreleasepool {
-                embeddedExtractor.extract(from: pdf, pageIndex: i)
-            }
-            let score = qualityScorer.score(
-                lines: extracted.lines,
-                expectedLanguages: options.languages.map(\.rawValue)
-            )
-            routingScore = score
-            routingDiagnostics = extracted.diagnostics
-            if score.verdict == .trust {
-                let observations = extracted.lines.map { line in
-                    TextObservation(line, confidence: 0.95)
-                }
-                let trustBlocks = ParagraphReflow().reflow(observations)
-                let bounds: CGSize = autoreleasepool {
-                    if let pdfPage = pdf.document.page(at: i) {
-                        return PDFPageGeometry(page: pdfPage).displaySize
-                    }
-                    return .zero
-                }
-                let pending = PendingPageOCR(
-                    pageIndex: i,
-                    anchorId: anchorId,
-                    pageBoundsCG: bounds,
-                    blocks: trustBlocks,
-                    footnotes: [],
-                    figures: try trustedPageFigures(pdf: pdf, pageIndex: i, options: options),
-                    verdict: .trust,
-                    qualityScore: score,
-                    extractorDiagnostics: extracted.diagnostics,
-                    pageOCRStatus: .skippedTrustRouted,
-                    providerId: pageEngine.providerId,
-                    usedLocalFallback: false
-                )
-                return GeminiBatchPrepared(
-                    pageIndex: i, partial: pending, entryLine: nil
-                )
-            }
-        }
-
-        // Gemini path: render, save PNG, kick Surya layout, extract
-        // figures, build one batch-entry JSON line.
+        guard !left.isEmpty else { return }
+        Self.batchLog("reading on this Mac: \(left)", to: debugLogURL)
         let renderer = PDFRenderer(dpi: options.dpi)
-        let image = try renderer.renderPage(at: i, of: pdf)
-        let pageBoundsCG = CGSize(
-            width: image.width, height: image.height
-        )
-        let pngURL = stagingDir.appendingPathComponent(
-            String(format: "page-%05d.png", i)
-        )
-        Self.savePNG(image, to: pngURL)
-
-        let layoutOutcome = await analyzeLayoutWithRetry(
-            pdf: pdf, pageIndex: i,
-            initialDPI: options.dpi,
-            initialPNGURL: pngURL,
-            initialPageBounds: pageBoundsCG,
-            stagingDir: stagingDir
-        )
-        var figures: [FigureExtractor.ExtractedFigure] = []
-        if let regions = layoutOutcome.layout, !regions.isEmpty {
-            figures = figureExtractor.extract(
-                pageIndex: i, regions: regions, pageImage: image
-            )
+        for i in left {
+            try Task.checkCancellation()
+            guard var page = pendingByIndex[i],
+                  let image = try? renderer.renderPage(at: i, of: pdf)
+            else { continue }
+            try await readLocally(&page, image: image, options: options)
+            pendingByIndex[i] = page
         }
-        let fallbackFigures = await extractFallbackFigures(
-            pdf: pdf, pageIndex: i,
-            pageImage: image,
-            textObservations: [],
-            layoutAvailable: layoutOutcome.layout != nil
-        )
-        figures.append(contentsOf: fallbackFigures)
-
-        let entryLine = pageEngine.buildBatchEntryData(
-            pageImage: image,
-            languages: options.languages,
-            pageIndex: i
-        )
-
-        let partial = PendingPageOCR(
-            pageIndex: i,
-            anchorId: anchorId,
-            pageBoundsCG: pageBoundsCG,
-            blocks: [],
-            footnotes: [],
-            figures: figures,
-            verdict: .reocr,
-            qualityScore: routingScore,
-            extractorDiagnostics: routingDiagnostics,
-            pageOCRStatus: .empty,
-            providerId: pageEngine.providerId,
-            usedLocalFallback: false
-        )
-        return GeminiBatchPrepared(
-            pageIndex: i, partial: partial, entryLine: entryLine
-        )
     }
 
-    /// Dispatch the Gemini page-OCR calls as a single Google
-    /// Batches API request. Same Phase A/B/C shape as the
-    /// Anthropic equivalent; differences live in the middle:
-    ///
-    ///   * Phase B uploads a JSONL of per-page entries via the
-    ///     Files API, submits the batch referencing that file
-    ///     (file-based path — image-heavy batches exceed the
-    ///     20 MB inline cap), polls until terminal.
-    ///   * `JOB_STATE_EXPIRED` / `_FAILED` / `_CANCELLED` are
-    ///     handled like an Anthropic batch failure: settle every
-    ///     non-trust page's partial as final, surface empty
-    ///     pages, let the user re-run.
-    ///   * Phase C looks up results by `metadata.key` (same
-    ///     `"page-NNNNN"` format as Claude's `custom_id`) and
-    ///     parses each response into blocks + footnotes.
-    ///
-    /// Best-effort cleanup of the uploaded input + downloaded
-    /// result files at the end so Google's per-account storage
-    /// doesn't accumulate cruft across many conversions.
+    /// Reads pages with Google's Batch API. The pages go up as one JSONL
+    /// file, because requests with images pass the 20 MB limit for
+    /// sending them inline.
     func dispatchGeminiPageOCRViaBatch(
         freshIndices: [Int],
         pdf: LoadedPDF,
         options: Options,
-        stagingDir: URL,
         pageEngine: GeminiPageOCREngine,
-        figureExtractor: FigureExtractor,
         apiKey: String,
-        modelId: String,
         progress: ProgressHandler?,
         totalPages: Int,
         debugLogURL: URL?,
         pendingByIndex: inout [Int: PendingPageOCR]
     ) async throws {
-        // Inline file-append logger, mirrors the client's `log(_:)`.
-        // Nil URL = no-op. Used to mark the dispatch-level phase
-        // boundaries (Phase A done, fallthroughs) the client itself
-        // can't see.
-        func dispatchLog(_ message: String) {
-            guard let url = debugLogURL else { return }
-            let stamp = ISO8601DateFormatter().string(from: Date())
-            let line = "[\(stamp)] [dispatch] \(message)\n"
-            guard let data = line.data(using: .utf8) else { return }
-            if FileManager.default.fileExists(atPath: url.path) {
-                if let handle = try? FileHandle(forWritingTo: url) {
-                    _ = try? handle.seekToEnd()
-                    try? handle.write(contentsOf: data)
-                    try? handle.close()
-                }
-            } else {
-                try? data.write(to: url)
-            }
+        let languages = options.languages
+        let requests = try await prepareBatch(
+            freshIndices, pdf: pdf, options: options, engine: pageEngine,
+            budget: pageEngine.budget,
+            estimate: CostEstimator.costPerPage(
+                CloudModel(rawValue: pageEngine.model)
+            ) / 2,
+            totalPages: totalPages, progress: progress,
+            debugLogURL: debugLogURL, pendingByIndex: &pendingByIndex
+        ) { image, i in
+            pageEngine.buildBatchEntryData(
+                pageImage: image, languages: languages, pageIndex: i
+            )
         }
-        dispatchLog("dispatch begin — freshIndices=\(freshIndices.count) totalPages=\(totalPages) model=\(modelId)")
-        // Phase A — same shape as Anthropic dispatch.
-        let concurrency = max(
-            1, options.cloudFeatures.parallelPageOCRConcurrency
-        )
-        let baselineCount = pendingByIndex.count
-        var prepared: [Int: GeminiBatchPrepared] = [:]
-        var preppedCount = 0
-        try await withThrowingTaskGroup(of: GeminiBatchPrepared.self) { group in
-            var nextSubmit = 0
-            var inflight = 0
-            while nextSubmit < freshIndices.count || inflight > 0 {
-                while inflight < concurrency
-                    && nextSubmit < freshIndices.count {
-                    let i = freshIndices[nextSubmit]
-                    nextSubmit += 1
-                    let perform = self.prepareGeminiPageForBatch
-                    let pdfRef = pdf
-                    group.addTask { @Sendable in
-                        try await perform(
-                            i, pdfRef, options,
-                            stagingDir, pageEngine, figureExtractor
-                        )
-                    }
-                    inflight += 1
-                }
-                if let p = try await group.next() {
-                    inflight -= 1
-                    prepared[p.pageIndex] = p
-                    preppedCount += 1
-                    progress?(Progress(
-                        totalPages: totalPages,
-                        completedPages: baselineCount + preppedCount,
-                        currentPageMeanConfidence: 1.0
-                    ))
-                }
-            }
-        }
-
-        // Trust-routed pages settle immediately.
-        let trustCount = prepared.values.filter { $0.entryLine == nil }.count
-        for (i, p) in prepared where p.entryLine == nil {
-            pendingByIndex[i] = p.partial
-        }
-        dispatchLog("Phase A complete — preppedCount=\(preppedCount) trustRouted=\(trustCount)")
-
-        // Gather Gemini-bound entries.
-        let allGeminiEntries = freshIndices.compactMap { i -> (Int, Data)? in
-            guard let p = prepared[i], let line = p.entryLine else { return nil }
-            return (i, line)
-        }
-        guard !allGeminiEntries.isEmpty else {
-            dispatchLog("no Gemini-bound entries — all pages trust-routed; returning")
-            return
-        }
-
-        // Pages over the limit aren't sent, and `convert` reads them on
-        // this Mac afterwards.
-        let granted = await Self.reserveCalls(
-            for: allGeminiEntries.count, from: pageEngine.budget
-        )
-        for (i, _) in allGeminiEntries.dropFirst(granted) {
-            pendingByIndex[i] = prepared[i]?.partial.with(status: .budgetExhausted)
-        }
-        let geminiEntries = Array(allGeminiEntries.prefix(granted))
-        dispatchLog("sending \(granted) of \(allGeminiEntries.count) pages (call limit)")
-        guard !geminiEntries.isEmpty else { return }
-
-        // Build JSONL bytes.
+        guard !requests.isEmpty else { return }
         var jsonl = Data()
-        for (_, line) in geminiEntries {
+        for (_, line) in requests {
             jsonl.append(line)
-            jsonl.append(0x0A)  // newline
+            jsonl.append(0x0A)
         }
-        dispatchLog("built JSONL bytes=\(jsonl.count) for \(geminiEntries.count) entries")
 
-        let batchClient = GeminiBatchAPIClient(
-            apiKeyProvider: { apiKey },
-            debugLogURL: debugLogURL
+        let client = GeminiBatchAPIClient(
+            apiKeyProvider: { apiKey }, debugLogURL: debugLogURL
         )
-
-        // Phase B — upload, submit, poll. On any failure, settle
-        // every Gemini-bound page's partial as final and return.
-        let inputFileName: String
-        do {
-            inputFileName = try await batchClient.uploadJSONL(
-                jsonl, displayName: "humanist-batch-input.jsonl"
-            )
-        } catch {
-            dispatchLog("uploadJSONL threw: \(error) — settling partials")
-            for (i, _) in geminiEntries where pendingByIndex[i] == nil {
-                if let p = prepared[i] { pendingByIndex[i] = p.partial }
-            }
-            return
-        }
-
-        let submitted: GeminiBatchSubmitResponse
-        do {
-            let req = GeminiBatchSubmitRequest(
-                displayName: "humanist-page-batch",
-                inputFileName: inputFileName
-            )
-            submitted = try await batchClient.submit(
-                model: modelId, request: req
-            )
-        } catch {
-            dispatchLog("submit threw: \(error) — settling partials")
-            for (i, _) in geminiEntries where pendingByIndex[i] == nil {
-                if let p = prepared[i] { pendingByIndex[i] = p.partial }
-            }
-            // Best-effort cleanup of the uploaded input file.
-            try? await batchClient.deleteFile(name: inputFileName)
-            return
-        }
-
-        // Signal "batch waiting" to the queue UI — same shape as
-        // the Anthropic path so the row gets the spinner + label.
-        progress?(Progress(
-            totalPages: totalPages,
-            completedPages: baselineCount + preppedCount,
-            currentPageMeanConfidence: 1.0,
-            phase: .batchWaiting
-        ))
-
-        let final: GeminiBatchStatusResponse
-        do {
-            final = try await batchClient.awaitCompletion(
-                name: submitted.name
-            )
-        } catch {
-            dispatchLog("awaitCompletion threw: \(error) — settling partials")
-            for (i, _) in geminiEntries where pendingByIndex[i] == nil {
-                if let p = prepared[i] { pendingByIndex[i] = p.partial }
-            }
-            try? await batchClient.deleteFile(name: inputFileName)
-            return
-        }
-
-        guard final.state == .succeeded,
-              let resultsFile = final.resultsFileName else {
-            // FAILED / CANCELLED / EXPIRED — same posture as
-            // Anthropic batch failure. Surface empty pages.
-            dispatchLog("terminal state=\(final.state.rawValue) resultsFileName=\(final.resultsFileName ?? "nil") errorMessage=\(final.errorMessage ?? "nil") — settling partials as empty")
-            for (i, _) in geminiEntries where pendingByIndex[i] == nil {
-                if let p = prepared[i] { pendingByIndex[i] = p.partial }
-            }
-            try? await batchClient.deleteFile(name: inputFileName)
-            return
-        }
-        dispatchLog("succeeded — fetching results file=\(resultsFile)")
-
+        // Google deletes the files by itself after a while, so a failed
+        // delete does no harm.
+        var files: [String] = []
         let results: [GeminiBatchResultLine]
         do {
-            results = try await batchClient.fetchResults(
-                fileName: resultsFile
+            let input = try await client.uploadJSONL(
+                jsonl, displayName: "humanist-batch-input.jsonl"
             )
-        } catch {
-            dispatchLog("fetchResults threw: \(error) — settling partials")
-            for (i, _) in geminiEntries where pendingByIndex[i] == nil {
-                if let p = prepared[i] { pendingByIndex[i] = p.partial }
+            files.append(input)
+            let submitted = try await client.submit(
+                model: pageEngine.model,
+                request: GeminiBatchSubmitRequest(
+                    displayName: "humanist-page-batch", inputFileName: input
+                )
+            )
+            let final = try await client.awaitCompletion(name: submitted.name)
+            if final.state == .succeeded, let output = final.resultsFileName {
+                files.append(output)
+                results = try await client.fetchResults(fileName: output)
+            } else {
+                Self.batchLog(
+                    "ended as \(final.state.rawValue): \(final.errorMessage ?? "no message")",
+                    to: debugLogURL
+                )
+                results = []
             }
-            try? await batchClient.deleteFile(name: inputFileName)
-            try? await batchClient.deleteFile(name: resultsFile)
-            return
+        } catch {
+            Self.batchLog("failed: \(error)", to: debugLogURL)
+            results = []
         }
 
-        // Phase C — walk results, parse each, fill in pending slots.
-        var matchedCount = 0
-        var unmatchedKeyCount = 0
-        var unknownPageCount = 0
-        // Per-status histogram so the log surfaces the
-        // "scattered pages failed" pattern at a glance instead
-        // of forcing the reader to count by hand.
-        var statusHistogram: [ProviderStatus: Int] = [:]
-        // Pages with a non-success final status, listed by index
-        // so the user can correlate against the PDF and see
-        // whether (e.g.) page 7 is a content the model refuses.
-        var nonSuccessPages: [(Int, ProviderStatus, String?)] = []
+        var answered: Set<Int> = []
         for line in results {
-            guard let pageIndex = Self.pageIndexFromCustomId(line.key) else {
-                unmatchedKeyCount += 1
-                continue
-            }
-            guard let prep = prepared[pageIndex] else {
-                unknownPageCount += 1
-                continue
-            }
-            matchedCount += 1
-            let parsedBlocks: [Block]
-            let parsedFootnotes: [Footnote]
-            let status: ProviderStatus
-            var failureDetail: String? = nil
+            guard let i = Self.pageIndexFromCustomId(line.key),
+                  pendingByIndex[i] != nil else { continue }
+            answered.insert(i)
+            var status = ProviderStatus.apiError
+            var detail = ""
             switch line.result {
             case .succeeded(let raw):
                 let outcome = await pageEngine.parseBatchResponseOutcome(
-                    rawJSON: raw, pageIndex: pageIndex
+                    rawJSON: raw, pageIndex: i
                 )
-                if let parsed = outcome.result {
-                    parsedBlocks = parsed.blocks
-                    parsedFootnotes = parsed.footnotes
-                    status = .succeeded
-                } else {
-                    parsedBlocks = []
-                    parsedFootnotes = []
-                    status = outcome.status
-                    // Also record when a "succeeded" line parsed
-                    // to .empty (zero blocks despite the model
-                    // succeeding) — common Gemini failure mode
-                    // worth surfacing separately.
-                    if status == .succeeded && parsedBlocks.isEmpty {
-                        failureDetail = "succeeded-but-parsed-empty"
-                    }
-                }
-            case .errored(let message):
-                parsedBlocks = []
-                parsedFootnotes = []
-                status = .apiError
-                failureDetail = message
+                status = outcome.result == nil ? outcome.status : .succeeded
+                pendingByIndex[i]?.blocks = outcome.result?.blocks ?? []
+                pendingByIndex[i]?.footnotes = outcome.result?.footnotes ?? []
+            case .errored(let message): detail = message
             }
-            statusHistogram[status, default: 0] += 1
-            if status != .succeeded || parsedBlocks.isEmpty {
-                nonSuccessPages.append((pageIndex, status, failureDetail))
-            }
-            let finalPending = PendingPageOCR(
-                pageIndex: prep.partial.pageIndex,
-                anchorId: prep.partial.anchorId,
-                pageBoundsCG: prep.partial.pageBoundsCG,
-                blocks: parsedBlocks,
-                footnotes: parsedFootnotes,
-                figures: prep.partial.figures,
-                verdict: prep.partial.verdict,
-                qualityScore: prep.partial.qualityScore,
-                extractorDiagnostics: prep.partial.extractorDiagnostics,
-                pageOCRStatus: status,
-                providerId: pageEngine.providerId,
-                usedLocalFallback: false
-            )
-            pendingByIndex[pageIndex] = finalPending
-            let prepHighWater = baselineCount + preppedCount
-            progress?(Progress(
-                totalPages: totalPages,
-                completedPages: max(prepHighWater, pendingByIndex.count),
-                currentPageMeanConfidence: 1.0
-            ))
-        }
-
-        // Any Gemini-bound pages whose result didn't appear in
-        // the JSONL get their partial as final.
-        var orphanedPageCount = 0
-        var orphanedPages: [Int] = []
-        for (i, _) in geminiEntries where pendingByIndex[i] == nil {
-            if let p = prepared[i] {
-                pendingByIndex[i] = p.partial
-                orphanedPageCount += 1
-                orphanedPages.append(i)
+            pendingByIndex[i]?.pageOCRStatus = status
+            if status != .succeeded {
+                Self.batchLog("page \(i): \(status) \(detail)", to: debugLogURL)
             }
         }
-        let histogramSummary = statusHistogram
-            .sorted(by: { $0.value > $1.value })
-            .map { "\($0.key)=\($0.value)" }
-            .joined(separator: " ")
-        dispatchLog("Phase C summary: results=\(results.count) matched=\(matchedCount) unmatchedKey=\(unmatchedKeyCount) unknownPage=\(unknownPageCount) orphanedPages=\(orphanedPageCount) statusHistogram={\(histogramSummary)}")
-        if !nonSuccessPages.isEmpty {
-            dispatchLog("non-success pages (pageIdx,status,detail):")
-            for (idx, status, detail) in nonSuccessPages.sorted(by: { $0.0 < $1.0 }) {
-                dispatchLog("  page=\(idx) status=\(status) detail=\(detail ?? "")")
-            }
-        }
-        if !orphanedPages.isEmpty {
-            dispatchLog("orphaned pages (no result line returned): \(orphanedPages.sorted())")
-        }
-
-        // Best-effort cleanup. Failures here are logged via the
-        // try? but don't affect the conversion outcome — Google
-        // expires files automatically.
-        try? await batchClient.deleteFile(name: inputFileName)
-        try? await batchClient.deleteFile(name: resultsFile)
-        dispatchLog("dispatch end")
-    }
-
-    /// page-OCR path (after Surya extraction) and the resume
-    /// fast-path (re-walking checkpointed `figures`).
-    ///
-    /// Cover detection is intentionally absent — the cascade path's
-    /// `RegionAwareReflow.detectCoverFigure` runs on `pageResults`,
-    /// which we don't populate here. EPUBs from the page-OCR path
-    /// currently have no cover image; future work can reapply the
-    /// "page-0 single dominant figure ≥ 50% of page area" rule here.
-    func buildPageOCRFigureAsset(
-        fig: FigureExtractor.ExtractedFigure,
-        index: Int
-    ) -> (assetId: String, asset: FigureAsset, block: Block) {
-        let assetId = String(format: "fig-%05d", index)
-        let asset = FigureAsset(
-            id: assetId,
-            data: fig.data,
-            mediaType: fig.mediaType,
-            intrinsicSize: fig.intrinsicSize,
-            isCover: false
+        Self.logUnanswered(
+            requests.map(\.pageIndex), answered: answered, to: debugLogURL
         )
-        let alt = fig.regionKind == .formula ? "formula" : "figure"
-        let block = Block.figure(assetId: assetId, alt: alt, caption: [])
-        return (assetId, asset, block)
+        for file in files { try? await client.deleteFile(name: file) }
+        progress?(Progress(
+            totalPages: totalPages,
+            completedPages: pendingByIndex.count,
+            currentPageMeanConfidence: 1.0
+        ))
     }
 
-
-    /// Decode PNG bytes into a `CGImage`. Used by the post-cascade
-    /// diagram-extraction phase, which already has `.picture`
-    /// figures as PNG `Data` (from `FigureExtractor`) and feeds
-    /// them back into the diagram extractor without going through
-    /// page-image + crop again. Returns nil on undecodable input.
-    static func decodePNG(_ data: Data) -> CGImage? {
-        guard let source = CGImageSourceCreateWithData(
-            data as CFData, nil
-        ) else { return nil }
-        return CGImageSourceCreateImageAtIndex(source, 0, nil)
-    }
-
-    /// Look up the caption text for a figure region post-cascade.
-    /// Resolves the figure→caption association from
-    /// `CaptionAssociator`'s book-wide vote, then aggregates the
-    /// page observations whose midpoint falls inside the caption
-    /// region's bbox. Returns `nil` when the figure has no
-    /// associated caption — the diagram extractor's prompt
-    /// handles a missing caption gracefully (no `Printed caption:`
-    /// header in the user turn).
-    static func lookupCaptionText(
-        forFigure figureKey: CaptionAssociator.PageRegionKey,
-        associations: CaptionAssociator.Associations,
-        regionsByPage: [Int: [LayoutRegion]],
-        observationsByPage: [Int: [TextObservation]]
-    ) -> String? {
-        guard let captionKey = associations.captionByFigure[figureKey],
-              let regions = regionsByPage[captionKey.pageIndex],
-              captionKey.regionIndex < regions.count
-        else { return nil }
-        let captionBox = regions[captionKey.regionIndex].box
-        guard let observations = observationsByPage[captionKey.pageIndex],
-              !observations.isEmpty
-        else { return nil }
-        // Same containment test the reflow's `captionRuns` helper
-        // uses — observations whose box midpoint falls inside an
-        // inflated caption bbox count toward the caption text.
-        let inflated = captionBox.insetBy(dx: -0.005, dy: -0.005)
-        var lines: [(y: CGFloat, x: CGFloat, text: String)] = []
-        for obs in observations {
-            let cx = obs.box.midX
-            let cy = obs.box.midY
-            if cx >= inflated.minX, cx <= inflated.maxX,
-               cy >= inflated.minY, cy <= inflated.maxY {
-                lines.append((cy, cx, obs.text))
-            }
-        }
-        guard !lines.isEmpty else { return nil }
-        // Sort top-down then left-right (Vision coords: larger Y
-        // = higher on the page).
-        lines.sort { (a, b) in
-            if abs(a.y - b.y) > 0.005 { return a.y > b.y }
-            return a.x < b.x
-        }
-        let joined = lines.map(\.text).joined(separator: " ")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        return joined.isEmpty ? nil : joined
-    }
+    // MARK: - Debug files
 
     /// Save a CGImage as PNG to the given URL. Used by the debug-log
     /// path so we can visually inspect what Vision was actually fed.
@@ -1585,14 +681,6 @@ extension PDFToEPUBPipeline {
         _ = CGImageDestinationFinalize(dest)
     }
 
-    /// Dump the per-page Sonnet response captures to a debug file.
-    /// Each page section reads:
-    ///   `--- page N (parsed-empty: yes/no) ---`
-    ///   followed by the raw XHTML Sonnet returned (or `[REFUSED]` /
-    ///   `[EMPTY]` markers when nothing came back). Useful for
-    ///   diagnosing pages that produced no content in the EPUB —
-    ///   the parsed-empty flag pinpoints whether the parser dropped
-    ///   valid content or Sonnet returned nothing usable.
     /// Dump the chapter-promotion + chapter-split decision summary
     /// to `chapters.txt` in the debug staging dir. Sits next to the
     /// existing `log.txt` (reflow / observation-level) and

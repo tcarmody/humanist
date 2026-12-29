@@ -13,12 +13,12 @@ final class ConversionStatsTests: XCTestCase {
 
     func test_summary_reads_correctly_when_claude_didnt_fire() {
         let stats = ConversionStats(claudeCallCount: 0, estimatedCostUSD: 0)
-        XCTAssertEqual(stats.summary, "Claude not invoked")
+        XCTAssertEqual(stats.summary, "No cloud calls")
     }
 
     func test_summary_includes_call_count_and_cost_when_claude_fired() {
         let stats = ConversionStats(claudeCallCount: 12, estimatedCostUSD: 0.06)
-        XCTAssertEqual(stats.summary, "Claude: 12 calls (~$0.06)")
+        XCTAssertEqual(stats.summary, "Cloud: 12 calls (~$0.06)")
     }
 
     func test_summary_calls_out_when_all_pages_trusted_embedded_text() {
@@ -45,7 +45,7 @@ final class ConversionStatsTests: XCTestCase {
         )
         XCTAssertEqual(
             stats.summary,
-            "OCR'd 5 of 15 pages (rest trusted embedded text); Claude not invoked"
+            "OCR'd 5 of 15 pages (rest trusted embedded text); no cloud calls"
         )
     }
 
@@ -58,7 +58,7 @@ final class ConversionStatsTests: XCTestCase {
             claudeCallCount: 3,
             estimatedCostUSD: 0.04
         )
-        XCTAssertEqual(stats.summary, "Claude: 3 calls (~$0.04)")
+        XCTAssertEqual(stats.summary, "Cloud: 3 calls (~$0.04)")
     }
 
     // MARK: - Q-Refused-Fallback-Surface
@@ -72,7 +72,7 @@ final class ConversionStatsTests: XCTestCase {
         )
         XCTAssertEqual(
             stats.summary,
-            "Claude: 100 calls (~$1.50) · 8 pages fell back to Vision"
+            "Cloud: 100 calls (~$1.50) · 8 pages fell back to Vision"
         )
     }
 
@@ -85,7 +85,7 @@ final class ConversionStatsTests: XCTestCase {
         )
         XCTAssertEqual(
             stats.summary,
-            "Claude: 100 calls (~$1.50) · 1 page fell back to Vision"
+            "Cloud: 100 calls (~$1.50) · 1 page fell back to Vision"
         )
     }
 
@@ -94,7 +94,7 @@ final class ConversionStatsTests: XCTestCase {
             claudeCallCount: 12,
             estimatedCostUSD: 0.06
         )
-        XCTAssertEqual(stats.summary, "Claude: 12 calls (~$0.06)")
+        XCTAssertEqual(stats.summary, "Cloud: 12 calls (~$0.06)")
     }
 
     func test_fallback_count_round_trips_through_codable() throws {
@@ -148,56 +148,25 @@ final class ConversionStatsTests: XCTestCase {
     func test_make_stringifies_observation_sources_for_codable_stability() {
         let stats = ConversionStats.make(
             elapsed: 12.5,
-            observationsBySource: [.vision: 100, .claude: 12, .tesseract: 28],
+            observationsBySource: [.vision: 100, .tesseract: 28],
             claudeCallCount: 12,
-            claudeUsageByModel: [:]
+            claudeUsageByModel: [:],
+            costUSD: 0.06
         )
+        XCTAssertEqual(stats.estimatedCostUSD, 0.06)
         XCTAssertEqual(stats.observationsBySource["vision"], 100)
-        XCTAssertEqual(stats.observationsBySource["claude"], 12)
         XCTAssertEqual(stats.observationsBySource["tesseract"], 28)
-        XCTAssertNil(stats.observationsBySource["surya"])
     }
 
-    func test_cost_estimate_sums_per_model_rates() {
-        // Sonnet: 1k input + 500 output = 1k×3$/MTok + 500×15$/MTok
-        //       = 0.003 + 0.0075 = 0.0105
-        // Haiku:  500 input + 250 output = 500×1$/MTok + 250×5$/MTok
-        //       = 0.0005 + 0.00125 = 0.00175
-        // Total: 0.01225
-        let sonnetUsage = CloudCallBudget.AggregateUsage(
-            inputTokens: 1000, outputTokens: 500
+    func test_summary_says_when_the_spending_limit_was_reached() {
+        let stats = ConversionStats(
+            pagesReOCRd: 100, pagesOverLimit: 40,
+            claudeCallCount: 60, estimatedCostUSD: 10
         )
-        let haikuUsage = CloudCallBudget.AggregateUsage(
-            inputTokens: 500, outputTokens: 250
+        XCTAssertEqual(
+            stats.summary,
+            "Cloud: 60 calls (~$10.00) · spending limit reached, 40 pages read on this Mac"
         )
-        let stats = ConversionStats.make(
-            elapsed: 0,
-            observationsBySource: [:],
-            claudeCallCount: 2,
-            claudeUsageByModel: [.sonnet4_6: sonnetUsage, .haiku4_5: haikuUsage]
-        )
-        XCTAssertEqual(stats.estimatedCostUSD, 0.01225, accuracy: 0.0001)
-    }
-
-    func test_cost_estimate_includes_cache_tokens() {
-        // 1k cache-creation = 1k × (1.25 × $3/MTok) = $0.00375
-        // 1k cache-read    = 1k × (0.1  × $3/MTok) = $0.0003
-        // 1k input         = 1k × $3/MTok          = $0.003
-        // 100 output       = 100 × $15/MTok        = $0.0015
-        // Total ≈ $0.00855
-        let usage = CloudCallBudget.AggregateUsage(
-            inputTokens: 1000,
-            outputTokens: 100,
-            cacheCreationInputTokens: 1000,
-            cacheReadInputTokens: 1000
-        )
-        let stats = ConversionStats.make(
-            elapsed: 0,
-            observationsBySource: [:],
-            claudeCallCount: 1,
-            claudeUsageByModel: [.sonnet4_6: usage]
-        )
-        XCTAssertEqual(stats.estimatedCostUSD, 0.00855, accuracy: 0.0001)
     }
 
     // MARK: - Codable round-trip
@@ -212,7 +181,7 @@ final class ConversionStatsTests: XCTestCase {
             pagesReOCRd: 17,
             claudeCallCount: 12,
             claudeUsageByModel: [
-                "claude-sonnet-4-6": CloudCallBudget.AggregateUsage(
+                "claude-sonnet-4-6": CloudBudget.AggregateUsage(
                     inputTokens: 5000, outputTokens: 1200
                 )
             ],
@@ -245,61 +214,37 @@ final class ConversionStatsTests: XCTestCase {
     }
 }
 
-/// Tests for `CloudCallBudget`'s usage-recording extension. The
-/// existing `CloudCallBudgetTests` covered the consume/cap logic;
-/// these add per-model usage accumulation.
-final class CloudCallBudgetUsageTests: XCTestCase {
+/// Token totals `CloudBudget` keeps for the summary.
+final class CloudBudgetUsageTests: XCTestCase {
 
-    func test_recordUsage_accumulates_across_calls() async {
-        let budget = CloudCallBudget(cap: 100)
-        await budget.recordUsage(
-            Usage(inputTokens: 100, outputTokens: 50),
-            for: .sonnet4_6
+    func test_settle_adds_up_tokens_by_model() async {
+        let budget = CloudBudget(limit: 100)
+        await budget.settle(
+            0, usage: Usage(inputTokens: 100, outputTokens: 50), model: .sonnet4_6
         )
-        await budget.recordUsage(
-            Usage(inputTokens: 200, outputTokens: 75),
-            for: .sonnet4_6
+        await budget.settle(
+            0,
+            usage: Usage(
+                inputTokens: 200, outputTokens: 75,
+                cacheCreationInputTokens: 1000, cacheReadInputTokens: 2000
+            ),
+            model: .sonnet4_6
         )
-        let usage = await budget.modelUsage[.sonnet4_6]
-        XCTAssertEqual(usage?.inputTokens, 300)
-        XCTAssertEqual(usage?.outputTokens, 125)
-    }
-
-    func test_recordUsage_separates_models() async {
-        let budget = CloudCallBudget(cap: 100)
-        await budget.recordUsage(
-            Usage(inputTokens: 100, outputTokens: 50),
-            for: .sonnet4_6
-        )
-        await budget.recordUsage(
-            Usage(inputTokens: 80, outputTokens: 30),
-            for: .haiku4_5
+        await budget.settle(
+            0, usage: Usage(inputTokens: 80, outputTokens: 30), model: .haiku4_5
         )
         let sonnet = await budget.modelUsage[.sonnet4_6]
         let haiku = await budget.modelUsage[.haiku4_5]
-        XCTAssertEqual(sonnet?.inputTokens, 100)
+        XCTAssertEqual(sonnet, CloudBudget.AggregateUsage(
+            inputTokens: 300, outputTokens: 125,
+            cacheCreationInputTokens: 1000, cacheReadInputTokens: 2000
+        ))
+        XCTAssertEqual(sonnet?.total, 3425)
         XCTAssertEqual(haiku?.inputTokens, 80)
     }
 
-    func test_recordUsage_accumulates_cache_fields() async {
-        let budget = CloudCallBudget(cap: 100)
-        await budget.recordUsage(
-            Usage(
-                inputTokens: 100,
-                outputTokens: 50,
-                cacheCreationInputTokens: 1000,
-                cacheReadInputTokens: 2000
-            ),
-            for: .sonnet4_6
-        )
-        let usage = await budget.modelUsage[.sonnet4_6]
-        XCTAssertEqual(usage?.cacheCreationInputTokens, 1000)
-        XCTAssertEqual(usage?.cacheReadInputTokens, 2000)
-        XCTAssertEqual(usage?.total, 100 + 50 + 1000 + 2000)
-    }
-
     func test_aggregate_usage_codable_round_trips() throws {
-        let usage = CloudCallBudget.AggregateUsage(
+        let usage = CloudBudget.AggregateUsage(
             inputTokens: 1234,
             outputTokens: 567,
             cacheCreationInputTokens: 89,
@@ -307,7 +252,7 @@ final class CloudCallBudgetUsageTests: XCTestCase {
         )
         let encoded = try JSONEncoder().encode(usage)
         let decoded = try JSONDecoder().decode(
-            CloudCallBudget.AggregateUsage.self, from: encoded
+            CloudBudget.AggregateUsage.self, from: encoded
         )
         XCTAssertEqual(usage, decoded)
     }

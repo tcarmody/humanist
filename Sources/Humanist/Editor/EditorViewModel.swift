@@ -1035,7 +1035,7 @@ final class EditorViewModel: ObservableObject {
     }
 
     /// Map the EPUB's metadata language to a BCP-47 list for the
-    /// engine. Vision and Surya read these as recognition hints;
+    /// engine. Vision reads these as recognition hints;
     /// Tesseract uses them to load tessdata.
     private func selectedBCP47Languages() -> [BCP47] {
         if let raw = book?.metadata.language,

@@ -17,7 +17,7 @@ Hybrid retrieval fuses four signals via reciprocal rank fusion:
 - **Hierarchical structure** — chapter / section title matches boost paragraphs in scope
 - **Named entities** — Apple `NLTagger` over every paragraph; user-editable alias dictionary covers terms NER misses (medieval scribal abbreviations, classical names, etc.)
 
-Tunable knobs at Settings → AI → Advanced retrieval: RRF k, top-K, max paragraph chars.
+With a cloud model, a short book (up to about 80 pages) is sent whole with each question, so nothing is missed.
 
 ## Citations
 
@@ -67,7 +67,7 @@ The model decides whether to call a tool based on what it needs; you'll see a to
 
 ## Answering backends
 
-Settings → AI → Book Chat:
+Settings → Chat → Book Chat:
 
 - **Cloud (Haiku 5.5)** — fast, cheap (~$0.01/query at typical scope)
 - **Cloud (Sonnet 5.5)** — better on comparative questions (~$0.17/query)
@@ -85,7 +85,7 @@ Settings → AI → Book Chat:
 
 ## Embedding backends
 
-Used for retrieval, independent of the answering backend. Pick under Settings → AI → Chat Retrieval:
+Used for retrieval, independent of the answering backend. Pick under Settings → Chat → Answers and search:
 
 | Backend | Cost | Notes |
 |---|---|---|
@@ -94,7 +94,7 @@ Used for retrieval, independent of the answering backend. Pick under Settings �
 | Voyage AI | Cloud | Best on academic English. |
 | Gemini Embedding 2 | Cloud | Best on multilingual / classical-script content. |
 
-Switching backends invalidates existing sidecars — re-index from Settings → AI → Rebuild Index or the Library's bulk-index command.
+Switching backends invalidates existing sidecars — re-index with the Library's bulk-index command.
 
 ## Appearance
 

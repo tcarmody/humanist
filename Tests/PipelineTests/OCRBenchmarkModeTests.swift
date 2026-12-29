@@ -8,7 +8,7 @@ import PDFIngest
 final class OCRBenchmarkModeTests: XCTestCase {
 
     private let allKeys: [OCRBenchmarkMode.Key: String] = [
-        .anthropic: "a", .gemini: "g", .landingAI: "l",
+        .anthropic: "a", .gemini: "g",
     ]
 
     private func pageEngine(
@@ -16,7 +16,7 @@ final class OCRBenchmarkModeTests: XCTestCase {
     ) -> (any PageOCREngine)? {
         PDFToEPUBPipeline.makeActivePageOCREngine(
             options: mode.options(languages: [.en], keys: keys, pageCount: 10),
-            budget: CloudCallBudget(cap: 1)
+            budget: CloudBudget(limit: 1)
         )
     }
 
@@ -24,14 +24,12 @@ final class OCRBenchmarkModeTests: XCTestCase {
         for mode in OCRBenchmarkMode.allCases {
             let engine = pageEngine(mode, keys: allKeys)
             switch mode {
-            case .local, .vision, .appleDocument, .surya, .surya2, .cascade:
+            case .local, .vision, .appleDocument, .surya2:
                 XCTAssertNil(engine, mode.rawValue)
             case .claude, .earlyPrint, .manuscript:
                 XCTAssertTrue(engine is ClaudePageOCREngine, mode.rawValue)
-            case .geminiFlashLite, .gemini3Flash, .geminiHelium:
+            case .geminiFlashLite:
                 XCTAssertTrue(engine is GeminiPageOCREngine, mode.rawValue)
-            case .landingAI:
-                XCTAssertTrue(engine is LandingAIPageOCREngine, mode.rawValue)
             }
         }
     }
@@ -39,7 +37,6 @@ final class OCRBenchmarkModeTests: XCTestCase {
     /// With only another provider's key, a mode must not switch to it.
     func test_missing_key_never_falls_back_to_another_provider() {
         XCTAssertNil(pageEngine(.geminiFlashLite, keys: [.anthropic: "a"]))
-        XCTAssertNil(pageEngine(.landingAI, keys: [.anthropic: "a"]))
         XCTAssertNil(pageEngine(.claude, keys: [.gemini: "g"]))
     }
 
@@ -54,7 +51,6 @@ final class OCRBenchmarkModeTests: XCTestCase {
                 XCTAssertEqual(options.processingMode, .privateLocal)
                 XCTAssertNil(options.anthropicAPIKeyProvider())
                 XCTAssertNil(options.geminiAPIKeyProvider())
-                XCTAssertNil(options.landingAIAPIKeyProvider())
             } else {
                 XCTAssertGreaterThan(mode.estimatedCostPerPage, 0)
                 XCTAssertEqual(options.processingMode, .cloud)
@@ -62,11 +58,14 @@ final class OCRBenchmarkModeTests: XCTestCase {
         }
     }
 
-    func test_call_limit_covers_long_books() {
+    func test_spending_limit_covers_long_books() {
         let options = OCRBenchmarkMode.claude.options(
             languages: [.en], keys: allKeys, pageCount: 600
         )
-        XCTAssertGreaterThanOrEqual(options.perBookCallCap, 600)
+        XCTAssertGreaterThan(
+            options.spendingLimit,
+            600 * OCRBenchmarkMode.claude.estimatedCostPerPage
+        )
     }
 
     // MARK: - Image-only copy

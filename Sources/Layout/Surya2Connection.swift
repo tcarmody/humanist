@@ -2,8 +2,7 @@ import Foundation
 import CoreGraphics
 
 /// Where Surya 2.5 and what it needs are installed. It lives in its own
-/// folder, apart from the Surya 1 that `uv tool install` manages, so the
-/// two never replace each other.
+/// folder, so that no other installation of Surya changes it.
 public struct Surya2Installation: Sendable, Equatable {
     public let python: URL
     public let llamaServer: URL
@@ -215,13 +214,21 @@ public actor Surya2Connection: Surya2PageReading {
             let b = block.bbox
             return Surya2Page.Block(
                 label: block.label,
-                box: SuryaConnection.normalize(
+                box: Self.normalize(
                     CGRect(x: b[0], y: b[1], width: b[2] - b[0], height: b[3] - b[1]),
                     in: size
                 ),
                 html: block.html, failed: block.failed
             )
         })
+    }
+
+    /// From pixels and the top left to [0,1] and the bottom left.
+    static func normalize(_ box: CGRect, in size: CGSize) -> CGRect {
+        CGRect(
+            x: box.minX / size.width, y: 1 - box.maxY / size.height,
+            width: box.width / size.width, height: box.height / size.height
+        )
     }
 
     public func stop() {
