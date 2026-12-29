@@ -125,9 +125,9 @@ public actor FullTextIndex {
     /// A passage's row id is its book's row id in the high bits and its
     /// position in the low bits. Counting matches per book then needs
     /// only the text index, and a book's rows form one range.
-    private static let positionBits: Int64 = 24
+    static let positionBits: Int64 = 24
 
-    private let db: SQLiteConnection
+    let db: SQLiteConnection
 
     public init(url: URL = FullTextIndex.defaultURL) throws {
         try FileManager.default.createDirectory(

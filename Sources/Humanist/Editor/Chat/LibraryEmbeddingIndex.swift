@@ -171,6 +171,10 @@ struct LibraryEmbeddingIndex: Sendable {
     /// that both score well on similarity *and* mention the named
     /// entity the user asked about.
     ///
+    /// `exactHits` are passages with the very words of the question, best
+    /// first. Each counts by its own rank, and one that isn't close in
+    /// meaning still gets a place.
+    ///
     /// Brute-force per-source loop; faster than flattening the
     /// parallel arrays into one giant Float[] thanks to better
     /// cache locality on the per-source pass.
@@ -179,6 +183,7 @@ struct LibraryEmbeddingIndex: Sendable {
         topK: Int = 12,
         entityMatches: [LibraryEntityIndex.LibraryAnchor] = [],
         keywordHits: [LibraryKeywordIndex.BookHit] = [],
+        exactHits: [Hit] = [],
         rrfK: Double = 60,
         restrictTo: Set<URL>? = nil,
         excluding: Set<URL> = []
@@ -258,6 +263,12 @@ struct LibraryEmbeddingIndex: Sendable {
         // has a shot at the top-K). Take a generous cosine top-N
         // since the RRF fusion is cheap.
         let cosineTopN = min(candidates.count, max(topK * 4, 96))
+        let exactRanks = Dictionary(
+            exactHits.enumerated().map {
+                (EntityKey($1.epubURL, $1.chapterIdx, $1.paragraphIdx), $0 + 1)
+            },
+            uniquingKeysWith: { first, _ in first }
+        )
         var inUnion: Set<EntityKey> = []
         var fused: [(hit: Hit, score: Double)] = []
         for (rank, candidate) in candidates.prefix(cosineTopN).enumerated() {
@@ -279,7 +290,22 @@ struct LibraryEmbeddingIndex: Sendable {
             if let bookRank = keywordRankByPath[bookPath] {
                 score += 1.0 / (rrfK + Double(bookRank))
             }
+            if let exactRank = exactRanks[key] {
+                score += 1.0 / (rrfK + Double(exactRank))
+            }
             fused.append((candidate.hit, score))
+        }
+        for (index, hit) in exactHits.enumerated() {
+            let key = EntityKey(hit.epubURL, hit.chapterIdx, hit.paragraphIdx)
+            guard !inUnion.contains(key) else { continue }
+            inUnion.insert(key)
+            var score = 1.0 / (rrfK + Double(index + 1))
+            if entitySet.contains(key) { score += 1.0 / (rrfK + 1.0) }
+            let bookPath = hit.epubURL.canonicalForFile.standardizedFileURL.path
+            if let bookRank = keywordRankByPath[bookPath] {
+                score += 1.0 / (rrfK + Double(bookRank))
+            }
+            fused.append((hit, score))
         }
         // Add entity-matched anchors that didn't make the cosine
         // top-N — their boost is enough to surface them.
