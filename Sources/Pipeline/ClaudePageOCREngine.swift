@@ -12,23 +12,9 @@ import OCR
 /// footnotes, language spans, footnote references) and parses that
 /// directly into a `[Block]` + `[Footnote]` slice.
 ///
-/// Replaces the Vision → Surya → Tesseract → Claude per-region cascade
-/// with one call per page. Trade-offs vs the cascade:
-///
-///   * **Quality**: Sonnet sees the whole page at once — column flow,
-///     footnote linking, heading semantics, mixed-script spans all
-///     come back correctly assembled. The cascade had to compose
-///     multiple imperfect tools and we kept hitting failure modes at
-///     the seams (column merge, mid-word chapter break, footnote
-///     misattribution).
-///   * **Cost**: ~$0.04 / page at Sonnet 5.5 pricing — roughly 2-3×
-///     the current Cloud-enhanced cascade. Surfaced to the user via
-///     the "Claude OCR ($$$)" toggle's help text.
-///   * **Speed**: one network call per page (~5-15s) replaces the
-///     cascade's mostly-local steps. Slower per page, but simpler.
-///   * **Pipeline**: ColumnSplitter / RegionCascade / RegionAwareReflow
-///     don't run for pages that take this path. Surya layout still
-///     runs (figures, table bboxes); figure extraction is unchanged.
+/// The model sees the whole page at once, so columns, footnote links,
+/// headings and mixed scripts come back put together. It costs about
+/// $0.05 a page and takes 5 to 15 seconds.
 public struct ClaudePageOCREngine: PageOCREngine, Sendable {
     public var providerId: String { "claude" }
 
@@ -59,7 +45,7 @@ public struct ClaudePageOCREngine: PageOCREngine, Sendable {
     }
 
     public let client: AnthropicAPIClient
-    public let budget: CloudCallBudget
+    public let budget: CloudBudget
     public var mode: Mode
     public var model: CloudModel
     public var maxOutputTokens: Int
@@ -81,7 +67,7 @@ public struct ClaudePageOCREngine: PageOCREngine, Sendable {
     /// just `mode:` and let the model follow.
     public init(
         client: AnthropicAPIClient,
-        budget: CloudCallBudget,
+        budget: CloudBudget,
         mode: Mode = .typeset,
         model: CloudModel? = nil,
         maxOutputTokens: Int? = nil,
@@ -113,7 +99,7 @@ public struct ClaudePageOCREngine: PageOCREngine, Sendable {
 
         public var errorDescription: String? {
             switch self {
-            case .budgetExhausted:    return "Per-book Claude call budget exhausted."
+            case .budgetExhausted:    return "This book has reached its spending limit."
             case .pngEncodeFailed:    return "Could not encode page image as PNG."
             case .refused:            return "Claude refused to transcribe this page."
             case .empty:              return "Claude returned no text for this page."
@@ -178,9 +164,6 @@ public struct ClaudePageOCREngine: PageOCREngine, Sendable {
         pageIndex: Int,
         languages: [BCP47]
     ) async throws -> ClaudePageResult {
-        guard await budget.tryConsume() else {
-            throw PageOCRError.budgetExhausted
-        }
         try Task.checkCancellation()
         guard let request = Self.buildRequest(
             pageImage: pageImage, languages: languages,
@@ -189,11 +172,16 @@ public struct ClaudePageOCREngine: PageOCREngine, Sendable {
         ) else {
             throw PageOCRError.pngEncodeFailed
         }
+        let estimate = CostEstimator.costPerPage(model)
+        guard await budget.reserve(estimate) else {
+            throw PageOCRError.budgetExhausted
+        }
 
         let response: AnthropicMessageResponse
         do {
             response = try await client.send(request)
         } catch let apiError as AnthropicAPIError {
+            await budget.settle(estimate, model: model)
             capture(
                 pageIndex: pageIndex,
                 raw: "[API ERROR: \(apiError.localizedDescription)]",
@@ -201,6 +189,7 @@ public struct ClaudePageOCREngine: PageOCREngine, Sendable {
             )
             throw PageOCRError.underlying(apiError)
         } catch {
+            await budget.settle(estimate, model: model)
             capture(
                 pageIndex: pageIndex,
                 raw: "[SEND FAILED: \(error)]",
@@ -209,7 +198,7 @@ public struct ClaudePageOCREngine: PageOCREngine, Sendable {
             throw PageOCRError.underlying(error)
         }
 
-        await budget.recordUsage(response.usage, for: model)
+        await budget.settle(estimate, usage: response.usage, model: model)
         if response.didRefuse {
             capture(pageIndex: pageIndex, raw: "[REFUSED]", parseEmpty: true)
             throw PageOCRError.refused
@@ -228,13 +217,21 @@ public struct ClaudePageOCREngine: PageOCREngine, Sendable {
         return result
     }
 
+    /// Counts one page of a batch against the book's spending limit.
+    func settleBatchPage(_ usage: Usage) async {
+        await budget.settle(
+            CostEstimator.costPerPage(model) / 2, usage: usage,
+            model: model, isBatch: true
+        )
+    }
+
     /// Tier 9 / E-Batches step 2. Build the request shape without
     /// sending it — used by the batch dispatch path to assemble a
     /// single `AnthropicBatchSubmitRequest` carrying all the
     /// per-page Sonnet calls. Returns nil only on PNG encode
     /// failure. Caller is responsible for reserving a budget call
     /// (the synchronous `recognize` does that itself) and for
-    /// recording usage post-result via `recordBatchUsage`.
+    /// recording usage post-result via `settleBatchPage`.
     public func buildBatchRequest(
         pageImage: CGImage, languages: [BCP47]
     ) -> AnthropicMessageRequest? {
@@ -276,14 +273,6 @@ public struct ClaudePageOCREngine: PageOCREngine, Sendable {
             parseEmpty: result.blocks.isEmpty
         )
         return (result, .succeeded)
-    }
-
-    /// Record token usage from a batch result. Mirrors
-    /// `budget.recordUsage` in the synchronous path; batch dispatch
-    /// calls this once per result line so the per-book stats
-    /// match what was actually spent.
-    public func recordBatchUsage(_ usage: Usage) async {
-        await budget.recordUsage(usage, for: model)
     }
 
     /// Internal request-builder shared by `recognize` and

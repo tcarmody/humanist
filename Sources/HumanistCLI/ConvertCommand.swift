@@ -6,9 +6,8 @@ import EPUB
 import AI
 
 /// `humanist-cli convert <input>` — turn one input file into one or more
-/// output formats. Same engines as the SwiftUI app (Vision OCR, Surya
-/// layout + tables, optional Claude / Tesseract, EPUB writers, etc.);
-/// just a CLI surface on top.
+/// output formats. Same engines as the SwiftUI app; just a CLI
+/// surface on top.
 ///
 /// Input formats (auto-detected by extension):
 ///   pdf · txt · md · markdown · rtf · html · htm · docx · doc · odt
@@ -57,13 +56,10 @@ struct ConvertCommand: AsyncParsableCommand {
             help: "Per-page force-OCR override (1-based, comma-separated, with N-M ranges, e.g. \"1-20,150-160\").")
     var forceOCRPages: String = ""
 
-    @Flag(name: .long, help: "Force Surya OCR on every region. Slower, higher accuracy on classical scripts.")
-    var surya: Bool = false
-
     @Flag(name: .customLong("surya-2.5"), help: "Read whole pages with Surya 2.5, on this Mac. Best local choice for scans with columns or tables; needs its own setup.")
     var surya2: Bool = false
 
-    @Flag(name: .long, help: "Route page OCR through Claude Sonnet (cloud). Best on hard scripts; ~$15-25/book.")
+    @Flag(name: .long, help: "Read whole pages with Claude Sonnet, for about 4 cents a page. Best on hard scripts.")
     var claudePageOCR: Bool = false
 
     @Flag(name: .long, help: "Force facing-page bilingual handling: cross-link verso/recto spreads even when auto-detection would have given up.")
@@ -71,42 +67,15 @@ struct ConvertCommand: AsyncParsableCommand {
 
     // MARK: - Cloud / privacy
 
-    @Flag(name: .long, help: "Force Private mode: disable every Cloud feature even if API key is set.")
+    @Flag(name: .long, help: "Make no cloud calls, even if an API key is set.")
     var `private`: Bool = false
 
     @Option(name: [.customLong("api-key-env")],
             help: "Env var to read the Anthropic API key from. Defaults to ANTHROPIC_API_KEY.")
     var apiKeyEnv: String = "ANTHROPIC_API_KEY"
 
-    // MARK: - Per-feature Cloud toggles (default ON in cloud mode, --no-X disables)
-
-    @Flag(inversion: .prefixedNo, exclusivity: .exclusive,
-          help: "Use Claude Sonnet for hard-region OCR (cloud mode only).")
-    var claudeOCR: Bool = true
-
-    @Flag(inversion: .prefixedNo, exclusivity: .exclusive,
-          help: "Use Claude Sonnet for table extraction (cloud mode only).")
-    var claudeTables: Bool = true
-
-    @Flag(inversion: .prefixedNo, exclusivity: .exclusive,
-          help: "Use Claude Haiku for post-OCR character cleanup (cloud mode only).")
-    var claudeCleanup: Bool = true
-
-    @Flag(inversion: .prefixedNo, exclusivity: .exclusive,
-          help: "Use Claude Haiku to parse the printed Table of Contents (cloud mode only).")
-    var claudeTOC: Bool = true
-
-    @Flag(inversion: .prefixedNo, exclusivity: .exclusive,
-          help: "Use Claude Haiku to label each chapter's epub:type (cloud mode only).")
-    var semanticClassification: Bool = true
-
-    @Flag(inversion: .prefixedNo, exclusivity: .exclusive,
-          help: "Use Claude Haiku to identify recurring OCR errors document-wide (cloud mode only).")
-    var coherencePass: Bool = true
-
-    @Flag(inversion: .prefixedNo, exclusivity: .exclusive,
-          help: "Use Claude Haiku to extract title/author/year/publisher/ISBN (cloud mode only).")
-    var metadataExtraction: Bool = true
+    @Option(name: .long, help: "The most this book may cost, in US dollars. Pages past the limit are read on this Mac.")
+    var spendingLimit: Double = AISettings.defaultSpendingLimit
 
     // MARK: - Logging
 
@@ -121,6 +90,12 @@ struct ConvertCommand: AsyncParsableCommand {
 
     @Flag(name: .long, help: "Keep the per-page debug staging directory after conversion.")
     var debug: Bool = false
+
+    func validate() throws {
+        if spendingLimit < 0 {
+            throw ValidationError("--spending-limit can't be negative.")
+        }
+    }
 
     // MARK: - Run
 
@@ -195,20 +170,6 @@ struct ConvertCommand: AsyncParsableCommand {
         // emit* flags. Anything we ask for that doesn't match a
         // pipeline flag (e.g. txt-only without md) we trim manually
         // after the run.
-        let processingMode: ProcessingMode = self.private ? .privateLocal : .cloud
-        let cloudFeatures = AISettings.CloudFeatures(
-            hardRegionOCR: !self.private && claudeOCR,
-            tableExtraction: !self.private && claudeTables,
-            postOCRCleanup: !self.private && claudeCleanup,
-            postOCRCleanupVisionMode: false,
-            semanticClassification: !self.private && semanticClassification,
-            tocParsing: !self.private && claudeTOC,
-            metadataExtraction: !self.private && metadataExtraction,
-            coherencePass: !self.private && coherencePass,
-            adaptivePageRouting: true,
-            useBatchAPI: false,
-            parallelPageOCRConcurrency: 1
-        )
         let bcp47Languages: [BCP47] = languages.isEmpty ? [.en] : languages.map { BCP47($0) }
         let forceOCRPageRanges = PageRangeParser.parse(self.forceOCRPages)
 
@@ -222,10 +183,9 @@ struct ConvertCommand: AsyncParsableCommand {
         let options = PDFToEPUBPipeline.Options(
             languages: bcp47Languages,
             emitDebugLog: debug,
-            useHighAccuracyOCR: surya,
             forceOCR: forceOCR,
-            processingMode: processingMode,
-            cloudFeatures: cloudFeatures,
+            processingMode: self.private ? .privateLocal : .cloud,
+            spendingLimit: spendingLimit,
             anthropicAPIKeyProvider: { [apiKeyEnv] in
                 ProcessInfo.processInfo.environment[apiKeyEnv]
             },

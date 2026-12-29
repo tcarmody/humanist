@@ -9,11 +9,11 @@ import Pipeline
 /// progress back into the store so the queue UI updates live.
 ///
 /// **Concurrency** (P-Pipeline-Batch-Pipelining, 2026-05-23):
-///   * Non-batch jobs are still serial — local Surya work + Cloud
+///   * Non-batch jobs are still serial — local reading and cloud
 ///     calls all block the run loop.
 ///   * Batch-mode jobs (`useBatchAPI` on) overlap: the run loop
-///     waits only for the *local stage* (Phase A render + Surya
-///     layout + figure extraction + batch submit) to finish before
+///     waits only for the *local stage* (Phase A render + figure
+///     extraction + batch submit) to finish before
 ///     starting the next book. The poll wait + Phase C decode +
 ///     assembly continue in a background task.
 ///
@@ -21,7 +21,7 @@ import Pipeline
 ///   `inFlightJobs`. The run loop awaits a helper that races
 ///   "task complete" against "progress phase reached `.batchWaiting`"
 ///   — whichever fires first signals "safe to start the next book."
-///   Surya still serializes naturally because Phase A of book N+1
+///   Local work still runs one book at a time, because Phase A of book N+1
 ///   only begins after book N's Phase A has handed off to the
 ///   provider.
 ///
@@ -48,7 +48,7 @@ final class JobRunner: ObservableObject {
     /// Job IDs the user has asked to cancel but whose pipeline hasn't
     /// finished winding down yet. The UI reads this to show
     /// "Cancelling…" instead of the Cancel button — without it,
-    /// clicking Cancel on a long Surya call appears to do nothing
+    /// clicking Cancel while a slow page is being read appears to do nothing
     /// for ~10s while the engine completes the current page.
     @Published private(set) var cancellingJobIDs: Set<UUID> = []
 
@@ -195,7 +195,7 @@ final class JobRunner: ObservableObject {
     /// Spawn the per-job pipeline task and return once it's safe to
     /// start the *next* book — either because the task completed
     /// outright (non-batch or fast-fail) or because progress reached
-    /// `.batchWaiting`, meaning Phase A (render + Surya layout +
+    /// `.batchWaiting`, meaning Phase A (render + figure extraction +
     /// figure extraction + batch submit) is done and the remote
     /// provider now owns the work.
     ///
@@ -333,84 +333,36 @@ final class JobRunner: ObservableObject {
         }
         let pipeline = PDFToEPUBPipeline()
         let languages = job.options.languages.map { BCP47($0) }
-        // Read the user's current AI processing mode + per-feature
-        // toggles + cost cap at job-start time. Per-book overrides
-        // are deferred (Phase 8 in the migration plan); the global
-        // setting applies to every queued conversion.
+        // Read when the job starts, so a change in Settings applies to
+        // books already in the queue.
         let aiSettings = AISettingsStore().load()
         let keyStore = AnthropicAPIKeyStore()
         let geminiKeyStore = GeminiAPIKeyStore()
-        let googleCloudVisionKeyStore = GoogleCloudVisionAPIKeyStore()
-        let landingAIKeyStore = LandingAIAPIKeyStore()
-        // Private Mode override: zero out every cloud surface for
-        // this conversion regardless of global Settings. Empty
-        // `CloudFeatures` makes every `make*ClaudeX` factory return
-        // nil; the nil-returning key provider is belt-and-suspenders
-        // (factories also gate on a non-empty key). `useWholePageOCR`
-        // is coerced off since it only fires under Cloud mode + key.
         let privateOn = job.options.privateMode
-        var cloudFeatures: AISettings.CloudFeatures =
-            privateOn ? AISettings.CloudFeatures() : aiSettings.cloudFeatures
-        // Per-job Batch API flag. Seeded in the launcher from the
-        // user's Settings default; the launcher toggle can flip it
-        // per-session. Skipped in private mode — no Cloud calls
-        // means nothing to batch.
-        if !privateOn {
-            cloudFeatures.useBatchAPI = job.options.useBatchAPI
-        }
-        // The user-visible "Claude OCR ($$$)" toggle drives the
-        // end-to-end page-OCR path (one Sonnet call per page,
-        // structured XHTML in, [Block] out). The legacy cascade-
-        // Sonnet shortcut path (`useCloudEnhancedOCR` on the
-        // pipeline Options struct) is no longer reachable from the
-        // UI — pass `false` so the cascade doesn't fire even when
-        // cloud features are enabled. The cascade implementation
-        // stays in the pipeline for SpikeRunner / dev measurement.
-        let claudePageOCR = !privateOn && (
+        let readsWholePages = !privateOn && (
             job.options.useWholePageOCR
             || UserDefaults.standard.bool(forKey: "humanist.useWholePageOCR")
         )
-        let cloudEnhancedOCR = false
-        let keyProvider: @Sendable () -> String?
-        let geminiKeyProvider: @Sendable () -> String?
-        let googleCloudVisionKeyProvider: @Sendable () -> String?
-        let landingAIKeyProvider: @Sendable () -> String?
-        if privateOn {
-            keyProvider = { nil }
-            geminiKeyProvider = { nil }
-            googleCloudVisionKeyProvider = { nil }
-            landingAIKeyProvider = { nil }
-        } else {
-            keyProvider = { keyStore.read() }
-            geminiKeyProvider = { geminiKeyStore.read() }
-            googleCloudVisionKeyProvider = { googleCloudVisionKeyStore.read() }
-            landingAIKeyProvider = { landingAIKeyStore.read() }
-        }
         let options = PDFToEPUBPipeline.Options(
             documentProfile: job.profile,
             languages: languages,
             emitDebugLog: job.options.emitDebugLog,
-            useHighAccuracyOCR: job.options.useSuryaOCR,
-            useCloudEnhancedOCR: cloudEnhancedOCR,
             forceOCR: job.options.forceOCR,
-            processingMode: aiSettings.processingMode,
-            cloudFeatures: cloudFeatures,
-            localFeatures: aiSettings.localFeatures,
-            perBookCallCap: aiSettings.perBookCallCap,
-            // Closure (not a captured string) so a key rotation in
-            // Settings UI takes effect on the next request without
-            // rebuilding the pipeline.
-            anthropicAPIKeyProvider: keyProvider,
-            geminiAPIKeyProvider: geminiKeyProvider,
-            googleCloudVisionAPIKeyProvider: googleCloudVisionKeyProvider,
-            landingAIAPIKeyProvider: landingAIKeyProvider,
+            processingMode: privateOn ? .privateLocal : aiSettings.processingMode,
+            spendingLimit: aiSettings.spendingLimit,
+            useBatchAPI: !privateOn && job.options.useBatchAPI,
+            organizeBooks: aiSettings.organizeBooks,
+            // Closures, so a key replaced in Settings is used by the
+            // next request.
+            anthropicAPIKeyProvider: { privateOn ? nil : keyStore.read() },
+            geminiAPIKeyProvider: { privateOn ? nil : geminiKeyStore.read() },
             // Per-job override wins when the launcher picked a
             // specific provider (e.g. "Gemini OCR — Typeset" from
             // the OCR Engine picker); otherwise fall back to the
             // user's Settings → AI default.
             pageOCRProvider: job.options.pageOCRProvider
                 ?? aiSettings.pageOCRProvider,
-            useWholePageOCR: claudePageOCR,
+            useWholePageOCR: readsWholePages,
             useSurya2: job.options.useSurya2,
             useManuscriptMode: !job.options.privateMode
                 && job.options.useManuscriptMode,

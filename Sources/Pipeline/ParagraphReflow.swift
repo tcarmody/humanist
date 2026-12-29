@@ -37,7 +37,7 @@ struct ParagraphReflow {
     }
 
     /// Same as `reflow` but also returns each paragraph's bounding
-    /// box in normalized page coordinates (Vision/Surya convention:
+    /// box in normalized page coordinates (Vision convention:
     /// origin bottom-left, [0, 1]). Used by the paragraph-map
     /// sidecar (`ParagraphMap`) so the editor can re-OCR and align
     /// at paragraph granularity. Bbox is the union of every

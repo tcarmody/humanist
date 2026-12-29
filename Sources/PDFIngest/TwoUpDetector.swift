@@ -5,7 +5,7 @@ import PDFKit
 
 /// Detects "two-up" scanned PDFs — books photocopied or flatbed-scanned
 /// with two facing pages captured onto a single landscape PDF page. The
-/// queue prompts the user to split these before OCR; otherwise Surya
+/// queue prompts the user to split these before OCR; otherwise OCR
 /// reads the gutter as a column gap and reading order goes sideways.
 ///
 /// Heuristic — a page is two-up when both signals fire:

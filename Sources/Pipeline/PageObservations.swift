@@ -1,7 +1,6 @@
 import Foundation
 import CoreGraphics
 import OCR
-import Layout
 
 /// All OCR observations from a single rendered page, plus the page geometry
 /// needed to interpret bounding boxes.
@@ -11,32 +10,21 @@ import Layout
 /// origin at the bottom-left, so they can be interpreted without knowing
 /// the pixel size — but downstream code that needs absolute positions
 /// (e.g. line-height in pixels) reads `pageBounds`.
-///
-/// `layoutRegions` is non-nil when Phase 4's Surya layout analyzer
-/// produced typed regions for this page. The region-aware reflow path
-/// uses them to drop running heads/feet/footnotes structurally and
-/// to recover reading order across columns. Empty array vs nil:
-/// empty means analyzer ran but found nothing; nil means no analyzer.
 struct PageObservations: Sendable {
     let pageIndex: Int
     let pageBounds: CGSize
     let observations: [TextObservation]
-    let layoutRegions: [LayoutRegion]?
-    /// Tables found without a layout. Empty when `layoutRegions` has
-    /// any region, because `.table` regions carry the tables then.
     let tables: [PageTable]
 
     init(
         pageIndex: Int,
         pageBounds: CGSize,
         observations: [TextObservation],
-        layoutRegions: [LayoutRegion]? = nil,
         tables: [PageTable] = []
     ) {
         self.pageIndex = pageIndex
         self.pageBounds = pageBounds
         self.observations = observations
-        self.layoutRegions = layoutRegions
         self.tables = tables
     }
 }

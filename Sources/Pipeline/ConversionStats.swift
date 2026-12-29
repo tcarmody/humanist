@@ -63,6 +63,9 @@ public struct ConversionStats: Sendable, Codable, Equatable {
     /// is rate-limit configuration (`ClaudeRateLimiter.shared`
     /// caps, or an Anthropic tier upgrade), not retrying harder.
     public var pagesRateLimited: Int
+    /// Pages not sent to the cloud reader because the book had reached
+    /// its spending limit.
+    public var pagesOverLimit: Int
     /// First N page indices (0-based) that were refused. Capped to
     /// keep the persisted size bounded; the debug log carries the
     /// full set when the user wants to dig.
@@ -80,10 +83,9 @@ public struct ConversionStats: Sendable, Codable, Equatable {
     /// Per-model token usage. Sonnet (OCR + tables) and Haiku
     /// (cleanup features) sum independently — preserved separately
     /// so the cost estimate is accurate at different rates.
-    public var claudeUsageByModel: [String: CloudCallBudget.AggregateUsage]
-    /// Estimated USD cost across all Claude calls. Computed from
-    /// per-model usage and the rate table on `CloudModel`.
-    /// Estimate, not invoice — Anthropic's billing is authoritative.
+    public var claudeUsageByModel: [String: CloudBudget.AggregateUsage]
+    /// What the cloud calls cost at list prices, with batches at half
+    /// price. The provider's own bill is the authority.
     public var estimatedCostUSD: Double
 
     public init(
@@ -97,10 +99,11 @@ public struct ConversionStats: Sendable, Codable, Equatable {
         pagesEmpty: Int = 0,
         pagesAPIError: Int = 0,
         pagesRateLimited: Int = 0,
+        pagesOverLimit: Int = 0,
         refusedPageIndices: [Int] = [],
         pageOCRProviderId: String = "",
         claudeCallCount: Int = 0,
-        claudeUsageByModel: [String: CloudCallBudget.AggregateUsage] = [:],
+        claudeUsageByModel: [String: CloudBudget.AggregateUsage] = [:],
         estimatedCostUSD: Double = 0
     ) {
         self.elapsed = elapsed
@@ -113,6 +116,7 @@ public struct ConversionStats: Sendable, Codable, Equatable {
         self.pagesEmpty = pagesEmpty
         self.pagesAPIError = pagesAPIError
         self.pagesRateLimited = pagesRateLimited
+        self.pagesOverLimit = pagesOverLimit
         self.refusedPageIndices = refusedPageIndices
         self.pageOCRProviderId = pageOCRProviderId
         self.claudeCallCount = claudeCallCount
@@ -125,6 +129,7 @@ public struct ConversionStats: Sendable, Codable, Equatable {
         case pagesTrustedEmbeddedText, pagesReOCRd
         case pagesUsingVisionFallback, pagesUsingTesseractFallback
         case pagesRefused, pagesEmpty, pagesAPIError, pagesRateLimited
+        case pagesOverLimit
         case refusedPageIndices, pageOCRProviderId
         case claudeCallCount, claudeUsageByModel, estimatedCostUSD
     }
@@ -152,10 +157,11 @@ public struct ConversionStats: Sendable, Codable, Equatable {
         // Rate-limit bucket lands 2026-05-17 alongside
         // ClaudeRateLimiter.shared; older queue rows default to 0.
         self.pagesRateLimited = try c.decodeIfPresent(Int.self, forKey: .pagesRateLimited) ?? 0
+        self.pagesOverLimit = try c.decodeIfPresent(Int.self, forKey: .pagesOverLimit) ?? 0
         self.refusedPageIndices = try c.decodeIfPresent([Int].self, forKey: .refusedPageIndices) ?? []
         self.pageOCRProviderId = try c.decodeIfPresent(String.self, forKey: .pageOCRProviderId) ?? ""
         self.claudeCallCount = try c.decode(Int.self, forKey: .claudeCallCount)
-        self.claudeUsageByModel = try c.decode([String: CloudCallBudget.AggregateUsage].self, forKey: .claudeUsageByModel)
+        self.claudeUsageByModel = try c.decode([String: CloudBudget.AggregateUsage].self, forKey: .claudeUsageByModel)
         self.estimatedCostUSD = try c.decode(Double.self, forKey: .estimatedCostUSD)
     }
 
@@ -200,6 +206,9 @@ public struct ConversionStats: Sendable, Codable, Equatable {
         let rateLimitSuffix = pagesRateLimited > 0
             ? " · \(pagesRateLimited) rate-limited"
             : ""
+        let limitSuffix = pagesOverLimit > 0
+            ? " · spending limit reached, \(pagesOverLimit) page\(pagesOverLimit == 1 ? "" : "s") read on this Mac"
+            : ""
         let fallbackSuffix: String
         switch (pagesUsingVisionFallback, pagesUsingTesseractFallback) {
         case (0, 0):
@@ -216,14 +225,14 @@ public struct ConversionStats: Sendable, Codable, Equatable {
                 + fallbackSuffix + rateLimitSuffix
         }
         if claudeCallCount > 0 {
-            return "Claude: \(claudeCallCount) calls (~\(formattedCost))"
-                + refusalSuffix + rateLimitSuffix + fallbackSuffix
+            return "Cloud: \(claudeCallCount) calls (~\(formattedCost))"
+                + refusalSuffix + rateLimitSuffix + limitSuffix + fallbackSuffix
         }
         if pagesTrustedEmbeddedText > 0 && pagesReOCRd > 0 {
-            return "OCR'd \(pagesReOCRd) of \(totalPages) pages (rest trusted embedded text); Claude not invoked"
-                + refusalSuffix + rateLimitSuffix + fallbackSuffix
+            return "OCR'd \(pagesReOCRd) of \(totalPages) pages (rest trusted embedded text); no cloud calls"
+                + refusalSuffix + rateLimitSuffix + limitSuffix + fallbackSuffix
         }
-        return "Claude not invoked" + refusalSuffix + rateLimitSuffix + fallbackSuffix
+        return "No cloud calls" + refusalSuffix + rateLimitSuffix + limitSuffix + fallbackSuffix
     }
 
     /// Formatted cost string with sensible precision: "<$0.01" for
@@ -250,10 +259,12 @@ extension ConversionStats {
         pagesEmpty: Int = 0,
         pagesAPIError: Int = 0,
         pagesRateLimited: Int = 0,
+        pagesOverLimit: Int = 0,
         refusedPageIndices: [Int] = [],
         pageOCRProviderId: String = "",
         claudeCallCount: Int,
-        claudeUsageByModel: [CloudModel: CloudCallBudget.AggregateUsage]
+        claudeUsageByModel: [CloudModel: CloudBudget.AggregateUsage],
+        costUSD: Double
     ) -> ConversionStats {
         // Stringify keys for JSON stability.
         let sources: [String: Int] = Dictionary(
@@ -261,13 +272,9 @@ extension ConversionStats {
                 (Self.sourceKey($0.key), $0.value)
             }
         )
-        let usage: [String: CloudCallBudget.AggregateUsage] = Dictionary(
+        let usage: [String: CloudBudget.AggregateUsage] = Dictionary(
             uniqueKeysWithValues: claudeUsageByModel.map { ($0.key.rawValue, $0.value) }
         )
-        // Cost = sum over models of (model's pricing × accumulated usage).
-        let cost = claudeUsageByModel.reduce(0.0) { acc, kv in
-            acc + kv.key.pricing.cost(for: kv.value.asUsage)
-        }
         return ConversionStats(
             elapsed: elapsed,
             observationsBySource: sources,
@@ -279,11 +286,12 @@ extension ConversionStats {
             pagesEmpty: pagesEmpty,
             pagesAPIError: pagesAPIError,
             pagesRateLimited: pagesRateLimited,
+            pagesOverLimit: pagesOverLimit,
             refusedPageIndices: refusedPageIndices,
             pageOCRProviderId: pageOCRProviderId,
             claudeCallCount: claudeCallCount,
             claudeUsageByModel: usage,
-            estimatedCostUSD: cost
+            estimatedCostUSD: costUSD
         )
     }
 
@@ -292,8 +300,6 @@ extension ConversionStats {
         case .vision:    return "vision"
         case .embedded:  return "embedded"
         case .tesseract: return "tesseract"
-        case .surya:     return "surya"
-        case .claude:    return "claude"
         }
     }
 }

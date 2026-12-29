@@ -127,12 +127,6 @@ final class LibraryChatViewModel: ObservableObject {
         return EmbeddingBackendChoice(rawValue: raw) ?? .appleNL
     }
 
-    private var useEntityRetrieval: Bool {
-        UserDefaults.standard.object(
-            forKey: "humanist.chat.useEntityRetrieval"
-        ) as? Bool ?? true
-    }
-
     private let client: AnthropicAPIClient
     private let ollama: OllamaClient
     private let transcriptURL: URL
@@ -171,22 +165,12 @@ final class LibraryChatViewModel: ObservableObject {
     /// has no reachable race.
     private nonisolated(unsafe) var backendChangeObserver: (any NSObjectProtocol)?
 
-    /// Top-K paragraphs returned by retrieval. User-tunable via
-    /// Settings → AI → Advanced; default 12.
-    private var maxRetrievedParagraphs: Int {
-        let raw = UserDefaults.standard.integer(forKey: "humanist.chat.topK")
-        return raw > 0 ? raw : 12
-    }
-    /// Per-paragraph character cap. User-tunable; default 4000.
-    private var maxParagraphChars: Int {
-        let raw = UserDefaults.standard.integer(forKey: "humanist.chat.maxParaChars")
-        return raw > 0 ? raw : 4_000
-    }
-    /// RRF constant. User-tunable; default 60.
-    private var rrfK: Double {
-        let raw = UserDefaults.standard.integer(forKey: "humanist.chat.rrfK")
-        return raw > 0 ? Double(raw) : HybridRetriever.defaultRRFK
-    }
+    /// Top-K paragraphs returned by retrieval.
+    private let maxRetrievedParagraphs = 12
+    /// Per-paragraph character cap.
+    private let maxParagraphChars = 4_000
+    /// Weight of the ranks when keyword and meaning search are combined.
+    private let rrfK = HybridRetriever.defaultRRFK
     /// Max turns of history forwarded to the model. User-tunable;
     /// default 10. Set to 0 for unbounded (escape hatch). The cap
     /// keeps both cloud token cost and context-window pressure in
@@ -371,7 +355,6 @@ final class LibraryChatViewModel: ObservableObject {
             // Entity + alias boosts. Same gating as the per-book
             // path — when the user disables entity retrieval in
             // Settings, both NER hits and aliases skip.
-            let useEntity = self.useEntityRetrieval
             let entityIndex = self.libraryEntityIndex
             let keywordIndex = self.libraryKeywordIndex
             let topK = self.maxRetrievedParagraphs
@@ -386,16 +369,12 @@ final class LibraryChatViewModel: ObservableObject {
             // off the main actor so the UI stays live; without this
             // the @MainActor Task inherits actor isolation and the
             // search blocks the event loop for the whole pass.
-            let aliases: AliasDictionary = useEntity
-                ? AliasDictionaryStore().read()
-                : .empty
+            let aliases = AliasDictionaryStore().read()
             let hits = await Task.detached(priority: .userInitiated) {
                 () -> [LibraryEmbeddingIndex.Hit] in
-                var entityAnchors = useEntity
-                    ? Self.computeLibraryEntityAnchors(
-                        query: query, entities: entityIndex
-                      )
-                    : []
+                var entityAnchors = Self.computeLibraryEntityAnchors(
+                    query: query, entities: entityIndex
+                )
                 entityAnchors.append(contentsOf: Self.computeLibraryAliasAnchors(
                     query: query, library: library, aliases: aliases
                 ))
@@ -828,7 +807,6 @@ final class LibraryChatViewModel: ObservableObject {
         // Snapshot the state the detached tool-dispatch task will
         // need. Read on @MainActor here so the inner Task.detached
         // closure doesn't have to hop back.
-        let useEntity = self.useEntityRetrieval
         let entityIndex = self.libraryEntityIndex
         let keywordIndex = self.libraryKeywordIndex
         let topKDefault = self.maxRetrievedParagraphs
@@ -938,7 +916,6 @@ final class LibraryChatViewModel: ObservableObject {
                                 library: library,
                                 backend: backend,
                                 registry: registry,
-                                useEntity: useEntity,
                                 entityIndex: entityIndex,
                                 keywordIndex: keywordIndex,
                                 topKDefault: topKDefault,
@@ -1029,7 +1006,6 @@ final class LibraryChatViewModel: ObservableObject {
         library: LibraryEmbeddingIndex,
         backend: any EmbeddingBackend,
         registry: LibraryChatTools.TurnBookRegistry,
-        useEntity: Bool,
         entityIndex: LibraryEntityIndex?,
         keywordIndex: LibraryKeywordIndex?,
         topKDefault: Int,
@@ -1049,16 +1025,12 @@ final class LibraryChatViewModel: ObservableObject {
         guard let vec = await embedQuery(toolQuery, using: backend) else {
             throw LibraryChatToolError.embedFailed
         }
-        let aliases: AliasDictionary = useEntity
-            ? AliasDictionaryStore().read()
-            : .empty
+        let aliases = AliasDictionaryStore().read()
         let hits = await Task.detached(priority: .userInitiated) {
             () -> [LibraryEmbeddingIndex.Hit] in
-            var entityAnchors = useEntity
-                ? Self.computeLibraryEntityAnchors(
-                    query: toolQuery, entities: entityIndex
-                  )
-                : []
+            var entityAnchors = Self.computeLibraryEntityAnchors(
+                query: toolQuery, entities: entityIndex
+            )
             entityAnchors.append(contentsOf: Self.computeLibraryAliasAnchors(
                 query: toolQuery, library: library, aliases: aliases
             ))
@@ -1241,7 +1213,6 @@ final class LibraryChatViewModel: ObservableObject {
         }
         // Snapshot state the agentic loop's tool dispatchers will
         // need — same shape as runCloudSendAgentic.
-        let useEntity = self.useEntityRetrieval
         let entityIndex = self.libraryEntityIndex
         let keywordIndex = self.libraryKeywordIndex
         let topKDefault = self.maxRetrievedParagraphs
@@ -1340,7 +1311,6 @@ final class LibraryChatViewModel: ObservableObject {
                                 library: library,
                                 backend: backend,
                                 registry: registry,
-                                useEntity: useEntity,
                                 entityIndex: entityIndex,
                                 keywordIndex: keywordIndex,
                                 topKDefault: topKDefault,

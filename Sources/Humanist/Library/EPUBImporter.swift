@@ -6,14 +6,6 @@ import Document
 import EPUB
 import Pipeline
 
-// `AISettings` lives in the AI module above; we read the user's
-// `localFeatures` snapshot to decide whether to invoke the AFM
-// metadata extractor + chapter classifier at import time. The
-// classifier consumes a `Chapter` IR (`Document` module) built
-// from each spine resource's XHTML — a minimal sampler suffices
-// since the classifier reads only title + ~200 chars of opening
-// text.
-
 /// R-EPUB-Import. Take existing EPUBs (already-edited books, books
 /// converted from documents the user no longer has, books from other
 /// sources) and bring them into the Humanist library: inject
@@ -32,13 +24,9 @@ import Pipeline
 /// window (or pick one through the menu) and have every book inside
 /// imported in one batch.
 ///
-/// AFM passes: `BookMetadataExtractor` runs on the first ~4KB of
-/// stripped front-matter text and writes title + author back into
-/// `book.metadata` when the on-device model is available + the
-/// `localMetadataExtraction` setting is on. Chapter classification
-/// and the coherence pass require constructing a Chapter IR from
-/// the imported XHTML, which is a follow-up; today they only run
-/// during the PDF conversion path that already has the IR in hand.
+/// Apple's on-device model, where it's available, fills in book details
+/// the EPUB is missing. With "organize books" on in the AI settings it
+/// also labels chapters, picks a genre and lists topics.
 @MainActor
 final class EPUBImporter: ObservableObject {
 
@@ -369,14 +357,7 @@ final class EPUBImporter: ObservableObject {
         _ = ParagraphAnchorInjector.injectAnchors(in: book)
         try Task.checkCancellation()
 
-        // 2.5. Optional AFM metadata pass. Reads the user's
-        // `localMetadataExtraction` toggle off the same AISettings
-        // snapshot the conversion pipeline reads; gated on AFM
-        // availability + a non-stub front-matter. Writes title +
-        // author + year + publisher + ISBN into `book.metadata`;
-        // the saver upserts each `<dc:*>` field on flush. ISBN
-        // adds as a separate `<dc:identifier>` so the package's
-        // unique-identifier stays untouched.
+        // 2.5. Fill in missing book details with the on-device model.
         await runMetadataExtraction(on: book)
         try Task.checkCancellation()
 
@@ -389,22 +370,6 @@ final class EPUBImporter: ObservableObject {
         // `BodyTypeInjector` doc for the conservative posture
         // rationale.
         await runChapterClassification(on: book)
-        try Task.checkCancellation()
-
-        // 2.7. Optional AFM coherence pass. Builds a digest of
-        // every spine resource (title + ~2KB of body text per
-        // chapter), asks AFM for up to 10 recurring-OCR-error
-        // suggestions, filters through the same length-ratio /
-        // occurrence-floor / no-collision guardrails as the
-        // conversion path, then applies surviving rewrites
-        // directly on the XHTML via `XHTMLTextReplacer` — text
-        // nodes only, never tags / attributes / CSS / scripts.
-        // No `Chapter` round-trip, so publisher-specific
-        // formatting that `Chapter` doesn't model survives
-        // intact. Cloud equivalent intentionally not invoked
-        // here — same posture as `runMetadataExtraction`:
-        // imports stay free.
-        await runCoherencePass(on: book)
         try Task.checkCancellation()
 
         // 3. Save dirty resources back into the working directory.
@@ -578,21 +543,9 @@ final class EPUBImporter: ObservableObject {
 
     /// Run on-device metadata extraction over the book's front
     /// matter and fill in the details `book.metadata` is missing.
-    /// Silently skipped when the
-    /// user has the toggle off, when AFM isn't available on this
-    /// device, or when there isn't enough front-matter text to
-    /// extract anything reliably (`BookMetadataExtractor` itself
-    /// gates on ~80 chars minimum).
-    ///
-    /// Only the AFM path runs on import — the conversion pipeline
-    /// has the Claude extractor for cloud mode, but invoking it
-    /// here would mean a Cloud call per import which the user
-    /// didn't opt into. AFM is free + offline, so on-by-default is
-    /// the right shape; the existing `localMetadataExtraction`
-    /// Settings toggle is the off switch.
+    /// Skipped when Apple's model isn't available, or when there is too
+    /// little text at the front to go by. Free, and stays on this Mac.
     private static func runMetadataExtraction(on book: EPUBBook) async {
-        let settings = AISettingsStore().load()
-        guard settings.localFeatures.localMetadataExtraction else { return }
         guard case .available = AppleFoundationModelClient.availability
         else { return }
         let frontMatter = sampleFrontMatterText(from: book)
@@ -689,12 +642,7 @@ final class EPUBImporter: ObservableObject {
         title: String,
         author: String?
     ) async -> BookGenre? {
-        let settings = AISettingsStore().load()
-        // Re-use the chapter-classification toggle — same on-
-        // device cost shape and the user opted into AFM for
-        // similar work. A separate "auto-classify genres" toggle
-        // is a v1.1 if anyone wants finer control.
-        guard settings.localFeatures.localChapterClassification else { return nil }
+        guard AISettingsStore().load().organizeBooks else { return nil }
         guard case .available = AppleFoundationModelClient.availability
         else { return nil }
         let opening = sampleFrontMatterText(from: book)
@@ -720,12 +668,7 @@ final class EPUBImporter: ObservableObject {
         title: String,
         author: String?
     ) async {
-        let settings = AISettingsStore().load()
-        // Reuse the chapter-classification toggle — same on-device
-        // AFM gate, same cost model. A dedicated "extract concepts"
-        // toggle is a v1.1 if anyone wants finer control over which
-        // AFM passes run on import.
-        guard settings.localFeatures.localChapterClassification else { return }
+        guard AISettingsStore().load().organizeBooks else { return }
         guard case .available = AppleFoundationModelClient.availability
         else { return }
         let storeDir = LibraryStore.resolveLibraryStateDirectory()
@@ -757,7 +700,7 @@ final class EPUBImporter: ObservableObject {
     /// `BodyTypeInjector` when the classifier returns one.
     ///
     /// Silently skipped when:
-    ///  * the user's `localChapterClassification` toggle is off;
+    ///  * "organize books" is off in the AI settings;
     ///  * Apple Intelligence isn't available on the device;
     ///  * a resource lacks enough text to classify (no `<h1>`
     ///    title AND empty opening text).
@@ -766,8 +709,7 @@ final class EPUBImporter: ObservableObject {
     /// the classifier declines just leaves that body unlabeled.
     /// One bad chapter doesn't abort the import.
     private static func runChapterClassification(on book: EPUBBook) async {
-        let settings = AISettingsStore().load()
-        guard settings.localFeatures.localChapterClassification else { return }
+        guard AISettingsStore().load().organizeBooks else { return }
         guard case .available = AppleFoundationModelClient.availability
         else { return }
         let classifier = AppleFoundationModelClassifier()
@@ -783,65 +725,6 @@ final class EPUBImporter: ObservableObject {
             let result = BodyTypeInjector.inject(label: label, into: xhtml)
             if result.changed {
                 resource.text = result.xhtml  // marks the resource dirty
-            }
-        }
-    }
-
-    // MARK: - AFM coherence pass
-
-    /// Run the AFM coherence pass over the imported book. Builds a
-    /// digest of every spine resource via `CoherenceDigestSampler`,
-    /// asks `AppleFoundationModelCoherenceAnalyzer` for up to 10
-    /// recurring-OCR-error rewrites, filters them through
-    /// `ClaudeCoherenceAnalyzer.filterByGuardrails` (length-ratio,
-    /// occurrence floor, no-collision), and applies surviving
-    /// rewrites to each resource's XHTML via `XHTMLTextReplacer`.
-    ///
-    /// Silently skipped when:
-    ///  * the user's `localCoherencePass` toggle is off;
-    ///  * Apple Intelligence isn't available on the device;
-    ///  * the digest is too small (analyzer's input floor); or
-    ///  * the analyzer returns no suggestions / none survive the
-    ///    guardrails.
-    ///
-    /// Replacements are XHTML-aware: only character data between
-    /// tags is touched. Tags, attributes, `<script>` / `<style>`
-    /// bodies, comments, CDATA, and PIs pass through byte-
-    /// identical so publisher-specific formatting Humanist's
-    /// `Chapter` IR doesn't model is preserved on the round-trip.
-    private static func runCoherencePass(on book: EPUBBook) async {
-        let settings = AISettingsStore().load()
-        guard settings.localFeatures.localCoherencePass else { return }
-        guard case .available = AppleFoundationModelClient.availability
-        else { return }
-
-        let chapters = CoherenceDigestSampler.sampleChapters(from: book)
-        guard !chapters.isEmpty else { return }
-
-        let analyzer = AppleFoundationModelCoherenceAnalyzer()
-        let raw = await analyzer.analyze(chapters: chapters)
-        guard !raw.isEmpty else { return }
-
-        // The rewrites below reach the whole book, so the check that a
-        // correct spelling isn't already in use must read all of it.
-        let docText = ClaudeCoherenceAnalyzer.docText(
-            for: CoherenceDigestSampler.sampleChapters(from: book, bodyCharCap: .max)
-        )
-        let accepted = ClaudeCoherenceAnalyzer.filterByGuardrails(
-            suggestions: raw, docText: docText
-        )
-        guard !accepted.isEmpty else { return }
-
-        for resourceID in book.spine {
-            guard let resource = book.resourcesByID[resourceID],
-                  resource.isText,
-                  let xhtml = resource.text
-            else { continue }
-            let rewritten = XHTMLTextReplacer.apply(
-                suggestions: accepted, xhtml: xhtml
-            )
-            if rewritten != xhtml {
-                resource.text = rewritten  // marks the resource dirty
             }
         }
     }

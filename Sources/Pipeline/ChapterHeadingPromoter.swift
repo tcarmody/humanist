@@ -4,15 +4,10 @@ import Document
 /// Pattern-based chapter-marker promotion. Runs after typography
 /// normalization and before `ChapterSplitter`.
 ///
-/// Surya's layout model classifies regions visually — chapter
-/// titles set in body-size or small-caps typography (a long-
-/// standing convention in mid-century academic editions, e.g. the
-/// 1978 Roth & Wittich Weber translation) come back as plain
-/// `.text` regions. `RegionAwareReflow` then emits them as
-/// `Block.paragraph`, and `ChapterSplitter` sees zero `Block.heading`
-/// blocks to break on. The documented "one chapter, all blocks"
-/// fallback fires correctly, but the user gets a 1,200-page
-/// single-chapter EPUB.
+/// Chapter titles set in body-size or small-caps type, a long-standing
+/// convention in mid-century academic editions, come back as plain
+/// paragraphs. `ChapterSplitter` then finds no heading to break on, and
+/// a 1,200-page book becomes a single chapter.
 ///
 /// This promoter scans the flat block stream for paragraphs whose
 /// text matches a strong chapter-marker pattern (`CHAPTER 1`,
@@ -252,7 +247,7 @@ public enum ChapterHeadingPromoter {
     /// Heuristic "this short paragraph reads like a chapter title."
     /// Looks for: starts with an uppercase letter or digit, no
     /// mid-text sentence terminator (the heading isn't a multi-
-    /// sentence body fragment Surya mis-classified), and ends on a
+    /// sentence body fragment), and ends on a
     /// final punctuation we tolerate.
     static func looksLikeTitle(_ text: String) -> Bool {
         guard let first = text.first else { return false }

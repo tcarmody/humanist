@@ -79,7 +79,6 @@ final class BookChatViewModel: ObservableObject {
         case idle
         case building
         case ready
-        case disabled    // user picked .bm25 retrieval style
         case failed(String)
     }
 
@@ -269,36 +268,6 @@ final class BookChatViewModel: ObservableObject {
         return raw > 0 ? raw : nil
     }
 
-    /// User's retrieval style. Read per-send so a Settings change
-    /// applies immediately.
-    private var retrievalStyle: HybridRetriever.Style {
-        let raw = UserDefaults.standard.string(
-            forKey: "humanist.chat.retrievalStyle"
-        ) ?? HybridRetriever.Style.hybrid.rawValue
-        return HybridRetriever.Style(rawValue: raw) ?? .hybrid
-    }
-
-    /// Whether structural-query expansion contributes to the RRF
-    /// fusion. Default on. Disabling skips the per-query
-    /// hierarchy boost but doesn't drop the cached hierarchy from
-    /// the sidecar (the TOC preamble in the system prompt always
-    /// runs — that's free).
-    private var useStructuralRetrieval: Bool {
-        UserDefaults.standard.object(
-            forKey: "humanist.chat.useStructuralRetrieval"
-        ) as? Bool ?? true
-    }
-
-    /// Whether entity-match boosting contributes to the RRF fusion.
-    /// Default on. Disabling skips the entity boost on both
-    /// per-book and library scopes; the cached entity index stays
-    /// on disk for when the user re-enables it.
-    private var useEntityRetrieval: Bool {
-        UserDefaults.standard.object(
-            forKey: "humanist.chat.useEntityRetrieval"
-        ) as? Bool ?? true
-    }
-
     /// User's embedding-backend choice. Today only `.appleNL` is
     /// wired; the other choices fall back to `.appleNL` until their
     /// implementations land.
@@ -336,27 +305,15 @@ final class BookChatViewModel: ObservableObject {
     /// questions ("Notebooks 1, 10, 11, 13, 23") to land a few hits
     /// per named chapter while still well under typical context
     /// budgets. Was 12 originally; bumped 2026-05-19 when narrow-
-    /// retrieval was the dominant chat complaint. User-tunable via
-    /// Settings → Chat → Advanced.
-    private var maxRetrievedParagraphs: Int {
-        let raw = UserDefaults.standard.integer(forKey: "humanist.chat.topK")
-        return raw > 0 ? raw : 24
-    }
+    /// retrieval was the dominant chat complaint.
+    private let maxRetrievedParagraphs = 24
     /// Per-paragraph character cap. Trims abnormally long paragraphs
     /// (one of the OCR pipeline's known failure modes — a missed
     /// paragraph break can produce a 10 KB run-on). 4 KB is plenty
-    /// for any well-formed paragraph. User-tunable.
-    private var maxParagraphChars: Int {
-        let raw = UserDefaults.standard.integer(forKey: "humanist.chat.maxParaChars")
-        return raw > 0 ? raw : 4_000
-    }
-    /// RRF constant from Cormack et al. Default 60. User-tunable
-    /// via Settings → AI → Advanced for power users who want to
-    /// shift the balance between top-ranked and middle-ranked hits.
-    private var rrfK: Double {
-        let raw = UserDefaults.standard.integer(forKey: "humanist.chat.rrfK")
-        return raw > 0 ? Double(raw) : HybridRetriever.defaultRRFK
-    }
+    /// for any well-formed paragraph.
+    private let maxParagraphChars = 4_000
+    /// Weight of the ranks when keyword and meaning search are combined.
+    private let rrfK = HybridRetriever.defaultRRFK
     /// Max turns of history forwarded to the model. User-tunable;
     /// default 10. Set to 0 for unbounded (escape hatch). See
     /// `trimChatHistory` for why bounded history matters even with
@@ -392,14 +349,6 @@ final class BookChatViewModel: ObservableObject {
     /// rendering stays per-paragraph capped.
     private static let maxExpansionChars = 30_000
 
-    /// Whole-book mode toggle. When on AND the book's stripped
-    /// text fits under `wholeBookMaxChars`, the send path skips
-    /// retrieval and packages every chapter's full text as
-    /// context. Auto-falls-back to retrieval when the book is
-    /// too large.
-    private var wholeBookMode: Bool {
-        UserDefaults.standard.bool(forKey: "humanist.chat.wholeBookMode")
-    }
     /// Model-memory mode toggle. When on, the system prompt
     /// instructs the model to optionally augment book-grounded
     /// answers with information from its own training data,
@@ -409,12 +358,8 @@ final class BookChatViewModel: ObservableObject {
     private var allowModelMemory: Bool {
         UserDefaults.standard.bool(forKey: "humanist.chat.allowModelMemory")
     }
-    /// Char ceiling for whole-book mode. 150 KB ≈ 30K tokens, well
-    /// inside both Gemma 4 26B (128K) and Claude Sonnet (200K)
-    /// context windows when combined with the system prompt and
-    /// expected reply. Books larger than this fall back to
-    /// retrieval — typical encyclopedias / anthologies / source
-    /// readers will, but a normal 300-page book fits comfortably.
+    /// The longest book, in characters without tags, that is sent whole.
+    /// About 35,000 tokens, or a book of roughly 80 pages.
     private static let wholeBookMaxChars = 150_000
 
     init(book: EPUBBook, epubURL: URL) {
@@ -531,14 +476,14 @@ final class BookChatViewModel: ObservableObject {
         let scope = """
         Retrieval scope: every chapter of this book \
         (\(sections.count) chapter\(sections.count == 1 ? "" : "s")) sent in full. \
-        Whole-book mode is on; no paragraph-level retrieval was applied.
+        No paragraph-level retrieval was applied.
         """
         let body = "Full text of \"\(bookTitle)\":\n\n"
             + sections.joined(separator: "\n\n")
         return scope + "\n\n" + body
     }
 
-    /// Send path for whole-book mode. Skips retrieval; uses
+    /// Send path for a short book sent whole. Skips retrieval; uses
     /// the pre-built context directly. Mirrors the streaming
     /// + draft-message pattern from `sendCurrentBook`'s
     /// retrieval branch but without any per-paragraph hit
@@ -550,18 +495,11 @@ final class BookChatViewModel: ObservableObject {
         let userPrompt = context + "\n\nQuestion: " + query
         let task = Task { [weak self] in
             guard let self else { return }
-            switch chosenBackend {
-            case .cloudHaiku, .cloudSonnet:
-                await self.runCloudSend(
-                    userPrompt: userPrompt,
-                    allowedHits: [],
-                    model: chosenBackend == .cloudSonnet ? .sonnet5_5 : .haiku5_5
-                )
-            case .localOllama:
-                await self.runOllamaSend(
-                    userPrompt: userPrompt, allowedHits: []
-                )
-            }
+            await self.runCloudSend(
+                userPrompt: userPrompt,
+                allowedHits: [],
+                model: chosenBackend == .cloudSonnet ? .sonnet5_5 : .haiku5_5
+            )
         }
         streamTask?.cancel()
         streamTask = task
@@ -570,19 +508,13 @@ final class BookChatViewModel: ObservableObject {
     /// Per-book send path: BM25 + embedding hybrid retrieval scoped
     /// to the open EPUB. Same flow R-Chat-Embeddings shipped.
     private func sendCurrentBook(query: String) async {
-        // Whole-book mode short-circuit. When the user has opted
-        // in AND the book's stripped text fits under the
-        // wholeBookMaxChars ceiling, skip retrieval entirely and
-        // send every chapter as context. Otherwise fall through
-        // to the hybrid retrieval path.
-        if wholeBookMode {
-            if let wholeBookContext = buildWholeBookContext() {
-                await runWholeBookSend(query: query, context: wholeBookContext)
-                return
-            }
-            // Fall through to retrieval when the book exceeds the
-            // size cap. The model never knows the user wanted
-            // whole-book — silently does the more bounded thing.
+        // A cloud model gets all of a short book, so it can reason across
+        // the whole text. Ollama may give a local model a context of only
+        // a few thousand tokens and cut off the rest without saying so,
+        // so local models always get the passages that match.
+        if backend != .localOllama, let context = buildWholeBookContext() {
+            await runWholeBookSend(query: query, context: context)
+            return
         }
 
         if bm25Index == nil {
@@ -595,7 +527,6 @@ final class BookChatViewModel: ObservableObject {
 
         isThinking = true
         let chosenBackend = backend
-        let style = retrievalStyle
         let embeddingIndexSnapshot = embeddingIndex
         let hierarchySnapshot = hierarchyIndex
         let entitySnapshot = entityIndex
@@ -613,7 +544,7 @@ final class BookChatViewModel: ObservableObject {
             let queryForEmbedding: String = priorUserQuery
                 .map { "\($0)\n\n\(query)" } ?? query
             let queryVector: [Float]?
-            if style != .bm25, let index = embeddingIndexSnapshot {
+            if let index = embeddingIndexSnapshot {
                 queryVector = await self.embedQuery(
                     queryForEmbedding, using: index.backend
                 )
@@ -622,31 +553,20 @@ final class BookChatViewModel: ObservableObject {
             }
 
             // Compute hierarchy / entity boost paragraphs from the
-            // query, gated by the user's Settings preferences.
+            // query.
             // Hierarchy: matched chapter nodes expand to every
             // paragraph in that chapter (the embedding index is
             // the source of paragraph identities). Entities:
             // anchors come straight from the entity index.
-            let useStructural = await MainActor.run { self.useStructuralRetrieval }
-            let useEntity = await MainActor.run { self.useEntityRetrieval }
-            let hierarchyMatches = useStructural
-                ? self.computeHierarchyMatches(
-                    query: query,
-                    hierarchy: hierarchySnapshot,
-                    embeddings: embeddingIndexSnapshot
-                  )
-                : []
-            // Alias dictionary is gated by the same toggle as
-            // entity retrieval — both are entity-shaped boosts and
-            // users should be able to flip them together.
-            let aliasDictionary = useEntity
-                ? AliasDictionaryStore().read()
-                : .empty
-            var entityMatches = useEntity
-                ? self.computeEntityMatches(
-                    query: query, entities: entitySnapshot
-                  )
-                : []
+            let hierarchyMatches = self.computeHierarchyMatches(
+                query: query,
+                hierarchy: hierarchySnapshot,
+                embeddings: embeddingIndexSnapshot
+            )
+            let aliasDictionary = AliasDictionaryStore().read()
+            var entityMatches = self.computeEntityMatches(
+                query: query, entities: entitySnapshot
+            )
             entityMatches.append(contentsOf: self.computeAliasMatches(
                 query: query,
                 embeddings: embeddingIndexSnapshot,
@@ -654,20 +574,15 @@ final class BookChatViewModel: ObservableObject {
             ))
 
             var retriever = HybridRetriever(
-                style: style,
                 bm25: bm25,
                 embeddings: embeddingIndexSnapshot,
                 queryVector: queryVector
             )
             retriever.hierarchyMatches = hierarchyMatches
             retriever.entityMatches = entityMatches
-            // Apply user-tuned RRF constant (default 60). The
-            // tunable lives on the instance because Settings can
-            // change it mid-session.
-            retriever.rrfK = await MainActor.run { self.rrfK }
-            let usedParagraphs = (style != .bm25) && (queryVector != nil) && (embeddingIndexSnapshot != nil)
+            let usedParagraphs = (queryVector != nil) && (embeddingIndexSnapshot != nil)
             let topK = usedParagraphs
-                ? await MainActor.run { self.maxRetrievedParagraphs }
+                ? self.maxRetrievedParagraphs
                 : Self.maxRetrievedChapters
             let hits = retriever.search(query: query, topK: topK)
             // Smart chapter-mention expansion. When the query
@@ -698,7 +613,6 @@ final class BookChatViewModel: ObservableObject {
                     embeddings: embeddingIndexSnapshot,
                     hierarchy: hierarchySnapshot,
                     entities: entitySnapshot,
-                    style: style,
                     model: chosenBackend == .cloudSonnet ? .sonnet5_5 : .haiku5_5
                 )
             case .localOllama:
@@ -708,8 +622,7 @@ final class BookChatViewModel: ObservableObject {
                     bm25: bm25,
                     embeddings: embeddingIndexSnapshot,
                     hierarchy: hierarchySnapshot,
-                    entities: entitySnapshot,
-                    style: style
+                    entities: entitySnapshot
                 )
             }
         }
@@ -781,10 +694,7 @@ final class BookChatViewModel: ObservableObject {
             // Library entity boost — when the user named an
             // entity present in the federated index, every
             // paragraph mentioning that entity gets a rank-1 RRF
-            // contribution alongside the cosine hits. Gated by
-            // the same Settings toggle as per-book entity
-            // retrieval.
-            let useEntity = self.useEntityRetrieval
+            // contribution alongside the cosine hits.
             let entityIndex = self.libraryEntityIndex
             let keywordIndex = self.libraryKeywordIndex
             let topK = self.maxRetrievedParagraphs
@@ -792,10 +702,7 @@ final class BookChatViewModel: ObservableObject {
             let excluded = self.excludedLibraryBookURLs
             // Alias dictionary contributes additional anchors via
             // a paragraph-text scan across the federated sources.
-            // Same toggle as the entity boost.
-            let aliasDictionary: AliasDictionary = useEntity
-                ? AliasDictionaryStore().read()
-                : .empty
+            let aliasDictionary = AliasDictionaryStore().read()
             // Heavy retrieval pushed off the main actor — see the
             // parallel comment in `LibraryChatViewModel.send` for
             // the full story. The Task here inherits @MainActor
@@ -803,11 +710,9 @@ final class BookChatViewModel: ObservableObject {
             // search + alias scan blocks the UI on a big library.
             let hits = await Task.detached(priority: .userInitiated) {
                 () -> [LibraryEmbeddingIndex.Hit] in
-                var entityAnchors = useEntity
-                    ? Self.computeLibraryEntityAnchors(
-                        query: query, entities: entityIndex
-                      )
-                    : []
+                var entityAnchors = Self.computeLibraryEntityAnchors(
+                    query: query, entities: entityIndex
+                )
                 entityAnchors.append(contentsOf: Self.computeLibraryAliasAnchors(
                     query: query, library: library, aliases: aliasDictionary
                 ))
@@ -1022,7 +927,6 @@ final class BookChatViewModel: ObservableObject {
         embeddings: BookEmbeddingIndex?,
         hierarchy: BookHierarchyIndex?,
         entities: BookEntityIndex?,
-        style: HybridRetriever.Style,
         model: CloudModel
     ) async {
         defer {
@@ -1116,7 +1020,6 @@ final class BookChatViewModel: ObservableObject {
                                 embeddings: embeddings,
                                 hierarchy: hierarchy,
                                 entities: entities,
-                                style: style,
                                 rrfK: rrfK,
                                 topKDefault: topKDefault,
                                 maxParaChars: maxParaChars
@@ -1177,8 +1080,7 @@ final class BookChatViewModel: ObservableObject {
         bm25: BookKeywordIndex,
         embeddings: BookEmbeddingIndex?,
         hierarchy: BookHierarchyIndex?,
-        entities: BookEntityIndex?,
-        style: HybridRetriever.Style
+        entities: BookEntityIndex?
     ) async {
         defer {
             isThinking = false
@@ -1265,7 +1167,6 @@ final class BookChatViewModel: ObservableObject {
                                 embeddings: embeddings,
                                 hierarchy: hierarchy,
                                 entities: entities,
-                                style: style,
                                 rrfK: rrfK,
                                 topKDefault: topKDefault,
                                 maxParaChars: maxParaChars
@@ -1324,7 +1225,6 @@ final class BookChatViewModel: ObservableObject {
         embeddings: BookEmbeddingIndex?,
         hierarchy: BookHierarchyIndex?,
         entities: BookEntityIndex?,
-        style: HybridRetriever.Style,
         rrfK: Double,
         topKDefault: Int,
         maxParaChars: Int
@@ -1339,7 +1239,7 @@ final class BookChatViewModel: ObservableObject {
         let toolTopK = args.topK ?? topKDefault
 
         let queryVector: [Float]?
-        if style != .bm25, let embeddings {
+        if let embeddings {
             queryVector = await embedQuery(
                 toolQuery, using: embeddings.backend
             )
@@ -1354,7 +1254,6 @@ final class BookChatViewModel: ObservableObject {
             } ?? []
 
         var retriever = HybridRetriever(
-            style: style,
             bm25: bm25,
             embeddings: embeddings,
             queryVector: queryVector
@@ -1699,14 +1598,6 @@ final class BookChatViewModel: ObservableObject {
     /// Spawn the background indexing task. Re-entrant — cancels any
     /// outstanding build first so we don't race two builds.
     private func startEmbeddingBuild() {
-        // Honor user opt-out: if retrieval is BM25-only there's no
-        // point spending the embed budget. The Settings picker can
-        // flip this and a follow-up `bookDidReload` (or app restart)
-        // re-runs the build.
-        if retrievalStyle == .bm25 {
-            embeddingStatus = .disabled
-            return
-        }
         embeddingBuildTask?.cancel()
         embeddingStatus = .building
         let url = epubURL
@@ -2136,7 +2027,6 @@ final class BookChatViewModel: ObservableObject {
             streamTask = nil
         }
         var accumulatedHits: [ResolvedLibraryHit] = initialResolvedHits
-        let useEntity = self.useEntityRetrieval
         let entityIndex = self.libraryEntityIndex
         let keywordIndex = self.libraryKeywordIndex
         let topKDefault = self.maxRetrievedParagraphs
@@ -2226,7 +2116,6 @@ final class BookChatViewModel: ObservableObject {
                                 library: library,
                                 backend: backend,
                                 registry: registry,
-                                useEntity: useEntity,
                                 entityIndex: entityIndex,
                                 keywordIndex: keywordIndex,
                                 topKDefault: topKDefault,
@@ -2311,7 +2200,6 @@ final class BookChatViewModel: ObservableObject {
         library: LibraryEmbeddingIndex,
         backend: any EmbeddingBackend,
         registry: LibraryChatTools.TurnBookRegistry,
-        useEntity: Bool,
         entityIndex: LibraryEntityIndex?,
         keywordIndex: LibraryKeywordIndex?,
         topKDefault: Int,
@@ -2330,16 +2218,12 @@ final class BookChatViewModel: ObservableObject {
         guard let vec = await embedQuery(toolQuery, using: backend) else {
             throw LibraryToolError.embedFailed
         }
-        let aliases: AliasDictionary = useEntity
-            ? AliasDictionaryStore().read()
-            : .empty
+        let aliases = AliasDictionaryStore().read()
         let rawHits = await Task.detached(priority: .userInitiated) {
             () -> [LibraryEmbeddingIndex.Hit] in
-            var entityAnchors = useEntity
-                ? Self.computeLibraryEntityAnchors(
-                    query: toolQuery, entities: entityIndex
-                  )
-                : []
+            var entityAnchors = Self.computeLibraryEntityAnchors(
+                query: toolQuery, entities: entityIndex
+            )
             entityAnchors.append(contentsOf: Self.computeLibraryAliasAnchors(
                 query: toolQuery, library: library, aliases: aliases
             ))
@@ -2529,7 +2413,6 @@ final class BookChatViewModel: ObservableObject {
             streamTask = nil
         }
         var accumulatedHits: [ResolvedLibraryHit] = initialResolvedHits
-        let useEntity = self.useEntityRetrieval
         let entityIndex = self.libraryEntityIndex
         let keywordIndex = self.libraryKeywordIndex
         let topKDefault = self.maxRetrievedParagraphs
@@ -2615,7 +2498,6 @@ final class BookChatViewModel: ObservableObject {
                                 library: library,
                                 backend: backend,
                                 registry: registry,
-                                useEntity: useEntity,
                                 entityIndex: entityIndex,
                                 keywordIndex: keywordIndex,
                                 topKDefault: topKDefault,

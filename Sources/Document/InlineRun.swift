@@ -37,11 +37,9 @@ public struct InlineRun: Sendable, Equatable, Codable {
     /// emit this in `$…$` / `$$…$$` delimiters instead of the
     /// tag-stripped plain-text fallback — academic toolchains
     /// (Pandoc, Obsidian, LaTeX papers) all read this notation
-    /// natively. Populated by `ClaudeMathExtractor` (single Cloud
-    /// call returns both MathML and LaTeX); nil for math captured
-    /// from sources without LaTeX output (Surya inline-`<math>`
-    /// rescues via `InlineMathSplitter`, whole-page Cloud OCR's
-    /// inline `<math>` markup). When nil, writers fall back to
+    /// natively. Nil for math from
+    /// sources without LaTeX, such as the whole-page readers'
+    /// inline `<math>` markup. When nil, writers fall back to
     /// the plain-text `text` field.
     public var latexFallback: String?
 

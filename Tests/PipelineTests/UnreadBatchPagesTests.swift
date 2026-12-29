@@ -4,17 +4,9 @@ import CoreText
 import ZIPFoundation
 @testable import Pipeline
 
-/// Half-price batches must not leave pages blank when the call limit is
-/// smaller than the book.
+/// Half-price batches must not leave pages blank when the book costs
+/// more than its spending limit.
 final class UnreadBatchPagesTests: XCTestCase {
-
-    func test_reserveCalls_grantsWhatIsLeft() async {
-        let budget = CloudCallBudget(cap: 3)
-        let first = await PDFToEPUBPipeline.reserveCalls(for: 2, from: budget)
-        let second = await PDFToEPUBPipeline.reserveCalls(for: 5, from: budget)
-        XCTAssertEqual(first, 2)
-        XCTAssertEqual(second, 1)
-    }
 
     /// With a limit of zero nothing may be sent, so this needs no network.
     func test_pagesOverTheLimit_areReadOnThisMac() async throws {
@@ -33,19 +25,12 @@ final class UnreadBatchPagesTests: XCTestCase {
         let epub = dir.appendingPathComponent("out.epub")
         try writePDF(to: pdf)
 
-        var features = AISettings.CloudFeatures(adaptivePageRouting: false)
-        features.useBatchAPI = true
-        try await PDFToEPUBPipeline(suryaConnection: nil).convert(
+        try await PDFToEPUBPipeline().convert(
             pdfURL: pdf, outputURL: epub,
             options: .init(
-                dpi: 200, processingMode: .cloud, cloudFeatures: features,
-                localFeatures: .init(
-                    localChapterClassification: false,
-                    localMetadataExtraction: false,
-                    localCoherencePass: false,
-                    localPostOCRCleanup: false
-                ),
-                perBookCallCap: 0,
+                dpi: 200, forceOCR: true, processingMode: .cloud,
+                spendingLimit: 0, useBatchAPI: true,
+                organizeBooks: false, readsFrontMatter: false,
                 anthropicAPIKeyProvider: { "sk-test" },
                 geminiAPIKeyProvider: { "test" },
                 pageOCRProvider: provider, useWholePageOCR: true

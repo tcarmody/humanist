@@ -14,8 +14,8 @@ import Foundation
 /// forward-compatible if new cases are added.
 public enum BookConversionType: String, Sendable, Codable,
                                 CaseIterable, Hashable {
-    /// PDF → EPUB via the standard cascade (Vision / Surya /
-    /// Tesseract / optional Claude Sonnet OCR). The default for
+    /// PDF → EPUB via standard reading, Surya 2.5 or a cloud model reading
+    /// whole pages. The default for
     /// modern printed books.
     case print
 

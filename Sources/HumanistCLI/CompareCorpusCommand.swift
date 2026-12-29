@@ -74,9 +74,6 @@ struct CompareCorpusCommand: AsyncParsableCommand {
     @Option(name: .long, help: "Environment variable holding the Gemini API key.")
     var geminiKeyEnv: String = "GEMINI_API_KEY"
 
-    @Option(name: .customLong("landingai-key-env"), help: "Environment variable holding the LandingAI API key.")
-    var landingAIKeyEnv: String = "VISION_AGENT_API_KEY"
-
     func validate() throws {
         if pages != nil, samplePages != nil {
             throw ValidationError("Use either --pages or --sample-pages, not both.")
@@ -317,7 +314,6 @@ struct CompareCorpusCommand: AsyncParsableCommand {
     ) throws -> [OCRBenchmarkMode.Key: String] {
         let variables: [OCRBenchmarkMode.Key: String] = [
             .anthropic: apiKeyEnv, .gemini: geminiKeyEnv,
-            .landingAI: landingAIKeyEnv,
         ]
         let environment = ProcessInfo.processInfo.environment
         let keys = variables.compactMapValues { name in
@@ -462,29 +458,15 @@ struct CompareCorpusCommand: AsyncParsableCommand {
         )
     }
 
-    /// The user's saved AI settings, so features they've enabled in the
-    /// app apply here too. `--private` turns every cloud feature off.
+    /// The user's saved AI settings, so what they chose in the app applies
+    /// here too. `--private` allows no cloud calls.
     private func savedSettingsOptions() -> PDFToEPUBPipeline.Options {
         let stored = AISettingsStore().load()
-        let cloudFeatures = self.private
-            ? AISettings.CloudFeatures(
-                hardRegionOCR: false,
-                tableExtraction: false,
-                postOCRCleanup: false,
-                postOCRCleanupVisionMode: false,
-                semanticClassification: false,
-                tocParsing: false,
-                metadataExtraction: false,
-                coherencePass: false,
-                adaptivePageRouting: true,
-                useBatchAPI: false,
-                parallelPageOCRConcurrency: 1
-            )
-            : stored.cloudFeatures
         return PDFToEPUBPipeline.Options(
             languages: languages.map { BCP47($0) },
             processingMode: self.private ? .privateLocal : stored.processingMode,
-            cloudFeatures: cloudFeatures,
+            spendingLimit: stored.spendingLimit,
+            organizeBooks: stored.organizeBooks,
             anthropicAPIKeyProvider: { [apiKeyEnv] in
                 ProcessInfo.processInfo.environment[apiKeyEnv]
             },

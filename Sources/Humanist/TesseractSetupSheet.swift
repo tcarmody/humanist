@@ -5,15 +5,15 @@ import OCR
 /// Presented from the launcher's "Tesseract not installed" badge
 /// and from the Welcome sheet.
 ///
-/// Two-step flow, mirroring `SuryaSetupSheet`:
+/// Two-step flow:
 ///   1. Homebrew — show the install command for copy/paste if `brew`
 ///      isn't found at the standard locations. We don't run arbitrary
 ///      `curl | sh` programmatically.
 ///   2. Tesseract — runs `brew install tesseract tesseract-lang`
 ///      directly with live streamed output.
 ///
-/// Tesseract is more optional than Surya — the cascade works fine
-/// with just Vision, and Tesseract mostly helps with classical /
+/// Tesseract is optional: Vision alone reads modern books well, and
+/// Tesseract mostly helps with classical /
 /// non-Latin scripts (polytonic Greek, Latin, etc.). The wizard
 /// reflects that: "Skip" is a reasonable default for users who
 /// stick to modern English material.

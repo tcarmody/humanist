@@ -3,11 +3,8 @@ import Foundation
 /// Pinned cloud-LLM model identifier — provider-agnostic. Holds
 /// entries for Anthropic Messages API models (Sonnet / Haiku /
 /// Opus), Google Generative Language API models (Gemini Flash
-/// variants), and synthetic "single-call rate" carriers for
-/// Google Cloud Vision and LandingAI ADE so the per-book
-/// `CloudCallBudget` can attribute cost across every provider.
-/// Previously named `AnthropicModel` from the era when only
-/// Sonnet had pricing tracked.
+/// variants), and services that past conversions used, which are kept so
+/// that the usage recorded then still has a price.
 ///
 /// Use only the exact strings declared here — appending a date suffix
 /// to an alias (e.g. `claude-sonnet-4-6-20251101`) returns a 404 on
@@ -125,8 +122,7 @@ public struct CloudModel: Sendable, Codable, Equatable, Hashable, RawRepresentab
     }
 
     /// Haiku 5.5 — fastest and most cost-effective. Used for the
-    /// text-only Tier 2 features: post-OCR character cleanup,
-    /// semantic chapter classification, TOC parsing, plus the
+    /// text-only features: book details and TOC parsing, plus the
     /// Cloud (Haiku) chat and briefing backends.
     ///
     /// Differences from Haiku 4.5 that callers must respect:
@@ -184,17 +180,11 @@ public struct CloudModel: Sendable, Codable, Equatable, Hashable, RawRepresentab
     public static let gemini25Flash = CloudModel(rawValue: "gemini-2.5-flash")
 
     /// Gemini 3 Flash preview — Pro-tier reasoning at Flash latency.
-    /// Preview status (May 2026); model id carries the `-preview`
-    /// suffix and can change shape on short notice. ~25-67% more
-    /// expensive than 3.5 Flash-Lite; we pin `thinking_level: minimal`
-    /// for OCR to keep output tokens bounded. Google now calls it
-    /// legacy and suggests a newer Flash, with no shutdown date set.
+    /// No longer called; kept for usage recorded by past conversions.
     public static let gemini3FlashPreview = CloudModel(rawValue: "gemini-3-flash-preview")
 
     /// Gemini Helium — Google's fast general model (GA December 2026).
-    /// The API id has no version number. Accepts `thinking_level:
-    /// minimal`, which we pin for OCR because its default is `high`
-    /// (Gemini 3.8 Flash and Gemini Hydrogen reject `minimal`).
+    /// No longer called; kept for usage recorded by past conversions.
     public static let geminiHelium = CloudModel(rawValue: "gemini-helium")
 
     /// Gemini 3.5 Flash — deprecated by Google on 2026-10-08, which
@@ -203,27 +193,18 @@ public struct CloudModel: Sendable, Codable, Equatable, Hashable, RawRepresentab
     public static let gemini35Flash = CloudModel(rawValue: "gemini-3.5-flash")
 
     /// Google Cloud Vision API DOCUMENT_TEXT_DETECTION — classical OCR
-    /// (not an LLM). Tracked here so `CloudCallBudget.recordUsage`
-    /// can attribute the per-page cost; pricing is fixed per request,
-    /// so input/output tokens are repurposed: `inputTokens = 0`,
-    /// `outputTokens = 1` per page → multiplied by the per-image rate.
+    /// (not an LLM), priced as one output token per page. No longer
+    /// called; kept for usage recorded by past conversions.
     public static let googleDocumentOCR = CloudModel(rawValue: "google-document-ocr")
 
-    /// LandingAI ADE Gen2 parse (`POST /v2/parse`) on DPT-3 Pro — cloud
-    /// document-OCR alternative to Cloud Vision, a table extractor, and
-    /// a whole-page OCR provider. DPT-3 bills in credits ($1 = 100
-    /// credits): 1 credit per page + 0.5 credits per 1,000 output
-    /// characters on the sync (priority) tier, rounded up to 0.1
-    /// credit. The response reports the exact charge in
-    /// `metadata.billing.total_credits`; callers record it as one
-    /// synthetic output token per tenth of a credit ($0.001), so a
-    /// typical ~3,000-character page (2.5 credits) records 25 tokens.
+    /// LandingAI ADE on DPT-3 Pro, priced as one output token per tenth
+    /// of a credit ($0.001). No longer called; kept for usage recorded by
+    /// past conversions.
     public static let landingAIDPT3Pro = CloudModel(rawValue: "landingai-dpt-3-pro")
 
     /// LandingAI ADE Gen1 parse (`/v1/ade/parse`, DPT-2) — previous
     /// endpoint, flat 3 credits ($0.03) per call carried as one
-    /// synthetic output token. Kept so persisted usage keyed on it
-    /// still prices correctly; new calls record `landingAIDPT3Pro`.
+    /// synthetic output token.
     public static let landingAIDocumentExtraction = CloudModel(rawValue: "landingai-ade-parse")
 
     /// Per-million-token pricing in USD. Used by `ConversionStats` to

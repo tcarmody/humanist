@@ -2,7 +2,7 @@ import SwiftUI
 import AI
 
 /// Step-by-step wizard for installing Ollama and pulling a local
-/// chat model. Mirrors the Surya / Tesseract setup wizards.
+/// chat model. Mirrors the Tesseract setup wizard.
 ///
 /// Three-step flow:
 ///   1. Ollama installed — detect the binary or the .app. If

@@ -1,12 +1,10 @@
 import XCTest
 import Document
-import Layout
 import OCR
 import PDFIngest
 @testable import Pipeline
 
-/// Pictures on pages that have no layout regions, which is every page
-/// when the older Surya isn't installed.
+/// Where pictures go in the text, and which ones are kept.
 final class FiguresWithoutLayoutTests: XCTestCase {
 
     func test_pictureGoesBetweenTheParagraphsAroundIt() {
@@ -15,15 +13,6 @@ final class FiguresWithoutLayoutTests: XCTestCase {
             "The harbour as it stood.", "fig-00000: figure", "Boats came in at noon.",
         ])
         XCTAssertEqual(out.figureAssets.map(\.id), ["fig-00000"])
-    }
-
-    func test_descriptionReachesTheBook() {
-        let key = CaptionAssociator.PageRegionKey(pageIndex: 0, regionIndex: 0)
-        let out = reflow(figures: [figure(y: 0.4)], diagrams: [
-            key: DiagramExtractionResult(altText: "A harbour wall"),
-        ])
-        XCTAssertTrue(summary(out.blocks).contains("fig-00000: A harbour wall"))
-        XCTAssertEqual(out.figureMetadata["fig-00000"]?.altText, "A harbour wall")
     }
 
     func test_pictureOfATableIsLeftOut() {
@@ -41,7 +30,7 @@ final class FiguresWithoutLayoutTests: XCTestCase {
 
     func test_placedPictureIsFoundOnAPageWithTrustedText() throws {
         let pdf = try load([CGRect(x: 100, y: 300, width: 200, height: 200)])
-        let figures = try PDFToEPUBPipeline(suryaConnection: nil)
+        let figures = try PDFToEPUBPipeline()
             .trustedPageFigures(pdf: pdf, pageIndex: 0, options: .init(dpi: 72))
         XCTAssertEqual(figures.count, 1)
         XCTAssertEqual(figures[0].regionBox.midY, 400.0 / 792, accuracy: 0.01)
@@ -52,7 +41,7 @@ final class FiguresWithoutLayoutTests: XCTestCase {
             CGRect(x: 0, y: CGFloat($0) * 132, width: 612, height: 132)
         }
         XCTAssertTrue(
-            PDFToEPUBPipeline(suryaConnection: nil)
+            PDFToEPUBPipeline()
                 .placedPictures(in: try load(strips), pageIndex: 0).isEmpty
         )
     }
@@ -61,7 +50,6 @@ final class FiguresWithoutLayoutTests: XCTestCase {
 
     private func reflow(
         figures: [FigureExtractor.ExtractedFigure],
-        diagrams: [CaptionAssociator.PageRegionKey: DiagramExtractionResult] = [:],
         tables: [PageTable] = []
     ) -> PDFToEPUBPipeline.ReflowOutput {
         PDFToEPUBPipeline.reflow(
@@ -73,7 +61,7 @@ final class FiguresWithoutLayoutTests: XCTestCase {
                 ],
                 tables: tables
             )],
-            figureExtractions: [0: figures], diagramExtractions: diagrams
+            figureExtractions: [0: figures]
         )
     }
 
@@ -86,10 +74,9 @@ final class FiguresWithoutLayoutTests: XCTestCase {
 
     private func figure(y: CGFloat) -> FigureExtractor.ExtractedFigure {
         .init(
-            pageIndex: 0, regionIndex: 0, data: Data([1]), mediaType: "image/png",
+            pageIndex: 0, data: Data([1]), mediaType: "image/png",
             intrinsicSize: CGSize(width: 10, height: 10),
-            regionBox: CGRect(x: 0.2, y: y, width: 0.6, height: 0.2),
-            regionKind: .picture
+            regionBox: CGRect(x: 0.2, y: y, width: 0.6, height: 0.2)
         )
     }
 

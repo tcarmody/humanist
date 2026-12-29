@@ -7,17 +7,11 @@ import Foundation
 /// JSONL result file, dispatch each line back to the matching
 /// caller via `customId`.
 ///
-/// Use cases:
-///   * **Whole-page Sonnet OCR** — tens to hundreds of pages per
-///     book. Largest cost line item; biggest absolute savings.
-///   * **Hard-region OCR** — variable count, but single books can
-///     fire 50-200 calls in scanned-Greek territory.
-///   * **Post-OCR Haiku cleanup** — when triggered widely on a
-///     scanned book.
+/// Used for whole-page reading: tens to hundreds of pages per book, and
+/// nearly all of what a book costs.
 ///
 /// Doesn't apply to one-call-per-book features (TOC parsing,
-/// chapter classification, metadata extraction, coherence pass)
-/// — those don't have anything to batch.
+/// metadata extraction) — those don't have anything to batch.
 ///
 /// The transport layer is shared with `AnthropicAPIClient` via
 /// the `AnthropicTransport` protocol so swapping URLSession for

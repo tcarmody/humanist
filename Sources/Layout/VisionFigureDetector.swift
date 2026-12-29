@@ -3,27 +3,13 @@ import CoreGraphics
 import Vision
 import OCR
 
-/// Apple Vision-backed figure detector. Stand-in for Surya's
-/// `.picture` region detection when (a) Surya isn't installed and
-/// (b) the PDF doesn't carry image XObjects we can extract directly.
-/// Uses `VNGenerateObjectnessBasedSaliencyImageRequest`, which returns
-/// the bounding boxes of the most object-like regions on a page — a
-/// reasonable proxy for "this looks like a figure, not body text" on
-/// scanned material.
+/// Finds pictures on scanned pages with Apple Vision's saliency request,
+/// which returns the most object-like parts of an image. Used when the
+/// PDF doesn't place any pictures itself.
 ///
-/// Quality bounds: Vision's saliency model wasn't trained on document
-/// layouts, so it will:
-///   * Miss small figures (decorative spot illustrations) below the
-///     saliency threshold.
-///   * Trip on drop caps, large page-numbering ornaments, fancy
-///     chapter-heading typography.
-///   * Provide no `.formula` / `.table` distinction — every
-///     detection is treated as a `.picture` region.
-///
-/// Despite the gaps, "some figures" is better than "no figures" on
-/// scanned books with substantial illustrations when Surya isn't
-/// available. The pipeline only consults this detector after both
-/// the PDF-XObject path and Surya have come back empty.
+/// Vision's model wasn't trained on book pages, so it misses small
+/// decorations and picks up drop caps, headings and pieces of text. The
+/// checks in `detect` keep the text out.
 public struct VisionFigureDetector: Sendable {
 
     public init() {}
@@ -54,14 +40,12 @@ public struct VisionFigureDetector: Sendable {
     public static let maxTextObservationsInside: Int = 8
 
     /// Run Vision saliency on `pageImage`, filter against
-    /// `textObservations`, and return picture-region bboxes in
+    /// `textObservations`, and return picture boxes in
     /// Vision-normalized coordinates (origin bottom-left, [0,1]).
-    /// `kind` is always `.picture` — Vision can't distinguish
-    /// pictures from formulas or tables.
     public func detect(
         pageImage: CGImage,
         textObservations: [OCR.TextObservation]
-    ) async -> [LayoutRegion] {
+    ) async -> [CGRect] {
         // Vision request + handler aren't Sendable, so we hop to a
         // background queue via a checked continuation rather than
         // `Task.detached`. The request body stays self-contained
@@ -92,11 +76,11 @@ public struct VisionFigureDetector: Sendable {
             sum + (obs.box.width * obs.box.height)
         }
 
-        var regions: [LayoutRegion] = []
+        var pictures: [CGRect] = []
         // Vision returns boundingBox in normalized image coordinates
         // (origin bottom-left, [0,1]) — same convention the rest of
         // the pipeline uses. No translation needed.
-        for (idx, salient) in salientObjects.enumerated() {
+        for salient in salientObjects {
             let box = salient.boundingBox
             let coverage = box.width * box.height
             guard coverage >= Self.minPageCoverage else { continue }
@@ -130,14 +114,9 @@ public struct VisionFigureDetector: Sendable {
             guard Self.holdsPicture(box, page: page, text: textBoxes)
             else { continue }
 
-            regions.append(LayoutRegion(
-                kind: .picture,
-                box: box,
-                readingOrder: idx,
-                confidence: Double(salient.confidence)
-            ))
+            pictures.append(box)
         }
-        return regions
+        return pictures
     }
 
     // MARK: - Telling a picture from a piece of text

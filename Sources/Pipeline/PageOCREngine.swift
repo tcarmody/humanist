@@ -34,12 +34,11 @@ public protocol PageOCREngine: Sendable {
     /// `.apiError` for anything unrecognized.
     func classify(error: any Error) -> ProviderStatus
 
-    /// Pages to read at once, when the engine and not the user's cloud
-    /// setting decides it. Nil by default.
+    /// Pages to read at once. Nil for the usual number.
     var concurrentPages: Int? { get }
 
-    /// True when results say where the page's pictures are, so no
-    /// separate layout pass is needed. False by default.
+    /// True when results say where the page's pictures are, so they
+    /// need not be looked for in the PDF. False by default.
     var findsPictures: Bool { get }
 }
 
@@ -83,9 +82,7 @@ public enum ProviderStatus: String, Sendable, Equatable, Codable {
     /// upstream prevention; this enum value is the signal when
     /// the limiter didn't fully prevent it.
     case rateLimited
-    /// Per-book Claude call budget exhausted before this page got a
-    /// turn. Tracked separately so the user can distinguish "policy
-    /// refused" from "we capped you."
+    /// The book reached its spending limit before this page's turn.
     case budgetExhausted
     /// E-Routing trust verdict skipped the call entirely — embedded
     /// PDF text was good enough to use. Page contributes to the EPUB

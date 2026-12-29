@@ -1,15 +1,10 @@
 import Foundation
-import CoreGraphics
 import Document
-import Layout
-import OCR
 
-/// Per-page footnote detection + inline noteref linking.
+/// Links marks in the text to the notes of the same page.
 ///
-/// Surya layout already classifies the *region* of footnotes; this
-/// type (a) parses each footnote region into a `(marker, body)` pair
-/// and (b) splices `<a epub:type="noteref">` runs into body paragraphs
-/// where the same marker appears attached to a word.
+/// `PageNotes` finds the notes. This type splits a note into its mark and
+/// body, and turns the same mark after a word into a link to it.
 ///
 /// Precision over recall, deliberately:
 ///   * markers are matched only against the markers parsed from
@@ -17,58 +12,14 @@ import OCR
 ///     section numbers) stay plain text;
 ///   * the inline match requires the marker to be glued to a
 ///     letter/punctuation on the left and followed by whitespace or
-///     punctuation on the right — "page 11" doesn't match marker 11;
-///   * footnote regions whose leading marker can't be parsed are
-///     dropped (better silent loss than an invisible aside).
+///     punctuation on the right — "page 11" doesn't match marker 11.
 enum FootnoteLinker {
-
-    /// Region kinds we treat as footnote bodies.
-    static let footnoteKinds: Set<LayoutRegion.Kind> = [.footnote]
-
-    /// Bbox inflation for matching observations to footnote regions
-    /// (matches `RegionAwareReflow.regionInflation`).
-    static let regionInflation: CGFloat = 0.005
 
     /// One parsed footnote awaiting EPUB emission.
     struct Parsed: Sendable, Equatable {
         let marker: String
         let body: String
         let id: String           // "fn-p{page}-{marker}"
-    }
-
-    /// Parse all footnote regions on a page.
-    static func parseFootnotes(
-        pageIndex: Int,
-        observations: [TextObservation],
-        regions: [LayoutRegion]
-    ) -> [Parsed] {
-        var out: [Parsed] = []
-        var seenMarkers = Set<String>()
-        for region in regions where footnoteKinds.contains(region.kind) {
-            let inflated = region.box.insetBy(dx: -regionInflation, dy: -regionInflation)
-            let inRegion = observations.filter { obs in
-                inflated.contains(CGPoint(x: obs.box.midX, y: obs.box.midY))
-            }
-            guard !inRegion.isEmpty else { continue }
-            let sorted = inRegion.sorted { a, b in
-                if abs(a.box.midY - b.box.midY) > 0.005 { return a.box.midY > b.box.midY }
-                return a.box.minX < b.box.minX
-            }
-            let joined = joinWithDehyphenation(sorted.map(\.text))
-            guard let (marker, body) = splitMarkerAndBody(joined) else { continue }
-            // Numbered footnotes generally don't repeat per page, but
-            // OCR sometimes splits one footnote across two regions and
-            // both regions parse the same marker. Skip duplicates;
-            // first one wins.
-            if seenMarkers.contains(marker) { continue }
-            seenMarkers.insert(marker)
-            out.append(Parsed(
-                marker: marker,
-                body: body,
-                id: "fn-p\(pageIndex)-\(marker)"
-            ))
-        }
-        return out
     }
 
     /// Splice noteref runs into a paragraph string. Returns the original
@@ -81,15 +32,7 @@ enum FootnoteLinker {
         isBold: Bool = false
     ) -> [InlineRun] {
         guard !footnotes.isEmpty, !text.isEmpty else {
-            // No footnotes / empty text → no splice work needed, but
-            // still hand to the math splitter so a paragraph with
-            // inline `<math>…</math>` markup but no footnote markers
-            // still gets the markup expanded into rawXHTML runs.
-            // Without this the early-return shortcut bypassed the
-            // splitter on every footnote-free page (i.e. most of them).
-            return InlineMathSplitter.split(
-                [InlineRun(text, isItalic: isItalic, isBold: isBold)]
-            )
+            return [InlineRun(text, isItalic: isItalic, isBold: isBold)]
         }
         // Match longer markers first so "11" wins over "1" when both
         // exist on a page.
@@ -136,15 +79,9 @@ enum FootnoteLinker {
                 isItalic: isItalic, isBold: isBold
             ))
         }
-        let base = runs.isEmpty
+        return runs.isEmpty
             ? [InlineRun(text, isItalic: isItalic, isBold: isBold)]
             : runs
-        // Surya (and any other math-aware OCR engine) embeds inline
-        // `<math>…</math>` markup in its recognized text. Expand any
-        // such spans into proper rawXHTML runs before the writer
-        // ever sees them; otherwise they get XML-escaped and the
-        // reader sees literal `&lt;math&gt;` in place of the math.
-        return InlineMathSplitter.split(base)
     }
 
     /// Link the marks in a paragraph or heading to `notes`, and add the
@@ -179,14 +116,11 @@ enum FootnoteLinker {
     }
 
     /// Build chapter-level Footnote values from per-page Parsed lists.
-    /// Footnote bodies go through the same math-markup splitter as
-    /// body paragraphs — an inline `<math>w_m</math>` in a footnote
-    /// body must round-trip as MathML, not as literal escaped text.
     static func footnotesForChapter(_ parsed: [Parsed]) -> [Footnote] {
         parsed.map { p in
             Footnote(
                 id: p.id, marker: p.marker,
-                runs: InlineMathSplitter.split([InlineRun(p.body)])
+                runs: [InlineRun(p.body)]
             )
         }
     }
@@ -340,16 +274,5 @@ enum FootnoteLinker {
             search = text.index(after: r.lowerBound)
         }
         return nil
-    }
-
-    // MARK: - shared helpers
-
-    private static func joinWithDehyphenation(_ lines: [String]) -> String {
-        guard let first = lines.first else { return "" }
-        var acc = first.trimmingCharacters(in: .whitespaces)
-        for next in lines.dropFirst() {
-            acc = Dehyphenation.join(acc, next)
-        }
-        return acc
     }
 }

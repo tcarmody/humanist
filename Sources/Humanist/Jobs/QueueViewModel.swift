@@ -45,23 +45,11 @@ final class QueueViewModel: ObservableObject {
     ]
 
     @Published var selectedLanguageIds: Set<String> = ["en"]
-    /// "Use Surya OCR (local-only, slower)" toggle in the launcher.
-    /// Forces Surya to run OCR on every region, bypassing the
-    /// per-region cascade. Was previously called `useHighAccuracyOCR`
-    /// — renamed to make the engine explicit now that there's also
-    /// a Cloud-enhanced toggle.
-    @Published var useSuryaOCR: Bool = false
     /// Read whole pages with Surya 2.5. Per session, like the cloud
     /// engines. The OCR Engine menu keeps it apart from them.
     @Published var useSurya2: Bool = false
-    /// "Claude OCR ($$$)" toggle. Drives the end-to-end page-OCR
-    /// path: one Sonnet call per page in, structured XHTML →
-    /// `[Block]` out. Bypasses the Vision / Surya / Tesseract
-    /// cascade entirely; Surya layout still runs for figures /
-    /// tables. Only fires when the conversion is in Cloud mode
-    /// with a configured API key — the toggle is allowed to be on
-    /// in any mode but produces no Sonnet calls when those gates
-    /// aren't met.
+    /// Read whole pages with a cloud model, one call per page. Only
+    /// takes effect in Cloud mode with an API key.
     @Published var useWholePageOCR: Bool = false
     /// E-Vision-Modes / Manuscript track. When true, page OCR
     /// routes to Claude Opus 5.6 with a hand-family-specific
@@ -91,14 +79,8 @@ final class QueueViewModel: ObservableObject {
     /// Promoted from Settings to a launcher toggle since it's
     /// inherently per-conversion (some PDFs need it; most don't).
     @Published var forceOCR: Bool = false
-    /// "Private Mode" override. When true, queueing a conversion
-    /// disables every cloud feature for that job regardless of the
-    /// global Settings — `cloudFeatures` is forced to all-off and
-    /// the API-key provider returns nil in `JobRunner`. Useful for
-    /// one-off privacy-sensitive runs without flipping global
-    /// settings. Per-conversion: snapshotted into `Job.options` at
-    /// enqueue time so a mid-batch toggle doesn't retroactively
-    /// affect already-queued jobs.
+    /// Convert the next books without any cloud calls, whatever the AI
+    /// settings say. Copied into each job when it is added.
     @Published var privateMode: Bool = false
     /// "Save log" toggle. When on, the pipeline keeps the staging
     /// directory after a successful conversion and writes a
@@ -145,11 +127,8 @@ final class QueueViewModel: ObservableObject {
     /// gates so books that auto-detection misses still get paired
     /// page-by-page. Per-session, not persisted to Settings.
     @Published var forceBilingualFacingPage: Bool = false
-    /// Whether jobs enqueued from this launcher session use the
-    /// Anthropic Batch API. Seeded from Settings → AI → Throughput
-    /// at init; flipping the launcher toggle overrides for the
-    /// session but doesn't write back to Settings. Same convention
-    /// as `useSuryaOCR` / `forceOCR` / `useWholePageOCR`.
+    /// Send the pages of the next books as one half-price batch. Off at
+    /// every launch, because a batch can take hours.
     @Published var useBatchAPI: Bool = false
 
     let store: JobStore
@@ -168,9 +147,6 @@ final class QueueViewModel: ObservableObject {
     /// (Gemini) key. Hides the "Gemini OCR — Typeset" entry when
     /// missing.
     @Published var hasGeminiKey: Bool = false
-    /// Same posture as `hasAnthropicKey`, for the LandingAI ADE
-    /// key. Hides the "LandingAI OCR — Typeset" entry when missing.
-    @Published var hasLandingAIKey: Bool = false
 
     init(store: JobStore, runner: JobRunner) {
         self.store = store
@@ -178,7 +154,6 @@ final class QueueViewModel: ObservableObject {
         self.tesseractAvailable = (TesseractOCREngine.detect() != nil)
         self.hasAnthropicKey = AnthropicAPIKeyStore().hasKey
         self.hasGeminiKey = GeminiAPIKeyStore().hasKey
-        self.hasLandingAIKey = LandingAIAPIKeyStore().hasKey
         // Seed the launcher's per-conversion toggles from Settings
         // → Conversion → Defaults. Per-session overrides made in
         // the launcher UI don't persist back; the next launch
@@ -187,7 +162,6 @@ final class QueueViewModel: ObservableObject {
         // mental model that a per-job tweak shouldn't quietly
         // mutate their long-term preferences.
         let defaults = ConversionDefaults.current()
-        self.useSuryaOCR = defaults.useSuryaOCR
         self.useWholePageOCR = defaults.useWholePageOCR
         self.forceOCR = defaults.forceOCR
         self.privateMode = defaults.privateMode
@@ -195,11 +169,6 @@ final class QueueViewModel: ObservableObject {
         self.emitSiblingTextOutputs = defaults.emitSiblingTextOutputs
         self.emitSiblingDocuments = defaults.emitSiblingDocuments
         self.emitSearchablePDF = defaults.emitSearchablePDF
-        // Seed Batch API toggle from the AI settings' throughput
-        // default. The launcher's per-session flip doesn't write
-        // back — Settings remains the durable preference.
-        self.useBatchAPI = AISettingsStore().load()
-            .cloudFeatures.useBatchAPI
         // If a previous session left work in the queue, pick it up
         // automatically on launch.
         if store.hasPendingWork {
@@ -226,10 +195,8 @@ final class QueueViewModel: ObservableObject {
     func refreshAPIKeyAvailability() {
         let anthropic = AnthropicAPIKeyStore().hasKey
         let gemini = GeminiAPIKeyStore().hasKey
-        let landingAI = LandingAIAPIKeyStore().hasKey
         if anthropic != hasAnthropicKey { hasAnthropicKey = anthropic }
         if gemini != hasGeminiKey { hasGeminiKey = gemini }
-        if landingAI != hasLandingAIKey { hasLandingAIKey = landingAI }
         if useManuscriptMode && !anthropic {
             useManuscriptMode = false
         }
@@ -237,24 +204,18 @@ final class QueueViewModel: ObservableObject {
             useEarlyPrintMode = false
         }
         if useWholePageOCR {
-            switch pageOCRProvider {
-            case .gemini35FlashLite, .gemini3FlashPreview, .geminiHelium:
-                if !gemini {
-                    useWholePageOCR = false
-                    pageOCRProvider = nil
-                }
-            case .landingAI:
-                if !landingAI {
-                    useWholePageOCR = false
-                    pageOCRProvider = nil
-                }
-            case .claude, nil:
-                if !anthropic {
-                    useWholePageOCR = false
-                    pageOCRProvider = nil
-                }
+            let hasKey = pageReader == .claude ? anthropic : gemini
+            if !hasKey {
+                useWholePageOCR = false
+                pageOCRProvider = nil
             }
         }
+    }
+
+    /// The cloud reader the next books will use: this session's pick, or
+    /// the one in Settings.
+    var pageReader: PageOCRProvider {
+        pageOCRProvider ?? AISettingsStore().load().pageOCRProvider
     }
 
     func isLanguageSelected(_ language: BCP47) -> Bool {
@@ -339,7 +300,6 @@ final class QueueViewModel: ObservableObject {
             outputURL: outputURL,
             options: ConversionOptions(
                 languages: selectedLanguages.map { $0.rawValue },
-                useSuryaOCR: useSuryaOCR,
                 useSurya2: useSurya2,
                 useWholePageOCR: useWholePageOCR,
                 useManuscriptMode: useManuscriptMode,
@@ -362,56 +322,29 @@ final class QueueViewModel: ObservableObject {
             status: .profiling
         )
         store.add(job)
-        let suryaOn = useSuryaOCR || useSurya2
-        let privateOn = privateMode
-        // Phase 4c: surface the page-OCR pricing in the pre-flight
-        // estimate. Same gates the runner applies — the user toggle
-        // OR the hidden UserDefault dev knob.
-        let pageOCROn = !privateOn && !useSurya2 && (
-            useWholePageOCR
-            || UserDefaults.standard.bool(forKey: "humanist.useWholePageOCR")
-        )
+        let options = job.options
         // Strong capture of `runner` (was `weak runner`): the
         // Task isn't retained by anything, so there's no cycle to
         // break, and Swift 6 strict mode flagged the weak-captured
         // var as unsafe to read across the MainActor.run boundary.
         Task.detached(priority: .userInitiated) { [store, runner] in
             let profile = DocumentProfiler.profile(pdfURL: url)
-            // Compute the Cloud-mode cost estimate + content/config
-            // warnings from the profile + the user's current AI
-            // settings. Cheap (no I/O); the keychain read for
-            // `hasAPIKey` runs once in this detached Task so we don't
-            // hop main-thread for it later. Private Mode forces
-            // `.empty` since no Claude calls will be made regardless
-            // of the global cloud-feature toggles.
             let aiSettings = AISettingsStore().load()
-            let estimate: CostEstimator.Estimate
-            if privateOn {
-                estimate = .empty
-            } else if aiSettings.processingMode == .cloud {
-                estimate = CostEstimator.estimate(
-                    profile: profile,
-                    cloudFeatures: aiSettings.cloudFeatures,
-                    perBookCallCap: aiSettings.perBookCallCap,
-                    useWholePageOCR: pageOCROn,
-                    pageOCRProvider: aiSettings.pageOCRProvider
-                )
-            } else {
-                estimate = .empty
-            }
-            let hasAPIKey = AnthropicAPIKeyStore().hasKey
-            let hasGeminiKey = GeminiAPIKeyStore().hasKey
-            let suryaAvailable = SuryaConnection.detect() != nil
+            let estimate = Self.costEstimate(
+                profile: profile, options: options, settings: aiSettings
+            )
             let warnings = ProfileWarningEvaluator.evaluate(
                 ProfileWarningInputs(
                     profile: profile,
-                    useHighAccuracyOCR: suryaOn,
-                    useWholePageOCR: pageOCROn,
-                    processingMode: aiSettings.processingMode,
-                    cloudFeatures: aiSettings.cloudFeatures,
-                    hasAPIKey: hasAPIKey,
-                    hasGeminiKey: hasGeminiKey,
-                    suryaAvailable: suryaAvailable,
+                    useSurya2: options.useSurya2,
+                    useWholePageOCR: Self.pageModel(
+                        options: options, settings: aiSettings
+                    ) != nil,
+                    processingMode: options.privateMode
+                        ? .privateLocal : aiSettings.processingMode,
+                    hasAPIKey: AnthropicAPIKeyStore().hasKey,
+                    hasGeminiKey: GeminiAPIKeyStore().hasKey,
+                    surya2Available: Surya2Installation.detect() != nil,
                     pickerSupportedLanguages: Self.supportedLanguages.map(\.id)
                 )
             )
@@ -460,24 +393,43 @@ final class QueueViewModel: ObservableObject {
               job.status == .queued || job.status == .profiling,
               let profile = job.profile
         else { return }
-        let aiSettings = AISettingsStore().load()
-        let estimate: CostEstimator.Estimate
-        if job.options.privateMode
-            || aiSettings.processingMode != .cloud {
-            estimate = .empty
-        } else {
-            estimate = CostEstimator.estimate(
-                profile: profile,
-                cloudFeatures: aiSettings.cloudFeatures,
-                perBookCallCap: aiSettings.perBookCallCap,
-                useWholePageOCR: job.options.useWholePageOCR,
-                pageOCRProvider: job.options.pageOCRProvider
-                    ?? aiSettings.pageOCRProvider
-            )
-        }
+        let estimate = Self.costEstimate(
+            profile: profile, options: job.options,
+            settings: AISettingsStore().load()
+        )
         store.update(id) { mutable in
             mutable.costEstimate = estimate
         }
+    }
+
+    /// The cloud model that will read this job's pages, or nil when they
+    /// are read on this Mac.
+    nonisolated static func pageModel(
+        options: ConversionOptions, settings: AISettings
+    ) -> CloudModel? {
+        guard !options.privateMode, !options.useSurya2,
+              settings.processingMode == .cloud else { return nil }
+        if options.useManuscriptMode { return .opus5_6 }
+        if options.useEarlyPrintMode { return .sonnet5_5 }
+        guard options.useWholePageOCR
+            || UserDefaults.standard.bool(forKey: "humanist.useWholePageOCR")
+        else { return nil }
+        let provider = options.pageOCRProvider ?? settings.pageOCRProvider
+        return provider.geminiModel ?? .sonnet5_5
+    }
+
+    nonisolated static func costEstimate(
+        profile: DocumentProfile, options: ConversionOptions, settings: AISettings
+    ) -> CostEstimator.Estimate {
+        guard !options.privateMode, settings.processingMode == .cloud else {
+            return .empty
+        }
+        return CostEstimator.estimate(
+            profile: profile,
+            pageModel: pageModel(options: options, settings: settings),
+            spendingLimit: settings.spendingLimit,
+            isBatch: options.useBatchAPI
+        )
     }
 
     /// Enqueue a non-PDF text input (TXT / MD / RTF). No profiling,
@@ -488,7 +440,6 @@ final class QueueViewModel: ObservableObject {
             outputURL: outputURL,
             options: ConversionOptions(
                 languages: selectedLanguages.map { $0.rawValue },
-                useSuryaOCR: false,
                 useWholePageOCR: false,
                 forceOCR: false,
                 privateMode: privateMode,

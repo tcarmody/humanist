@@ -1,7 +1,7 @@
 # humanist-cli
 
 Command-line interface to the Humanist conversion pipeline. Same engines
-as the SwiftUI app — Vision OCR, Surya layout, optional Tesseract / Claude,
+as the SwiftUI app — Apple Vision, Tesseract, optional Surya 2.5 / Claude,
 EPUB writers, sibling outputs — exposed as a single binary so conversions
 can run in scripts, CI, and shell pipelines.
 
@@ -39,7 +39,7 @@ humanist-cli search   <words>             Find words or phrases inside every boo
 
 `pdf` · `txt` · `md` · `markdown` · `rtf` · `html` · `htm` · `docx` · `doc` · `odt`
 
-PDF inputs run through the full OCR pipeline (Vision → Surya → Tesseract → optional Claude, plus layout analysis, chapter splitting, and figure/table extraction). Other inputs go through `DocumentIngest`, which extracts paragraphs, headings, and inline emphasis without running OCR.
+PDF inputs run through the full OCR pipeline (Apple Vision or Tesseract, or a whole-page reader you choose, plus chapter splitting and figure/table extraction). Other inputs go through `DocumentIngest`, which extracts paragraphs, headings, and inline emphasis without running OCR.
 
 ### Outputs (`-f` / `--formats`)
 
@@ -85,25 +85,24 @@ humanist-cli convert mixed.pdf --force-ocr-pages "1-20,150-160"
 # Read whole pages with Surya 2.5, the best local choice for columns and tables
 humanist-cli convert scan.pdf --surya-2.5 --private
 
-# Use Surya for high-accuracy local OCR
-humanist-cli convert greek.pdf --surya -l grc
+# Read whole pages with Claude, spending at most $5
+humanist-cli convert book.pdf --claude-page-ocr --spending-limit 5
 
-# Cloud-mode features individually
-humanist-cli convert book.pdf --no-claude-tables --no-coherence-pass
-
-# Force Private mode (disable every Cloud feature, even with API key set)
+# Make no cloud calls, even with an API key set
 humanist-cli convert book.pdf --private
 ```
 
 ### Cloud-mode setup
 
-Cloud features (Claude OCR, table extraction, post-OCR cleanup, TOC parsing, semantic classification, coherence pass, metadata extraction) are on by default whenever `--private` isn't set. Each can be disabled individually with `--no-<feature>`.
+With an API key set and no `--private`, Claude Haiku fills in the book's details from its first pages and reads the printed contents page when the PDF has no bookmarks. That costs a fraction of a cent. Add `--claude-page-ocr` to have Claude Sonnet read the pages too, for about 4¢ each.
+
+`--spending-limit` is the most one book may cost, in US dollars (default 10). Pages past the limit are read on this Mac.
 
 The Anthropic API key is read from `ANTHROPIC_API_KEY` by default. Override the env var name with `--api-key-env MY_VAR`.
 
-### Private-mode on-device features (macOS 26+)
+### Apple Intelligence
 
-Starting in CLI version 1.1.0, `--private` conversions on macOS 26 with Apple Intelligence enabled get three on-device features for free, via Apple's Foundation Models framework: chapter classification (`epub:type` labels for `chapter` / `preface` / `bibliography` / etc.), front-matter metadata extraction (title / author / year / publisher / ISBN written into the OPF), and a coherence pass that proposes guarded global rewrites for recurring OCR errors. No API key, no network calls — runs entirely on the user's Mac. Falls back gracefully (no-op) on systems where Apple Intelligence isn't available.
+When Apple Intelligence is available, chapters are labelled on this Mac (`epub:type` values such as `chapter`, `preface` and `bibliography`), and with `--private` it also fills in the book's details. Nothing is sent anywhere.
 
 ### Output naming
 
@@ -140,7 +139,7 @@ Scores converted text against references you trust. Put each PDF in a folder nex
 
 ```sh
 # Compare on-device engines on 10 pages from the middle of each book (free)
-humanist-cli compare-corpus --dir ~/corpus --mode local,surya --sample-pages 10
+humanist-cli compare-corpus --dir ~/corpus --mode local,surya-2.5 --sample-pages 10
 
 # See what a cloud comparison would cost; nothing is sent
 humanist-cli compare-corpus --dir ~/corpus --mode claude,gemini-flash-lite --sample-pages 10
@@ -157,11 +156,11 @@ humanist-cli compare-corpus --dir ~/corpus --mode claude,gemini-flash-lite --sam
 | `order` | Share of matching passages in the reference's order |
 | `fallbk` | Pages the chosen engine failed on, which were read on-device instead |
 
-Modes: `local`, `vision`, `apple-document`, `surya`, `surya-2.5`, `cascade`, `claude`, `gemini-flash-lite`, `gemini-3-flash`, `gemini-helium`, `landingai`, `early-print`, `manuscript`. Each reads the pages as images and skips the cleanup and math passes, so scores compare the OCR engines rather than a finished conversion. `vision` and `apple-document` run one Apple engine with nothing behind it; `local` is what a Private conversion uses, including its on-device tables. Without `--mode`, books are converted once with your saved app settings, which use a PDF's text layer when it is good.
+Modes: `local`, `vision`, `apple-document`, `surya-2.5`, `claude`, `gemini-flash-lite`, `early-print`, `manuscript`. Each reads the pages as images and leaves out book details and chapter labels, so scores compare the OCR engines rather than a finished conversion. `vision` and `apple-document` run one Apple engine with nothing behind it; `local` is what a Private conversion uses, including its on-device tables. Without `--mode`, books are converted once with your saved app settings, which use a PDF's text layer when it is good.
 
 Whole-book scores also include real differences between the PDF and the reference, such as an index that only one of them has. Page samples avoid most of that. A PDF exported by the publisher is cleaner than a scan, so expect higher error rates on scans.
 
-Cloud modes read their keys from `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` and `VISION_AGENT_API_KEY` (LandingAI). `--max-cost` is checked against estimates before each book, so actual spending can run slightly over on dense pages.
+Cloud modes read their keys from `ANTHROPIC_API_KEY` and `GEMINI_API_KEY`. `--max-cost` is checked against estimates before each book, so actual spending can run slightly over on dense pages.
 
 ## Validate
 
@@ -193,8 +192,7 @@ Capitals and accents are ignored. Each run first indexes books that are new or c
 
 The CLI inherits the same external dependencies as the SwiftUI app, with the same setup model — install when you need them, skip when you don't:
 
-- **Surya** (optional) — `uv tool install 'surya-ocr>=0.17,<0.20'` (pinned below the Surya 2 rewrite). Without it, the cascade falls back to Vision-only.
-- **Surya 2.5** (optional) — for `--surya-2.5`. Separate from the Surya above. The app shows the install command: OCR Engine → Surya 2.5. `--surya-2.5` works from the source folder or the copy inside the app; the lone file that `install-cli.sh` installs cannot find its helper script yet.
-- **Tesseract** (optional) — `brew install tesseract tesseract-lang`. Without it, the classical-script tier of the cascade is unavailable.
+- **Surya 2.5** (optional) — for `--surya-2.5`. The app shows the install command: OCR Engine → Surya 2.5. `--surya-2.5` works from the source folder or the copy inside the app; the lone file that `install-cli.sh` installs cannot find its helper script yet.
+- **Tesseract** (optional) — `brew install tesseract tesseract-lang`. Without it, Greek, Latin and Hebrew are read by Apple Vision alone.
 - **epubcheck** (optional) — `brew install epubcheck`. Required for `humanist-cli validate`.
-- **Anthropic API key** (optional) — set `ANTHROPIC_API_KEY` for Cloud features.
+- **Anthropic API key** (optional) — set `ANTHROPIC_API_KEY` for cloud features.

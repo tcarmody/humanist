@@ -6,14 +6,12 @@ import PDFKit
 /// Used as a born-digital figure detector — when a PDF carries
 /// embedded image XObjects (the typical born-digital art book /
 /// magazine / journal pattern), this gives us pixel-perfect placement
-/// bboxes without any layout-model heuristics. Complements Surya:
-/// when both report a figure at the same place we trust the XObject
-/// bbox; when only Surya reports (rasterized scan), we use Surya's.
+/// bboxes without guessing from the rendered page.
 ///
 /// Returns nothing for fully-scanned PDFs (where the only XObject per
 /// page is the page-sized scanned image — we explicitly filter those
 /// out via the page-coverage threshold below). The pipeline then
-/// falls through to Surya / Vision saliency.
+/// falls through to Vision saliency.
 ///
 /// Implementation: registers callbacks for the four operators that
 /// matter for image placement — `q` (save graphics state), `Q`
@@ -26,9 +24,8 @@ import PDFKit
 /// the common case (Image XObject placed directly on the page).
 ///
 /// Coordinates are returned in **Vision's normalized convention**
-/// (origin bottom-left, [0,1] on both axes), which matches the
-/// `LayoutRegion.box` contract so callers can drop the result into
-/// the existing figure-extraction path with no translation.
+/// (origin bottom-left, [0,1] on both axes), so callers
+/// can use them with recognized text without converting them.
 public struct PDFImageXObjectDetector: Sendable {
 
     public struct DetectedImage: Sendable, Equatable {

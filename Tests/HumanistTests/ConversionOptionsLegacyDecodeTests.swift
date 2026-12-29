@@ -1,4 +1,6 @@
 import XCTest
+import AI
+import PDFIngest
 import Pipeline
 @testable import Humanist
 
@@ -57,5 +59,51 @@ final class ConversionOptionsLegacyDecodeTests: XCTestCase {
         XCTAssertTrue(str.contains("useWholePageOCR"))
         XCTAssertFalse(str.contains("useClaudePageOCR"))
         XCTAssertFalse(str.contains("useCloudEnhancedOCR"))
+    }
+
+    /// A queued job keeps loading when it carries a warning we removed.
+    func test_jobWithARemovedWarningStillLoads() throws {
+        let job = Job(
+            sourceURL: URL(fileURLWithPath: "/tmp/a.pdf"),
+            outputURL: URL(fileURLWithPath: "/tmp/a.epub"),
+            options: ConversionOptions(),
+            profileWarnings: [.cloudModeButNoAPIKey]
+        )
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: JSONEncoder().encode(job)
+        ) as? [String: Any])
+        object["profileWarnings"] = [
+            "cloudModeButNoFeaturesEnabled", "cloudModeButNoAPIKey",
+        ]
+        let loaded = try JSONDecoder().decode(
+            Job.self, from: JSONSerialization.data(withJSONObject: object)
+        )
+        XCTAssertEqual(loaded.id, job.id)
+        XCTAssertEqual(loaded.profileWarnings, [.cloudModeButNoAPIKey])
+    }
+
+    /// The estimate prices the model that will really read the pages.
+    func test_pageModelFollowsTheJobAndTheMode() {
+        let cloud = AISettings(processingMode: .cloud)
+        var options = ConversionOptions()
+        options.useWholePageOCR = true
+        func model(_ settings: AISettings) -> CloudModel? {
+            QueueViewModel.pageModel(options: options, settings: settings)
+        }
+        XCTAssertEqual(model(cloud), .sonnet5_5)
+        XCTAssertNil(model(AISettings(processingMode: .privateLocal)))
+        options.pageOCRProvider = .gemini35FlashLite
+        XCTAssertEqual(model(cloud), .gemini35FlashLite)
+        options.useManuscriptMode = true
+        XCTAssertEqual(model(cloud), .opus5_6)
+        options.privateMode = true
+        XCTAssertNil(model(cloud))
+        XCTAssertEqual(
+            QueueViewModel.costEstimate(
+                profile: DocumentProfile(pageCount: 100),
+                options: options, settings: cloud
+            ),
+            .empty
+        )
     }
 }

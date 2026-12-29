@@ -25,3 +25,19 @@ public protocol BookMetadataExtractor: Sendable {
 }
 
 extension ClaudeMetadataExtractor: BookMetadataExtractor {}
+
+/// Asks `fallback` when `primary` has no answer, because it failed,
+/// refused or found nothing.
+struct FallbackBookMetadataExtractor: BookMetadataExtractor {
+    let primary: any BookMetadataExtractor
+    let fallback: any BookMetadataExtractor
+
+    func extract(
+        frontMatterText: String
+    ) async -> ClaudeMetadataExtractor.Result? {
+        if let result = await primary.extract(frontMatterText: frontMatterText) {
+            return result
+        }
+        return await fallback.extract(frontMatterText: frontMatterText)
+    }
+}

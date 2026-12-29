@@ -22,13 +22,13 @@ import EPUB
 /// chapter starts.
 public struct ClaudeTOCParser: Sendable {
     public let client: AnthropicAPIClient
-    public let budget: CloudCallBudget
+    public let budget: CloudBudget
     public var model: CloudModel
     public var maxOutputTokens: Int
 
     public init(
         client: AnthropicAPIClient,
-        budget: CloudCallBudget,
+        budget: CloudBudget,
         model: CloudModel = .haiku5_5,
         maxOutputTokens: Int = 6144  // ~30% headroom for the Haiku 5.5 tokenizer
     ) {
@@ -54,7 +54,8 @@ public struct ClaudeTOCParser: Sendable {
         let trimmed = joined.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.count >= Self.minSampleChars else { return nil }
 
-        guard await budget.tryConsume() else { return nil }
+        let estimate = CostEstimator.costPerTextCall
+        guard await budget.reserve(estimate) else { return nil }
         try? Task.checkCancellation()
 
         let request = AnthropicMessageRequest(
@@ -73,9 +74,10 @@ public struct ClaudeTOCParser: Sendable {
         do {
             response = try await client.send(request)
         } catch {
+            await budget.settle(estimate, model: model)
             return nil
         }
-        await budget.recordUsage(response.usage, for: model)
+        await budget.settle(estimate, usage: response.usage, model: model)
 
         if response.didRefuse { return nil }
         guard let raw = response.primaryText, !raw.isEmpty else { return nil }

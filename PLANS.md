@@ -13,6 +13,22 @@ architecture decision and now slot into Cloud Phase 6 (Tier 2
 below). The `AnthropicAPIClient` and Keychain plumbing they assume
 already exists from Cloud Phase 1 (commit `567d2c3`).
 
+**Removed on 2026-12-29.** No recorded test showed these passes
+improving a book, and seven of them ran only with the older Surya. The
+sections below that describe them are kept as history, and their queued
+follow-ups are dropped:
+
+- Surya 1 (layout, tables, sidecar pool, shared memory, warm start).
+  Surya 2.5 stays as an optional whole-page reader.
+- The per-region cloud cascade: Claude hard-region OCR, Google Document
+  OCR, cloud tables and formulas (P-Math, P-Doc-OCR-Cascade).
+- Post-OCR cleanup (P-LLM-Pass), the coherence pass (Q-Coherence), alt
+  text (P-Diagram-Description), cloud chapter labels and the Sonnet
+  chapter-structure passes.
+- LandingAI, Gemini 3 Flash preview and Gemini Helium as page readers.
+- The per-feature cloud switches and the 200-call cap. A spending limit
+  in dollars per book replaces them.
+
 ---
 
 ## Status snapshot (as of 2026-05-17)

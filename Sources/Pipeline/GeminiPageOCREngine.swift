@@ -20,12 +20,12 @@ import OCR
 /// Prompt caching is Anthropic-only (the Messages API's
 /// `cache_control` doesn't exist on Gemini). Batch API is now wired
 /// for both providers via separate dispatchers. Per-book call budget
-/// is the provider-agnostic `CloudCallBudget`.
+/// is the provider-agnostic `CloudBudget`.
 public struct GeminiPageOCREngine: PageOCREngine, Sendable {
     public var providerId: String { model }
 
     public let apiKeyProvider: @Sendable () -> String?
-    public let budget: CloudCallBudget
+    public let budget: CloudBudget
     public var model: String
     public var maxOutputTokens: Int
     public var captureSink: ClaudePageOCREngine.CaptureSink?
@@ -40,7 +40,7 @@ public struct GeminiPageOCREngine: PageOCREngine, Sendable {
 
     public init(
         apiKeyProvider: @escaping @Sendable () -> String?,
-        budget: CloudCallBudget,
+        budget: CloudBudget,
         model: String = "gemini-3.5-flash-lite",
         maxOutputTokens: Int = 8192,
         captureSink: ClaudePageOCREngine.CaptureSink? = nil,
@@ -74,7 +74,7 @@ public struct GeminiPageOCREngine: PageOCREngine, Sendable {
 
         public var errorDescription: String? {
             switch self {
-            case .budgetExhausted:     return "Per-book call budget exhausted."
+            case .budgetExhausted:     return "This book has reached its spending limit."
             case .missingAPIKey:       return "Missing Google AI Studio API key."
             case .pngEncodeFailed:     return "Could not encode page image as PNG."
             case .refused:             return "Gemini refused to transcribe this page."
@@ -116,9 +116,6 @@ public struct GeminiPageOCREngine: PageOCREngine, Sendable {
         pageIndex: Int,
         languages: [BCP47]
     ) async throws -> ClaudePageResult {
-        guard await budget.tryConsume() else {
-            throw PageOCRError.budgetExhausted
-        }
         try Task.checkCancellation()
         guard let key = apiKeyProvider(), !key.isEmpty else {
             throw PageOCRError.missingAPIKey
@@ -167,57 +164,20 @@ public struct GeminiPageOCREngine: PageOCREngine, Sendable {
             throw PageOCRError.underlying(error)
         }
 
-        let data: Data
-        let response: URLResponse
-        do {
-            (data, response) = try await URLSession.shared.data(for: request)
-        } catch let urlError as URLError where urlError.code == .cancelled {
-            throw CancellationError()
-        } catch {
-            capture(
-                pageIndex: pageIndex,
-                raw: "[SEND FAILED: \(error)]",
-                parseEmpty: true
-            )
-            throw PageOCRError.underlying(error)
+        let estimate = CostEstimator.costPerPage(pricedModel)
+        guard await budget.reserve(estimate) else {
+            throw PageOCRError.budgetExhausted
         }
-        guard let http = response as? HTTPURLResponse else {
-            throw PageOCRError.decode("non-HTTP response")
-        }
-        guard (200..<300).contains(http.statusCode) else {
-            let body = String(data: data, encoding: .utf8)
-            capture(
-                pageIndex: pageIndex,
-                raw: "[API ERROR \(http.statusCode): \(body ?? "")]",
-                parseEmpty: true
-            )
-            throw PageOCRError.http(status: http.statusCode, body: body)
-        }
-
         let envelope: ResponseBody
         do {
-            envelope = try Self.decoder.decode(ResponseBody.self, from: data)
+            envelope = try await send(request, pageIndex: pageIndex)
         } catch {
-            capture(
-                pageIndex: pageIndex,
-                raw: "[DECODE FAILED: \(error)]",
-                parseEmpty: true
-            )
-            throw PageOCRError.decode(String(describing: error))
+            await budget.settle(estimate, model: pricedModel)
+            throw error
         }
-
-        if let usage = envelope.usageMetadata {
-            // Attribute usage to the actual model so cost rolls up
-            // correctly when the user picks 3 Flash preview (different
-            // rates from Flash-Lite).
-            await budget.recordUsage(
-                Usage(
-                    inputTokens: usage.promptTokenCount ?? 0,
-                    outputTokens: usage.billedOutputTokens
-                ),
-                for: CloudModel(rawValue: model)
-            )
-        }
+        await budget.settle(
+            estimate, usage: envelope.usageMetadata?.usage, model: pricedModel
+        )
 
         // Gemini returns finishReason="SAFETY" or "RECITATION" with no
         // parts on a refusal. Treat the same as Claude's `.didRefuse`.
@@ -263,6 +223,50 @@ public struct GeminiPageOCREngine: PageOCREngine, Sendable {
     }
 
     // MARK: - Batch helpers (P-Gemini-Batch)
+
+    private var pricedModel: CloudModel { CloudModel(rawValue: model) }
+
+    private func send(
+        _ request: URLRequest, pageIndex: Int
+    ) async throws -> ResponseBody {
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await URLSession.shared.data(for: request)
+        } catch let urlError as URLError where urlError.code == .cancelled {
+            throw CancellationError()
+        } catch {
+            capture(
+                pageIndex: pageIndex,
+                raw: "[SEND FAILED: \(error)]",
+                parseEmpty: true
+            )
+            throw PageOCRError.underlying(error)
+        }
+        guard let http = response as? HTTPURLResponse else {
+            throw PageOCRError.decode("non-HTTP response")
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            let body = String(data: data, encoding: .utf8)
+            capture(
+                pageIndex: pageIndex,
+                raw: "[API ERROR \(http.statusCode): \(body ?? "")]",
+                parseEmpty: true
+            )
+            throw PageOCRError.http(status: http.statusCode, body: body)
+        }
+
+        do {
+            return try Self.decoder.decode(ResponseBody.self, from: data)
+        } catch {
+            capture(
+                pageIndex: pageIndex,
+                raw: "[DECODE FAILED: \(error)]",
+                parseEmpty: true
+            )
+            throw PageOCRError.decode(String(describing: error))
+        }
+    }
 
     /// Build one batch-API entry for the given page image. Returns
     /// nil on PNG encode failure. The caller serializes a sequence
@@ -341,15 +345,11 @@ public struct GeminiPageOCREngine: PageOCREngine, Sendable {
             )
             return (nil, .apiError)
         }
-        if let usage = envelope.usageMetadata {
-            await budget.recordUsage(
-                Usage(
-                    inputTokens: usage.promptTokenCount ?? 0,
-                    outputTokens: usage.billedOutputTokens
-                ),
-                for: CloudModel(rawValue: model)
-            )
-        }
+        await budget.settle(
+            CostEstimator.costPerPage(pricedModel) / 2,
+            usage: envelope.usageMetadata?.usage, model: pricedModel,
+            isBatch: true
+        )
         let candidate = envelope.candidates?.first
         let finishReason = candidate?.finishReason ?? ""
         let parts = candidate?.content?.parts ?? []
@@ -579,6 +579,13 @@ public struct GeminiPageOCREngine: PageOCREngine, Sendable {
         /// from `candidatesTokenCount`.
         var billedOutputTokens: Int {
             (candidatesTokenCount ?? 0) + (thoughtsTokenCount ?? 0)
+        }
+
+        var usage: Usage {
+            Usage(
+                inputTokens: promptTokenCount ?? 0,
+                outputTokens: billedOutputTokens
+            )
         }
     }
 

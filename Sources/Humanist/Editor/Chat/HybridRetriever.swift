@@ -22,33 +22,6 @@ import LibraryIndexing
 /// paragraphs inside it.
 struct HybridRetriever {
 
-    /// Style for one query — Settings exposes this so users can opt
-    /// out of either path. Default is `.hybrid`.
-    enum Style: String, CaseIterable, Identifiable, Sendable {
-        case bm25
-        case embeddings
-        case hybrid
-
-        var id: String { rawValue }
-        var displayName: String {
-            switch self {
-            case .bm25:        return "Keyword (BM25)"
-            case .embeddings:  return "Embeddings"
-            case .hybrid:      return "Hybrid (default)"
-            }
-        }
-        var blurb: String {
-            switch self {
-            case .bm25:
-                return "Pick chapters by exact keyword overlap. Fast, no embedding setup, best for queries that share vocabulary with the book."
-            case .embeddings:
-                return "Rank paragraphs by semantic similarity. Catches conceptual matches that don't share words with the book."
-            case .hybrid:
-                return "Combine both via reciprocal rank fusion. Keyword precision plus conceptual recall — the right default for academic text."
-            }
-        }
-    }
-
     /// One paragraph-level result. `bm25Rank` and `embeddingRank`
     /// are 1-based; `nil` means the paragraph didn't appear in that
     /// ranker's top-N. `hierarchyMatched` / `entityMatched` are bool
@@ -69,19 +42,15 @@ struct HybridRetriever {
 
     /// Standard RRF constant from Cormack et al. The mixing constant
     /// matters less than the rank distribution shape; 60 is a
-    /// reliable default across IR benchmarks. Stored on the
-    /// instance so power users can tune via Settings → AI →
-    /// Advanced. Tests + the static default still reach the
-    /// canonical value through `defaultRRFK`.
+    /// reliable default across IR benchmarks.
     static let defaultRRFK: Double = 60
     var rrfK: Double = defaultRRFK
 
-    let style: Style
     let bm25: BookKeywordIndex
     /// Optional — `nil` when the embedding index is still building
-    /// (first-open case) or when the user picked `.bm25` style.
+    /// (first-open case).
     let embeddings: BookEmbeddingIndex?
-    /// Optional — only populated for styles that need it. The chat
+    /// Optional — `nil` when the query couldn't be embedded. The chat
     /// path is responsible for embedding the query before calling
     /// `search`; this type is dependency-free of any backend.
     let queryVector: [Float]?
@@ -101,29 +70,12 @@ struct HybridRetriever {
     /// descending fused-score order. The chat path renders each
     /// hit's `text` into Claude's context.
     func search(query: String, topK: Int = 8) -> [Hit] {
-        // Decide which rankers are usable for this query. If a style
-        // requires a signal we don't have, fall back gracefully:
-        // .embeddings without a vector → empty (caller routes to
-        // BM25 fallback); .hybrid without a vector → BM25-only.
-        let useBM25: Bool
-        let useEmbedding: Bool
-        switch style {
-        case .bm25:
-            useBM25 = true
-            useEmbedding = false
-        case .embeddings:
-            useBM25 = false
-            useEmbedding = (embeddings != nil) && (queryVector != nil)
-        case .hybrid:
-            useBM25 = true
-            useEmbedding = (embeddings != nil) && (queryVector != nil)
-        }
+        // Without an index or a query vector, rank by keywords alone.
+        let useEmbedding = embeddings != nil && queryVector != nil
 
         // Gather raw lists. BM25 → ordered chapter hits. Embeddings
         // → ordered paragraph hits.
-        let bm25Hits = useBM25
-            ? bm25.search(query: query, topK: max(topK * 2, 8))
-            : []
+        let bm25Hits = bm25.search(query: query, topK: max(topK * 2, 8))
         let embeddingHits: [BookEmbeddingIndex.Hit] = {
             guard useEmbedding,
                   let embeddings, let queryVector else { return [] }
@@ -160,7 +112,7 @@ struct HybridRetriever {
         // BM25-only path: return the top BM25 chapters projected onto
         // the first paragraph of each (so the caller still gets
         // paragraph-shaped Hits). The chat path's renderContext can
-        // expand to full chapter text for BM25-only style.
+        // expand to full chapter text.
         if !useEmbedding {
             return bm25Hits.prefix(topK).map { hit in
                 Hit(
@@ -187,7 +139,7 @@ struct HybridRetriever {
             Pair($0.chapterIdx, $0.paragraphIdx)
         })
 
-        // Hybrid / embeddings-only with paragraph data: compute RRF.
+        // With paragraph data: compute RRF.
         // The key set unions every paragraph any ranker surfaced;
         // hierarchy / entity sets contribute paragraphs that might
         // not otherwise appear so the boost actually lands on them.

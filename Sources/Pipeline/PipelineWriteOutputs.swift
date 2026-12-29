@@ -23,7 +23,6 @@ extension PDFToEPUBPipeline {
     /// canonical EPUB is already on disk).
     static func writeOutputs(
         book: Book,
-        correctionTrail: CorrectionTrail?,
         appliedTOC: ParsedTOC?,
         pageResults: [PageObservations],
         pdfURL: URL,
@@ -39,8 +38,8 @@ extension PDFToEPUBPipeline {
         if let layout = bilingualLayout {
             var m: [String: String] = [:]
             for (page, partner) in layout.pagePartners {
-                let anchor = RegionAwareReflow.anchorId(forPageIndex: page)
-                let partnerAnchor = RegionAwareReflow.anchorId(forPageIndex: partner)
+                let anchor = anchorId(forPageIndex: page)
+                let partnerAnchor = anchorId(forPageIndex: partner)
                 m[anchor] = partnerAnchor
             }
             facingPageMap = m
@@ -49,7 +48,6 @@ extension PDFToEPUBPipeline {
         }
         try EPUBBuilder().write(
             book: book,
-            correctionTrail: correctionTrail,
             parsedTOC: appliedTOC,
             sourcePDFURL: pdfURL,
             facingPageMap: facingPageMap,

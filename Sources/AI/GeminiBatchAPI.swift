@@ -27,8 +27,7 @@ import Foundation
 ///     endpoints instead of Anthropic's two.
 ///
 /// Doesn't apply to one-call-per-book features (TOC parsing,
-/// chapter classification, metadata extraction, coherence pass)
-/// — those don't have anything to batch.
+/// metadata extraction) — those don't have anything to batch.
 
 // MARK: - State
 

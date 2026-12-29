@@ -69,7 +69,6 @@ public enum ConversionSettingsKeys {
     /// auto-scan shell companion (`Scripts/auto-scan-input.sh`)
     /// reads the same keys to pass equivalent humanist-cli flags
     /// for headless / cron runs.
-    public static let defaultUseSuryaOCR = "humanist.conversion.defaultUseSuryaOCR"
     public static let defaultUseWholePageOCR = "humanist.conversion.defaultUseWholePageOCR"
     /// Legacy key — preserves existing user pref across the
     /// 2026-05-23 rename of `useClaudePageOCR → useWholePageOCR`.
@@ -96,7 +95,6 @@ public enum ConversionSettingsKeys {
 /// to the factory default (`bool(forKey:)` would return false for
 /// every unset key, breaking the emitSiblingTextOutputs case).
 public struct ConversionDefaults: Sendable, Equatable {
-    public var useSuryaOCR: Bool
     public var useWholePageOCR: Bool
     public var forceOCR: Bool
     public var privateMode: Bool
@@ -106,7 +104,6 @@ public struct ConversionDefaults: Sendable, Equatable {
     public var emitSearchablePDF: Bool
 
     public static let factory = ConversionDefaults(
-        useSuryaOCR: false,
         useWholePageOCR: false,
         forceOCR: false,
         privateMode: false,
@@ -131,7 +128,6 @@ public struct ConversionDefaults: Sendable, Equatable {
                 ConversionSettingsKeys.legacyDefaultUseClaudePageOCR) as? Bool)
             ?? f.useWholePageOCR
         return ConversionDefaults(
-            useSuryaOCR: read(ConversionSettingsKeys.defaultUseSuryaOCR, fallback: f.useSuryaOCR),
             useWholePageOCR: wholePageOCR,
             forceOCR: read(ConversionSettingsKeys.defaultForceOCR, fallback: f.forceOCR),
             privateMode: read(ConversionSettingsKeys.defaultPrivateMode, fallback: f.privateMode),

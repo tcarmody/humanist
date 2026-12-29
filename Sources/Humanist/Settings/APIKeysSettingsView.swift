@@ -7,17 +7,8 @@ import AI
 /// configuring features; you're pasting a secret into the
 /// Keychain.
 ///
-/// All four providers (Anthropic, Google AI Studio for Gemini,
-/// Google Cloud Vision, LandingAI ADE) land here. Each has a
-/// Test Connection button:
-///   * Anthropic — 1-token Haiku ping (~sub-cent)
-///   * Gemini — `GET /v1beta/models` model-list (free)
-///   * Google Cloud Vision — minimal annotate call (~$0.0015)
-///   * LandingAI — minimal ADE parse (~$0.01 — flagged in copy)
-/// When a provider fails-open silently in normal use (Gemini
-/// falls back to Claude, Cloud Vision / LandingAI skip cascade
-/// Stage 2.5), Test Connection is the only way to catch a
-/// typo'd key short of firing a real conversion.
+/// Each key has a Test button: a one-token Haiku call for Anthropic, and
+/// the free model list for Gemini.
 ///
 /// Reuses `AISettingsViewModel`'s key-related state — the model
 /// is lightweight enough that owning a separate instance per tab
@@ -29,7 +20,7 @@ struct APIKeysSettingsView: View {
     var body: some View {
         Form {
             Section("Privacy") {
-                Text("Keys are stored in the macOS Keychain — encrypted at rest, scoped to your user, never written to disk in plaintext or persisted alongside the app's other settings. Add only the providers you want to use; Cloud features that need a missing key fall back gracefully or disappear from the launcher's OCR Engine picker.")
+                Text("Keys are stored in the macOS Keychain — encrypted at rest, scoped to your user, never written to disk in plaintext or persisted alongside the app's other settings. You only need the ones you want to use. The launcher's OCR Engine menu shows a cloud reader once its key is here.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -49,25 +40,13 @@ struct APIKeysSettingsView: View {
                             .font(.caption)
                     }
                 }
-                caption("Powers Sonnet hard-region OCR, table extraction, post-OCR cleanup, semantic features, chapter-structure refinement, and the Claude pathway in the Page OCR Provider picker. Get one at console.anthropic.com.")
+                caption("For reading pages with Claude, including early print and manuscripts, and for filling in book details in Cloud mode. Get one at console.anthropic.com.")
             }
 
             Section("Google AI Studio (Gemini)") {
                 geminiEntry
                 testResultRow(vm.geminiTestResult)
-                caption("Powers Gemini 3.5 Flash-Lite, Gemini 3 Flash preview, and Gemini Helium in the Page OCR Provider picker. Get one at aistudio.google.com → API keys. Test Connection lists models — free.")
-            }
-
-            Section("Google Cloud Vision") {
-                googleCloudVisionEntry
-                testResultRow(vm.googleCloudVisionTestResult)
-                caption("Powers the cascade's Stage 2.5 classical OCR ($0.0015 per call) between Tesseract and Sonnet. Get one at console.cloud.google.com with the Vision API enabled. Distinct from the Gemini key — issued by a different Google console. Test Connection fires a minimal annotate call (~$0.0015).")
-            }
-
-            Section("LandingAI (ADE)") {
-                landingAIEntry
-                testResultRow(vm.landingAITestResult)
-                caption("Powers the optional LandingAI Agentic Document Extraction path: a cascade Stage 2.5 alternative to Cloud Vision and a table-extractor option ahead of Sonnet. Uses DPT-3 Pro: ~$0.01 per call plus ~$0.005 per 1,000 characters returned. Get one at ade.landing.ai → API (EU: ade.eu-west-1.landing.ai; keys are region-specific) — the same key the Python SDK reads from VISION_AGENT_API_KEY. If a key from the older va.landing.ai console is rejected, create a new one there. Test Connection fires a minimal parse (~$0.01).")
+                caption("For reading pages with Gemini 3.5 Flash-Lite. Get one at aistudio.google.com. Testing it is free.")
             }
         }
         .formStyle(.grouped)
@@ -119,54 +98,6 @@ struct APIKeysSettingsView: View {
                 }
                 Button("Test") {
                     Task { await vm.testGeminiConnection() }
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var googleCloudVisionEntry: some View {
-        HStack {
-            SecureField(
-                vm.hasGoogleCloudVisionKey
-                    ? "•••• stored — paste to replace ••••"
-                    : "AIza…",
-                text: $vm.pendingGoogleCloudVisionKey
-            )
-            Button(vm.hasGoogleCloudVisionKey ? "Replace" : "Save") {
-                vm.commitGoogleCloudVisionKey()
-            }
-            .disabled(vm.pendingGoogleCloudVisionKey.isEmpty)
-            if vm.hasGoogleCloudVisionKey {
-                Button("Remove", role: .destructive) {
-                    vm.deleteGoogleCloudVisionKey()
-                }
-                Button("Test") {
-                    Task { await vm.testGoogleCloudVisionConnection() }
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var landingAIEntry: some View {
-        HStack {
-            SecureField(
-                vm.hasLandingAIKey
-                    ? "•••• stored — paste to replace ••••"
-                    : "land_sk_…",
-                text: $vm.pendingLandingAIKey
-            )
-            Button(vm.hasLandingAIKey ? "Replace" : "Save") {
-                vm.commitLandingAIKey()
-            }
-            .disabled(vm.pendingLandingAIKey.isEmpty)
-            if vm.hasLandingAIKey {
-                Button("Remove", role: .destructive) {
-                    vm.deleteLandingAIKey()
-                }
-                Button("Test") {
-                    Task { await vm.testLandingAIConnection() }
                 }
             }
         }

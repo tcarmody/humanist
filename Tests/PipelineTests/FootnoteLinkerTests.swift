@@ -157,42 +157,4 @@ final class FootnoteLinkerTests: XCTestCase {
         let noterefs = runs.compactMap { $0.noterefId }
         XCTAssertEqual(noterefs, ["fn-p3-1", "fn-p3-2", "fn-p3-3"])
     }
-
-    // MARK: - end-to-end parseFootnotes
-
-    func test_parseFootnotes_picks_up_footnote_region_only() {
-        // Two regions: a body region and a footnote region. Only the
-        // footnote should appear in the output, parsed with marker "1".
-        let bodyRegion = LayoutRegion(
-            kind: .text,
-            box: CGRect(x: 0.1, y: 0.4, width: 0.8, height: 0.5),
-            readingOrder: 0,
-            confidence: 0.95
-        )
-        let footnoteRegion = LayoutRegion(
-            kind: .footnote,
-            box: CGRect(x: 0.1, y: 0.05, width: 0.8, height: 0.1),
-            readingOrder: 1,
-            confidence: 0.95
-        )
-        let bodyObs = TextObservation(
-            text: "Body text here.", confidence: 0.95,
-            box: CGRect(x: 0.1, y: 0.6, width: 0.8, height: 0.02),
-            source: .vision
-        )
-        let footnoteObs = TextObservation(
-            text: "1. Cf. Discipline and Punish.", confidence: 0.95,
-            box: CGRect(x: 0.1, y: 0.08, width: 0.8, height: 0.02),
-            source: .vision
-        )
-        let parsed = FootnoteLinker.parseFootnotes(
-            pageIndex: 7,
-            observations: [bodyObs, footnoteObs],
-            regions: [bodyRegion, footnoteRegion]
-        )
-        XCTAssertEqual(parsed.count, 1)
-        XCTAssertEqual(parsed[0].marker, "1")
-        XCTAssertEqual(parsed[0].id, "fn-p7-1")
-        XCTAssertEqual(parsed[0].body, "Cf. Discipline and Punish.")
-    }
 }

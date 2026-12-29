@@ -11,12 +11,12 @@ import OCR
 final class GeminiPageOCREngineTests: XCTestCase {
 
     private func makeEngine(
-        budget: CloudCallBudget = CloudCallBudget(cap: 5)
+        budget: CloudBudget = CloudBudget(limit: 5)
     ) -> GeminiPageOCREngine {
         GeminiPageOCREngine(
             apiKeyProvider: { "k" },
             budget: budget,
-            model: CloudModel.geminiHelium.rawValue,
+            model: CloudModel.gemini35FlashLite.rawValue,
             thinkingLevel: "minimal"
         )
     }
@@ -53,7 +53,7 @@ final class GeminiPageOCREngineTests: XCTestCase {
     }
 
     func test_thinking_tokens_count_as_output() async throws {
-        let budget = CloudCallBudget(cap: 5)
+        let budget = CloudBudget(limit: 5)
         let json = #"""
         {"candidates":[{"content":{"parts":[{"text":"<p>Hi</p>"}]},"finishReason":"STOP"}],
          "usageMetadata":{"promptTokenCount":100,"candidatesTokenCount":20,"thoughtsTokenCount":30}}
@@ -61,7 +61,7 @@ final class GeminiPageOCREngineTests: XCTestCase {
         _ = await makeEngine(budget: budget).parseBatchResponseOutcome(
             rawJSON: Data(json.utf8), pageIndex: 0
         )
-        let usage = await budget.modelUsage[.geminiHelium]
+        let usage = await budget.modelUsage[.gemini35FlashLite]
         XCTAssertEqual(usage?.inputTokens, 100)
         XCTAssertEqual(usage?.outputTokens, 50)
     }

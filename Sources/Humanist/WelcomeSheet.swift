@@ -21,8 +21,9 @@ struct WelcomeSheet: View {
     @Binding var isPresented: Bool
     @AppStorage(welcomeShownKey) private var welcomeShown: Bool = false
     @Environment(\.openSettings) private var openSettings
-    @State private var showingSuryaSetup = false
+    @State private var showingSurya2Setup = false
     @State private var showingTesseractSetup = false
+    @State private var surya2Installed = Surya2Installation.detect() != nil
 
     var body: some View {
         VStack(spacing: 0) {
@@ -53,7 +54,7 @@ struct WelcomeSheet: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Welcome to Humanist")
                 .font(.largeTitle.bold())
-            Text("PDF → EPUB conversion for academic books, with optional Claude assistance for the hard cases.")
+            Text("PDF → EPUB conversion for academic books, with optional cloud models for the hard cases.")
                 .font(.title3)
                 .foregroundStyle(.secondary)
         }
@@ -90,42 +91,29 @@ struct WelcomeSheet: View {
     private var suryaSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Text("Layout analysis").font(.headline)
-                if SuryaConnection.shared == nil {
-                    Text("not installed")
-                        .font(.caption)
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Color.orange, in: Capsule())
-                } else {
-                    Text("ready")
-                        .font(.caption)
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Color.green, in: Capsule())
-                }
+                Text("Better scans (Surya 2.5)").font(.headline)
+                Text(surya2Installed ? "ready" : "optional")
+                    .font(.caption)
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(surya2Installed ? Color.green : Color.gray, in: Capsule())
             }
-            Text("Surya analyses page layout before OCR — classifying regions as headings, body text, footnotes, figures, and tables. **Strongly recommended for image, table, and layout detection** on scanned books. Without it, the pipeline still extracts text and falls back to PDFKit image-XObject detection on born-digital books + Apple Vision saliency for figures on scanned pages, but the fallback is markedly lower quality than Surya — fewer figures detected, no figure↔caption pairing.")
+            Text("Humanist reads scans with Apple's built-in text recognition. Surya 2.5 reads whole pages more accurately, including columns and tables. It's free and runs on this Mac, at around 10 to 20 seconds a page.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            if SuryaConnection.shared == nil {
-                HStack(spacing: 8) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
-                    Text("Surya is not installed. Born-digital books still get image extraction via PDFKit; scanned books get a lower-quality Vision saliency fallback. Tables on scanned pages come from Apple's built-in document reader.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+            if !surya2Installed {
+                Button("Set up Surya 2.5…") {
+                    showingSurya2Setup = true
                 }
-                Button("Set up Surya…") {
-                    showingSuryaSetup = true
-                }
-                .buttonStyle(.borderedProminent)
-                .sheet(isPresented: $showingSuryaSetup) {
-                    SuryaSetupSheet(isPresented: $showingSuryaSetup)
+                .buttonStyle(.bordered)
+                .sheet(isPresented: $showingSurya2Setup, onDismiss: {
+                    surya2Installed = Surya2Installation.detect() != nil
+                }) {
+                    Surya2SetupSheet(
+                        isPresented: $showingSurya2Setup, readyLabel: "Done"
+                    ) {}
                 }
             }
         }
@@ -153,7 +141,7 @@ struct WelcomeSheet: View {
                         .background(Color.gray, in: Capsule())
                 }
             }
-            Text("Tesseract specializes in classical scripts — polytonic Greek, classical Latin, Hebrew, and other languages where Apple Vision tends to drop diacritics. The cascade calls Tesseract on regions Vision wasn't confident about.")
+            Text("Tesseract specializes in classical scripts — polytonic Greek, classical Latin, Hebrew, and other languages where Apple Vision tends to drop diacritics. Humanist uses it on the lines Vision wasn't sure about.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -182,29 +170,14 @@ struct WelcomeSheet: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            Text("Cloud mode adds Claude-backed engines for cases the local cascade can't fix on its own — hard scripts, mixed-language pages, post-OCR character cleanup, semantic chapter labels. Bring your own Anthropic API key.")
+            Text("In Cloud mode, Claude or Gemini can read whole pages. It suits hard scripts, dense scholarly layouts, early print and handwriting. You need your own API key from Anthropic or Google.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             bullet(
-                systemImage: "eye.trianglebadge.exclamationmark",
-                title: "Hard-region OCR (Sonnet)",
-                detail: "Polytonic Greek, Hebrew, and other scripts where Vision and Tesseract miss diacritics. Fires only on regions the local cascade flagged."
-            )
-            bullet(
-                systemImage: "wand.and.stars",
-                title: "Post-OCR cleanup (Haiku)",
-                detail: "Fixes character-level OCR errors — ligatures, missing diacritics, long-s misreads. Editor's Document > Show Correction Trail surfaces every change."
-            )
-            bullet(
-                systemImage: "list.bullet.rectangle",
-                title: "Printed-TOC parsing & semantic classification (Haiku)",
-                detail: "One Haiku call per book reads the printed table of contents into authoritative chapter titles + nav.xhtml entries; semantic classification labels each chapter (preface, appendix, bibliography, etc.)."
-            )
-            bullet(
                 systemImage: "dollarsign.circle",
-                title: "Pre-flight cost estimate",
-                detail: "Drop a PDF and the queue row shows the expected Claude call count + dollar cost before you click Convert. The per-book cap caps actual spend at the runtime ceiling."
+                title: "You set the limit",
+                detail: "The queue shows an estimated cost before a book starts, and no book spends more than the limit you set in Settings."
             )
         }
     }
@@ -214,7 +187,7 @@ struct WelcomeSheet: View {
         VStack(alignment: .leading, spacing: 6) {
             Label("Private mode is the default", systemImage: "lock.shield")
                 .font(.headline)
-            Text("With Private mode (the default), every page is processed locally — Vision, Tesseract, Surya — and no data leaves your machine. Cloud features only run when you explicitly enable them in Settings.")
+            Text("With Private mode (the default), every page is read on this Mac and nothing leaves it. Cloud models are used only after you choose Cloud in Settings.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

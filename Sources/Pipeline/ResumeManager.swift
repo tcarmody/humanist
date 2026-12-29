@@ -1,75 +1,47 @@
 import Foundation
 import CoreGraphics
 import OCR
-import Layout
 import Document
-import EPUB
 
-/// Per-page checkpoint persisted to disk so a re-run of the same
-/// PDF can skip already-processed pages. Captures the post-cascade
-/// per-page state — observations, layout regions, figures, table
-/// extractions, plus the per-page slice of the trust verdict and
-/// correction-trail rows. Reflow can be run from these without
-/// re-rendering or re-OCRing the page.
+/// One finished page, saved so that converting the same PDF again can
+/// skip it. Standard reading saves the lines, tables and pictures it
+/// found; whole-page readers save blocks and footnotes.
 public struct PageCheckpoint: Sendable, Codable {
     public let pageIndex: Int
     public let pageBoundsWidth: CGFloat
     public let pageBoundsHeight: CGFloat
     public let observations: [TextObservation]
-    public let layoutRegions: [LayoutRegion]?
+    public let tables: [PageTable]
     public let figures: [FigureExtractor.ExtractedFigure]
-    /// Per-region table extractions for this page. Outer key is the
-    /// region index within `layoutRegions`; values are the row × cell
-    /// grid Surya / heuristics produced for that region.
-    public let tableExtractionsByRegionIndex: [Int: [[TableCell]]]
-    /// Embedded-text trust verdict produced by
-    /// `EmbeddedTextQualityScorer` on this page (`"trust"` /
-    /// `"reocr"` / nil).
+    /// Whether the PDF's own text was used: `"trust"`, `"reocr"` or nil.
     public let verdict: String?
-    /// Correction-trail entries the Haiku post-OCR cleanup pass
-    /// produced for this page. Empty when the cleanup feature is
-    /// off or no regions tripped the trigger gate.
-    public let correctionTrailEntries: [CorrectionTrail.Entry]
-    /// Page-OCR path output: structured blocks Sonnet produced for
-    /// this page, parsed via `PageXHTMLParser`. Nil for pages
-    /// processed by the cascade path. Decoded as nil for old
-    /// checkpoints written before this field existed (Codable
-    /// optionality is back-compat by default).
+    /// Set by whole-page readers only.
     public let pageBlocks: [Block]?
-    /// Page-OCR path output: footnotes Sonnet identified on this
-    /// page. Nil for cascade-path checkpoints. Same back-compat
-    /// notes as `pageBlocks`.
     public let pageFootnotes: [Footnote]?
-    /// Tables found on a page without layout regions. Nil in older
-    /// checkpoints.
-    public let pageTables: [PageTable]?
 
     public init(
         pageIndex: Int,
-        pageBoundsWidth: CGFloat,
-        pageBoundsHeight: CGFloat,
-        observations: [TextObservation],
-        layoutRegions: [LayoutRegion]?,
+        pageBounds: CGSize,
+        observations: [TextObservation] = [],
+        tables: [PageTable] = [],
         figures: [FigureExtractor.ExtractedFigure],
-        tableExtractionsByRegionIndex: [Int: [[TableCell]]],
         verdict: String?,
-        correctionTrailEntries: [CorrectionTrail.Entry],
         pageBlocks: [Block]? = nil,
-        pageFootnotes: [Footnote]? = nil,
-        pageTables: [PageTable]? = nil
+        pageFootnotes: [Footnote]? = nil
     ) {
         self.pageIndex = pageIndex
-        self.pageBoundsWidth = pageBoundsWidth
-        self.pageBoundsHeight = pageBoundsHeight
+        self.pageBoundsWidth = pageBounds.width
+        self.pageBoundsHeight = pageBounds.height
         self.observations = observations
-        self.layoutRegions = layoutRegions
+        self.tables = tables
         self.figures = figures
-        self.tableExtractionsByRegionIndex = tableExtractionsByRegionIndex
         self.verdict = verdict
-        self.correctionTrailEntries = correctionTrailEntries
         self.pageBlocks = pageBlocks
         self.pageFootnotes = pageFootnotes
-        self.pageTables = pageTables
+    }
+
+    var pageBounds: CGSize {
+        CGSize(width: pageBoundsWidth, height: pageBoundsHeight)
     }
 }
 
@@ -78,8 +50,9 @@ public struct PageCheckpoint: Sendable, Codable {
 /// PDF the prior run started — moving / replacing the source
 /// invalidates checkpoints and we rebuild from scratch.
 public struct StagingManifest: Sendable, Codable {
-    /// Schema version — bump if the checkpoint shape changes
-    /// incompatibly.
+    /// Raise when the shape of a checkpoint changes. Pages saved in
+    /// another shape are read again.
+    public static let currentSchema = 2
     public let schemaVersion: Int
     /// Source PDF identity. Combine of byte size + first-64KB
     /// SHA-256 prefix; cheap to compute and stable across moves.
@@ -89,8 +62,8 @@ public struct StagingManifest: Sendable, Codable {
     /// the PDF with a different one."
     public let totalPages: Int
     /// Which pipeline mode produced this staging dir. Two values
-    /// today: `"cascade"` (Vision/Surya/Tesseract → optional Sonnet)
-    /// and `"page-ocr"` (Sonnet does the entire page). Mismatch
+    /// today: `"cascade"` (standard reading) and `"page-ocr"` (a model
+    /// reads the entire page). Mismatch
     /// against the current run's mode invalidates the staging dir
     /// (we'd otherwise mix observations-shaped checkpoints with
     /// blocks-shaped ones). Nil for old manifests written before
@@ -99,7 +72,7 @@ public struct StagingManifest: Sendable, Codable {
     public let mode: String?
 
     public init(
-        schemaVersion: Int = 1,
+        schemaVersion: Int = StagingManifest.currentSchema,
         sourceFingerprint: String,
         totalPages: Int,
         mode: String? = nil

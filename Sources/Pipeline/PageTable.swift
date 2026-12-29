@@ -3,8 +3,7 @@ import CoreGraphics
 import Document
 import OCR
 
-/// A table on a page that has no layout regions, which is every scanned
-/// page when Surya isn't installed.
+/// A table that Apple's document reader found on a scanned page.
 public struct PageTable: Sendable, Equatable, Codable {
     /// Normalized page coordinates, bottom-left origin.
     public let box: CGRect
@@ -42,14 +41,13 @@ public struct PageTable: Sendable, Equatable, Codable {
         self.init(box: box, rows: rows)
     }
 
-    /// Rows ready for `Block.table`. Nil below 2 × 2, the same floor as
-    /// the other extractors, and nil when half or more of the cells are
+    /// Rows ready for `Block.table`. Nil below 2 × 2, and nil when half or more of the cells are
     /// blank: on scans, that means the columns were found wrongly.
     static func rows(from table: RecognizedTable) -> [[TableCell]]? {
         guard let lastRow = table.cells.map(\.rows.upperBound).max(),
               let lastColumn = table.cells.map(\.columns.upperBound).max(),
-              lastRow + 1 >= TableHeuristic.minRows,
-              lastColumn + 1 >= TableHeuristic.minCols,
+              lastRow + 1 >= 2,
+              lastColumn + 1 >= 2,
               table.cells.filter({ $0.lines.isEmpty }).count * 2 < table.cells.count
         else { return nil }
         let hasHeader = Self.hasHeaderRow(table)
@@ -224,29 +222,5 @@ extension RecognizedTable {
         out.box = place(box)
         for i in out.cells.indices { out.cells[i].box = place(cells[i].box) }
         return out
-    }
-}
-
-/// Reads one `.table` region with Apple's document reader. Backs up
-/// Surya and the cloud extractors when they find no table in a region.
-struct AppleTableExtractor: TableExtractor {
-    let reader: any TableReader
-    let languages: [BCP47]
-
-    func extract(
-        pageImage: CGImage,
-        regionBox: CGRect,
-        observations: [TextObservation],
-        stagingDir: URL,
-        pageIndex: Int,
-        regionIndex: Int
-    ) async -> [[TableCell]]? {
-        guard let crop = RegionCascade.cropImage(pageImage, to: regionBox),
-              let tables = try? await reader.tables(in: crop, languages: languages),
-              // Two grids in one region means the split is a guess, and
-              // keeping only one would lose text.
-              tables.count == 1
-        else { return nil }
-        return PageTable.rows(from: tables[0])
     }
 }
