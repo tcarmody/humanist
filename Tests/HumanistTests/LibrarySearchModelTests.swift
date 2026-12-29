@@ -164,6 +164,15 @@ final class LibrarySearchModelTests: XCTestCase {
         } catch {}
     }
 
+    func test_findTextSaysWhenTheIndexHasntBeenCheckedYet() async throws {
+        _ = try addBook("a", "whale")
+        let early = try await findText(#"{"query": "whale"}"#)
+        XCTAssertTrue(early.text.contains("may be missing matches"), early.text)
+        await search.update()
+        let later = try await findText(#"{"query": "whale"}"#)
+        XCTAssertFalse(later.text.contains("Note:"), later.text)
+    }
+
     func test_findTextSaysWhenBooksWerentCovered() async throws {
         let broken = tempDir.appendingPathComponent("broken.epub")
         try Data("not a zip".utf8).write(to: broken)
