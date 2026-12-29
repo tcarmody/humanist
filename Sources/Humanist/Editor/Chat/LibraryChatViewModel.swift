@@ -858,8 +858,7 @@ final class LibraryChatViewModel: ObservableObject {
                     messages: apiMessages,
                     thinking: .disabled,
                     tools: maxIterations > 0
-                        ? [LibraryChatTools.searchLibraryTool,
-                           LibraryChatTools.searchTopicTool]
+                        ? LibraryChatTools.allTools
                         : nil
                 )
                 let response = try await client.send(request)
@@ -956,6 +955,18 @@ final class LibraryChatViewModel: ObservableObject {
                                 registry: registry,
                                 backend: backend
                             )
+                        case "find_text":
+                            let (text, hits) = try await LibraryChatTools.findText(
+                                inputJSON: call.inputJSON,
+                                entries: self.library?.entries ?? [],
+                                scope: scope,
+                                excluded: excluded,
+                                registry: registry,
+                                search: LibrarySearchModel.app,
+                                maxParaChars: maxParaChars
+                            )
+                            accumulatedHits.append(contentsOf: hits)
+                            resultText = text
                         default:
                             throw LibraryChatToolError.unknownTool(call.name)
                         }
@@ -1261,10 +1272,7 @@ final class LibraryChatViewModel: ObservableObject {
         }
         convo.append(.user(userPrompt))
 
-        let toolDescriptors: [OllamaClient.ToolDescriptor] = [
-            Self.ollamaTool(from: LibraryChatTools.searchLibraryTool),
-            Self.ollamaTool(from: LibraryChatTools.searchTopicTool),
-        ]
+        let toolDescriptors = LibraryChatTools.allTools.map(Self.ollamaTool(from:))
         let maxIterations = agenticMaxIterations
 
         let draftId = appendDraftAssistant()
@@ -1349,6 +1357,18 @@ final class LibraryChatViewModel: ObservableObject {
                                 registry: registry,
                                 backend: backend
                             )
+                        case "find_text":
+                            let (text, hits) = try await LibraryChatTools.findText(
+                                inputJSON: triple.inputJSON,
+                                entries: self.library?.entries ?? [],
+                                scope: scope,
+                                excluded: excluded,
+                                registry: registry,
+                                search: LibrarySearchModel.app,
+                                maxParaChars: maxParaChars
+                            )
+                            accumulatedHits.append(contentsOf: hits)
+                            resultText = text
                         default:
                             resultText = "Unknown tool: \(call.name)"
                         }
@@ -1686,7 +1706,7 @@ final class LibraryChatViewModel: ObservableObject {
         for every named entity in a comparison question before \
         writing a single sentence of the answer.
 
-        TOOL USE — two tools are available; reach for the one that \
+        TOOL USE — three tools are available; reach for the one that \
         matches the question shape.
 
           • `search_library(query, top_k?)` runs the federated \
@@ -1706,6 +1726,8 @@ final class LibraryChatViewModel: ObservableObject {
             or when comparing how different books treat the same \
             topic. Follow up with `search_library` if you need \
             specific paragraph text from one of the surfaced books.
+
+        \(LibraryChatTools.findTextGuidance)
 
         Each tool result extends the master Books-in-scope list \
         rather than restarting it, so a `[book:N]` index stays stable \

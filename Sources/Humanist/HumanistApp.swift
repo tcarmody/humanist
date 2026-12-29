@@ -38,6 +38,7 @@ struct HumanistApp: App {
         let search = LibrarySearchModel()
         _librarySearch = State(wrappedValue: search)
         search.start(library: lib)
+        LibrarySearchModel.app = search
 
         // Reap in-flight conversion claims that out-lived their Mac
         // (force-quit, crash, OS reboot, power loss). The release

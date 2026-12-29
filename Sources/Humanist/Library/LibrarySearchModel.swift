@@ -25,10 +25,35 @@ final class LibrarySearchModel {
     /// Books a search can't cover: not on this Mac, unreadable, or
     /// scans without any text.
     private(set) var uncoveredCount = 0
+    /// False until the first pass since launch finishes; before that,
+    /// `uncoveredCount` isn't known.
+    private var hasCheckedLibrary = false
     /// Why the index can't be used at all.
     private(set) var failure: String?
     /// Goes up when the index's contents change, so open results refresh.
     private(set) var revision = 0
+    /// The app's own model, for chat's `find_text` tool. Chats are
+    /// created in several windows that don't otherwise need it.
+    static weak var app: LibrarySearchModel?
+
+    /// What a search might be missing, in words for the chat model;
+    /// nil when every book is covered.
+    var coverageNote: String? {
+        if failure != nil {
+            return "The text index has a problem, so results may be out of date."
+        }
+        if let progress {
+            return "The text index is still being built (\(progress.ready) of \(progress.total) books checked), so this may be missing matches."
+        }
+        if !hasCheckedLibrary {
+            return "Humanist has just started and hasn't checked the text index against the library yet, so this may be missing matches."
+        }
+        if uncoveredCount > 0 {
+            return "\(uncoveredCount) books in the library couldn't be searched, because they aren't downloaded to this Mac, can't be read or contain no text. The words may appear in them."
+        }
+        return nil
+    }
+
     /// Set by the menu command; the Library window clears it.
     var isFieldRequested = false
 
@@ -89,6 +114,7 @@ final class LibrarySearchModel {
                 await self?.show(progress)
             }
             uncoveredCount = result.uncovered
+            hasCheckedLibrary = true
             if result.didChange { revision += 1 }
             failure = nil
         } catch {
@@ -180,7 +206,8 @@ final class LibrarySearchModel {
 
     /// The best-matching `limit` books among `allowed`.
     func results(
-        for query: FullTextQuery, among allowed: Set<UUID>, limit: Int
+        for query: FullTextQuery, among allowed: Set<UUID>, limit: Int,
+        passagesPerBook: Int = LibrarySearchModel.passagesPerBook, offset: Int = 0
     ) async throws -> Results {
         let index = try await openIndex()
         let matches = try await index.books(matching: query)
@@ -192,7 +219,7 @@ final class LibrarySearchModel {
                 id: match.libraryID, count: match.count,
                 passages: try await index.passages(
                     matching: query, in: match.libraryID,
-                    limit: Self.passagesPerBook
+                    limit: passagesPerBook, offset: offset
                 )
             ))
         }

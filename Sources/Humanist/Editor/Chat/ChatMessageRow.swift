@@ -260,6 +260,9 @@ struct FlowingCitationRow: View {
         let paraSuffix = citation.paragraphIndex
             .map { " ¶\($0)" } ?? ""
         if let book = citation.bookTitle {
+            if citation.bookEpubURL?.pathExtension.lowercased() == "pdf" {
+                return "\(book) — p. \(citation.chapterIndex + 1)"
+            }
             return "\(book) — ch. \(citation.chapterIndex + 1)\(paraSuffix)"
         }
         return "\(citation.title)\(paraSuffix)"

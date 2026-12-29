@@ -61,6 +61,7 @@ Library tools:
 
 - `search_library` — retrieval against the federated index
 - `search_topic` — pivot on a Topics entry
+- `find_text` — exact words or a quoted phrase in the full text of every book, using the same index as the Library window's *Inside Books* search. It also covers PDFs and books you haven't indexed for chat.
 
 The model decides whether to call a tool based on what it needs; you'll see a tool-call card in the transcript when one fires.
 
