@@ -8,6 +8,8 @@ extension Notification.Name {
     static let humanistReadingDataSynced = Notification.Name(
         "humanistReadingDataSynced"
     )
+    /// Marks were changed on this Mac.
+    static let humanistMarksChanged = Notification.Name("humanistMarksChanged")
 }
 
 /// Shares marks and reading positions between Macs through the shared

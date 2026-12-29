@@ -2141,6 +2141,14 @@ struct LibraryWindowView: View {
             .accessibilityLabel("Browse topics across your library")
             .disabled(library.entries.isEmpty)
 
+            Button {
+                openWindow(id: NotesWindowView.windowID)
+            } label: {
+                Image(systemName: "highlighter")
+            }
+            .help("Show all notes and highlights (⌘6)")
+            .accessibilityLabel("Show all notes and highlights")
+
             // Chat-pane button — same triple-duty action as before
             // (selection → chatWithSelected; collection →
             // chatWithCollection; otherwise → toggle pane).

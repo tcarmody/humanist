@@ -67,7 +67,7 @@ struct PDFViewerView: View {
         .task { await model.start(library: library) }
         .onDisappear { model.savePosition() }
         .sheet(item: $model.editedMark) { mark in
-            PDFNoteSheet(mark: mark) { model.setNote($0, on: mark) }
+            MarkNoteSheet(mark: mark) { model.setNote($0, on: mark) }
         }
     }
 
@@ -342,7 +342,8 @@ private struct PDFMarkRow: View {
     }
 }
 
-private struct PDFNoteSheet: View {
+/// For writing a mark’s note.
+struct MarkNoteSheet: View {
     let mark: Annotation
     let onSave: (String) -> Void
 
