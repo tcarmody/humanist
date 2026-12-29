@@ -119,9 +119,9 @@ public enum PageRefresher {
                 kept[kept.count - 1].text = withoutCutWord(kept[kept.count - 1].text)
             }
             var rest = text.markup(from: start)
-            if !isCut, plain.last.map({ ".,;:!?".contains($0) }) == true {
+            if !isCut, let marks = closingMarks(after: plain) {
                 rest = rest.replacingOccurrences(
-                    of: "^[.,;:!?]+", with: "", options: .regularExpression
+                    of: marks, with: "", options: .regularExpression
                 )
             }
             guard found.upperBound < text.words.count
@@ -149,15 +149,13 @@ public enum PageRefresher {
         let text = MarkedText(old)
         // The first block can be a running head.
         for index in new.indices.prefix(2) {
-            guard case .paragraph(let runs) = new[index] else { continue }
+            guard case .paragraph(let all) = new[index] else { continue }
             if index > 0 {
                 let above = words(of: new[0])
                 guard above.count <= 10, Words.find(above, in: text.folded) == nil
                 else { continue }
             }
-            let first = words(of: new[index])
-            guard let found = Words.find(first, in: text.folded, firstIsCut: true),
-                  first.count >= 6 || found.upperBound == text.words.count
+            guard let (runs, first, found) = matchingHead(of: all, in: text.folded)
             else { continue }
             // The old text may have run several paragraphs together. They
             // stay as they were.
@@ -180,11 +178,10 @@ public enum PageRefresher {
             var end = text.words[found.upperBound - 1].upperBound
             let plain = runs.map(\.text).joined()
                 .trimmingCharacters(in: .whitespacesAndNewlines)
-            if let last = plain.last, !last.isLetter, !last.isNumber {
-                while end < text.source.endIndex,
-                      ".,;:!?…)]”’»\"'".contains(text.source[end]) {
-                    end = text.source.index(after: end)
-                }
+            if let marks = closingMarks(after: plain), let range = text.source.range(
+                of: marks, options: .regularExpression, range: end..<text.source.endIndex
+            ) {
+                end = range.upperBound
             }
             var joined = old
             if text.isBalanced(start..<end) {
@@ -197,6 +194,43 @@ public enum PageRefresher {
             return (joined, rest)
         }
         return nil
+    }
+
+    /// The part of a paragraph that stands in `old`, starting at a word that
+    /// is really there. A line reader can put the running head in front of
+    /// the page's first line: "96 WALDEN. in moonless nights by him".
+    private static func matchingHead(
+        of runs: [InlineRun], in old: [String]
+    ) -> (runs: [InlineRun], words: [String], found: Range<Int>)? {
+        let all = Words.split(runs.map(\.text).joined())
+        for skipped in 0...10 {
+            let words = Array(all.dropFirst(skipped))
+            guard !words.isEmpty, skipped == 0 || words.count >= 4 else { return nil }
+            guard let found = Words.find(words, in: old, firstIsCut: true),
+                  words.count >= 6 || found.upperBound == old.count,
+                  Words.isSame(words[0], old[found.lowerBound])
+                    || old[found.lowerBound].hasSuffix(words[0]),
+                  words.count < 2 || found.count < 2
+                    || Words.isSame(words[1], old[found.lowerBound + 1])
+            else { continue }
+            guard skipped > 0 else { return (runs, words, found) }
+            // Cut only inside the first run; anything else stays as it was.
+            var kept = runs
+            let places = Words.ranges(in: kept[0].text[...])
+            guard kept[0].rawXHTML == nil, places.count > skipped else { return nil }
+            kept[0].text = String(kept[0].text[places[skipped].lowerBound...])
+            return (kept, words, found)
+        }
+        return nil
+    }
+
+    /// A pattern for the marks at the start of the old text that the new
+    /// text already ends with. Nil when it ends with a word.
+    private static func closingMarks(after text: String) -> String? {
+        guard let last = text.last(where: { !$0.isWhitespace }),
+              !last.isLetter, !last.isNumber else { return nil }
+        return "-–—".contains(last)
+            ? #"^(\s*[–—-]|[.,;:!?…)\]”’»"'])+"# : #"^[.,;:!?…)\]”’»"']+"#
     }
 
     private static func endsInHyphen(_ text: String) -> Bool {
@@ -468,7 +502,7 @@ private enum Words {
         return start[end]..<end
     }
 
-    private static func isSame(_ a: String, _ b: String) -> Bool {
+    static func isSame(_ a: String, _ b: String) -> Bool {
         if a == b { return true }
         let longest = max(a.count, b.count)
         guard longest >= 4, abs(a.count - b.count) <= longest / 4 else { return false }

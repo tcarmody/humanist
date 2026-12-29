@@ -112,6 +112,28 @@ final class PageRefresherTests: XCTestCase {
         XCTAssertFalse(out.contains("WALDEN"))
     }
 
+    func test_a_running_head_on_the_first_line_replaces_nothing() throws {
+        let old = marker(0) + "<p>They squatted; \u{2014} and to be seen only in moonless nights by him, "
+            + "and you see that earth is not continent but insular. This is as important.</p>\n"
+            + marker(1) + "<p>Next.</p>\n"
+        XCTAssertEqual(body(try refresh(1, old, [
+            p("96 WALDEN. in moonless nights by him, and you see that earth is not continent but insular. This is as important."),
+            p("Next."),
+        ])), body(chapter(old)))
+        XCTAssertEqual(body(try refresh(1, old, [
+            p("WHERE I LIVED. 95 lar. This is as important."), p("Next."),
+        ])), body(chapter(old)))
+    }
+
+    func test_a_dash_at_the_page_break_stays_single() throws {
+        let old = marker(0) + "<p>The place where they had squatted; - and then the rest of it.</p>\n"
+            + marker(1) + "<p>Next.</p>\n"
+        XCTAssertEqual(
+            body(try refresh(0, old, [p("The place where they had squatted; \u{2014}")])),
+            body(chapter(old)).replacingOccurrences(of: " - ", with: " \u{2014} ")
+        )
+    }
+
     func test_a_page_inside_one_long_paragraph() throws {
         let old = marker(0) + "<p>Alpha beta gamma delta epsilon zeta eta theta iota kappa "
             + "lambda mu nu xi omicron.</p>\n" + marker(1) + marker(2) + "<p>End.</p>\n"

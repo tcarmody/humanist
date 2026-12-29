@@ -81,6 +81,15 @@ final class ReaderNavigationTests: XCTestCase {
         XCTAssertFalse(model.canGoBack)
     }
 
+    /// WebKit only calls the method if its signature is exactly right, and
+    /// a mistake is no more than a warning.
+    func test_webkit_asks_the_app_before_leaving_a_page() {
+        let selector = NSSelectorFromString(
+            "webView:decidePolicyForNavigationAction:decisionHandler:"
+        )
+        XCTAssertTrue(WebReaderPane.Coordinator().responds(to: selector))
+    }
+
     // MARK: - Find
 
     private func search(_ model: ReaderViewModel, _ query: String) async throws {

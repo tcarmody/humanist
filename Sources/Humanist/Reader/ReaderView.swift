@@ -2086,7 +2086,7 @@ struct WebReaderPane: NSViewRepresentable {
         func webView(
             _ webView: WKWebView,
             decidePolicyFor navigationAction: WKNavigationAction,
-            decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+            decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void
         ) {
             // Frames inside a chapter load as they like.
             if let frame = navigationAction.targetFrame, !frame.isMainFrame {
