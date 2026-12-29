@@ -51,8 +51,13 @@ final class ReadingStore: Sendable {
     }
 
     /// Every book with a mark or a position.
-    func keys() -> Set<String> {
-        Set(Folder.allCases.flatMap { folder in
+    func keys() -> Set<String> { keys(in: Folder.allCases) }
+
+    /// Every book that has, or had, a mark.
+    func keysWithMarks() -> Set<String> { keys(in: [.marks, .history]) }
+
+    private func keys(in folders: [Folder]) -> Set<String> {
+        Set(folders.flatMap { folder in
             let names = try? FileManager.default.contentsOfDirectory(
                 atPath: directory.appendingPathComponent(folder.rawValue).path
             )

@@ -668,6 +668,10 @@ final class ReaderViewModel: ObservableObject {
     /// Same, also marking the jump's `highlights` on the page.
     func jumpToParagraph(_ target: OpenRouter.PassageJump) {
         guard let book, !book.spine.isEmpty else { return }
+        if let mark = target.mark {
+            jump(to: mark)
+            return
+        }
         let clamped = max(0, min(target.chapterIdx, book.spine.count - 1))
         let xhtml = book.resourcesByID[book.spine[clamped]]?.text
         let anchorID = xhtml.flatMap {
@@ -681,6 +685,15 @@ final class ReaderViewModel: ObservableObject {
             jumpToAnchor(
                 anchorID ?? "", chapterIdx: clamped, highlights: target.highlights
             )
+        }
+    }
+
+    /// Go to a mark, or to its chapter if it has no anchor.
+    func jump(to mark: Annotation) {
+        if let anchor = mark.paragraphAnchorId {
+            jumpToAnchor(anchor, chapterIdx: mark.chapterIdx)
+        } else {
+            jump(toSpineIndex: mark.chapterIdx)
         }
     }
 
@@ -786,16 +799,9 @@ final class ReaderViewModel: ObservableObject {
     /// another Mac may have changed or deleted it since.
     func updateNote(on shown: Annotation, note: String?) {
         guard let key = annotationStoreKey else { return }
-        let trimmed = note?.trimmingCharacters(in: .whitespacesAndNewlines)
-        var changed = shown
-        changed.note = (trimmed?.isEmpty == false) ? trimmed : nil
+        var changed = shown.withNote(note ?? "")
         guard changed.note != shown.note else { return }
         changed.updatedAt = Date()
-        // Promote highlight ↔ passage based on note presence.
-        // Bookmarks keep their kind (anchor-only marker).
-        if changed.kind != .bookmark {
-            changed.kind = changed.note != nil ? .passage : .highlight
-        }
         save(changed, shown: shown, key: key)
     }
 

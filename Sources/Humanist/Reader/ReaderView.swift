@@ -315,10 +315,10 @@ struct ReaderView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             List {
-                ForEach(sortedAnnotations()) { annot in
+                ForEach(Annotation.inReadingOrder(vm.annotations)) { annot in
                     annotationRow(annot)
                         .contextMenu {
-                            Button("Jump to") { jumpToAnnotation(annot) }
+                            Button("Jump to") { vm.jump(to: annot) }
                             Button(annot.note == nil ? "Add Note…" : "Edit Note…") {
                                 editingAnnotation = annot
                             }
@@ -333,7 +333,7 @@ struct ReaderView: View {
                             }
                         }
                         .onTapGesture {
-                            jumpToAnnotation(annot)
+                            vm.jump(to: annot)
                         }
                 }
             }
@@ -376,45 +376,6 @@ struct ReaderView: View {
             }
         }
         .padding(.vertical, 2)
-    }
-
-    /// Stable ordering: by chapter index, then by paragraph
-    /// number (parsed from `hu-p-N-M`), then by creation time.
-    /// Matches a reader's natural "show me my marks in reading
-    /// order" expectation.
-    private func sortedAnnotations() -> [Annotation] {
-        vm.annotations.sorted { a, b in
-            if a.chapterIdx != b.chapterIdx {
-                return a.chapterIdx < b.chapterIdx
-            }
-            let aP = paragraphIdx(from: a.paragraphAnchorId)
-            let bP = paragraphIdx(from: b.paragraphAnchorId)
-            if aP != bP { return aP < bP }
-            return a.createdAt < b.createdAt
-        }
-    }
-
-    /// Parse the paragraph index out of `hu-p-N-M`. Returns
-    /// `Int.max` for nil / malformed anchors so they sort to
-    /// the end within their chapter.
-    private func paragraphIdx(from anchor: String?) -> Int {
-        guard let anchor else { return Int.max }
-        let parts = anchor.split(separator: "-")
-        guard parts.count >= 4, let idx = Int(parts[3]) else {
-            return Int.max
-        }
-        return idx
-    }
-
-    /// Jump the reader to the annotation's anchor. Uses the
-    /// paragraph anchor when present; falls back to chapter
-    /// top.
-    private func jumpToAnnotation(_ annot: Annotation) {
-        if let anchor = annot.paragraphAnchorId {
-            vm.jumpToAnchor(anchor, chapterIdx: annot.chapterIdx)
-        } else {
-            vm.jump(toSpineIndex: annot.chapterIdx)
-        }
     }
 
     @ViewBuilder
@@ -983,7 +944,7 @@ struct ReaderView: View {
         return AnnotationMarkdownExporter.markdown(
             bookTitle: vm.displayTitle,
             author: vm.book?.metadata.author,
-            annotations: sortedAnnotations(),
+            annotations: Annotation.inReadingOrder(vm.annotations),
             chapterTitles: titles
         )
     }

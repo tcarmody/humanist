@@ -125,6 +125,33 @@ public struct Annotation: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
+extension Annotation {
+    /// Marks of an EPUB by chapter, then paragraph, then when they were
+    /// made. For a PDF, see `PDFReaderModel.sorted`.
+    static func inReadingOrder(_ marks: [Annotation]) -> [Annotation] {
+        marks.sorted {
+            ($0.chapterIdx, $0.paragraphIdx, $0.createdAt)
+                < ($1.chapterIdx, $1.paragraphIdx, $1.createdAt)
+        }
+    }
+
+    /// The paragraph in `hu-p-N-M`. Without one, last in the chapter.
+    private var paragraphIdx: Int {
+        let parts = paragraphAnchorId?.split(separator: "-") ?? []
+        return parts.count >= 4 ? Int(parts[3]) ?? .max : .max
+    }
+
+    /// With this note. A highlight with a note is a passage; a bookmark
+    /// stays a bookmark.
+    func withNote(_ note: String) -> Annotation {
+        let note = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        var changed = self
+        changed.note = note.isEmpty ? nil : note
+        if kind != .bookmark { changed.kind = note.isEmpty ? .highlight : .passage }
+        return changed
+    }
+}
+
 /// Per-book annotations bundle. One file per content hash on
 /// disk; the array is sorted by `createdAt` (ascending) for
 /// deterministic file output. The reader UI sorts at display
@@ -197,6 +224,7 @@ public enum AnnotationStore {
     ) -> [Annotation]? {
         let marks = ReadingStore.shared.changeMarks(for: key, body)
         ReadingSync.shared.changed(key)
+        NotificationCenter.default.post(name: .humanistMarksChanged, object: nil)
         return marks
     }
 }

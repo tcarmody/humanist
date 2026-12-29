@@ -60,6 +60,12 @@ Re-runs the OCR pipeline with the launcher's current toggles and overwrites the 
 
 Alongside title / language / added / last-opened, every row carries a Reading-progress cell sourced from the reader's per-book `ReadingPositionStore`: *Not started* / *Started* / *Ch. N · 2 d ago*. Updates in real time as the reader scrolls.
 
+## Notes and highlights
+
+⌘6, or the highlighter button in the Library toolbar, opens every note, highlight and bookmark you have made, grouped by book with the latest changes first. Search them, or show one kind or one color. Click a mark to open the book there; right-click to edit its note, change its color, copy it or delete it. The Export menu saves the marks that are shown as Markdown.
+
+Marks in books that are no longer in your library are listed too.
+
 ## Find missing files
 
 File menu → **Find Missing Files…**. A book whose file can't be found (deleted, or on a drive that isn't connected) stays in your library marked *File not available*; use this to remove the ones that are gone for good. Walks the catalog, runs `fileExists` and `EPUBPackage.open` against each entry, opens a review sheet listing broken ones (badge: *Missing* or *Won't open*).
@@ -85,5 +91,6 @@ Settings → Conversion → *Share library across machines*. When enabled, `libr
 - ⌘3 → most-recent Editor
 - ⌘4 → Queue
 - ⌘5 → most-recent Reader
+- ⌘6 → Notes and Highlights
 
 Each opens (or reveals if already open) the named window.

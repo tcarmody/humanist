@@ -237,8 +237,12 @@ final class PDFReaderModel: ObservableObject {
 
     /// Go where a library search result points, if one is waiting.
     private func takeJump() -> Bool {
-        guard let jump = OpenRouter.takeJump(for: url),
-              let page = document?.page(at: jump.chapterIdx) else { return false }
+        guard let jump = OpenRouter.takeJump(for: url) else { return false }
+        if let mark = jump.mark {
+            go(to: mark)
+            return true
+        }
+        guard let page = document?.page(at: jump.chapterIdx) else { return false }
         pdfView.go(to: page)
         let text = page.string ?? ""
         let passages = PDFPassages.split(text)
@@ -398,13 +402,8 @@ final class PDFReaderModel: ObservableObject {
     /// Mac may have changed or deleted it since.
     func setNote(_ note: String, on mark: Annotation) {
         guard let storageKey else { return }
-        let note = note.trimmingCharacters(in: .whitespacesAndNewlines)
-        var changed = mark
-        changed.note = note.isEmpty ? nil : note
+        let changed = mark.withNote(note)
         guard changed.note != mark.note else { return }
-        if changed.kind != .bookmark {
-            changed.kind = note.isEmpty ? .highlight : .passage
-        }
         save(changed, shown: mark, key: storageKey)
     }
 
@@ -501,7 +500,7 @@ final class PDFReaderModel: ObservableObject {
     }
 
     /// By page, then down the page.
-    static func sorted(_ marks: [Annotation]) -> [Annotation] {
+    nonisolated static func sorted(_ marks: [Annotation]) -> [Annotation] {
         marks.sorted { a, b in
             if a.chapterIdx != b.chapterIdx { return a.chapterIdx < b.chapterIdx }
             // Bookmarks are for the whole page, so they come first.

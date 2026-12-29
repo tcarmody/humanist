@@ -226,6 +226,14 @@ struct HumanistApp: App {
         }
         .commandsRemoved()
 
+        Window(NotesWindowView.title, id: NotesWindowView.windowID) {
+            NotesWindowView()
+                .environmentObject(library)
+                .humanistChrome()
+        }
+        .defaultSize(width: 760, height: 640)
+        .commandsRemoved()
+
         // O-Diff. Single-instance window for the most-recent EPUB
         // comparison. Tools → Compare EPUBs… stashes a diff on
         // EPUBDiffPresenter and posts `humanistShowEPUBDiff`; the
@@ -571,19 +579,40 @@ enum OpenRouter {
     ) {
         RecentsStore.add(url)
         library?.recordOpen(url)
+        openReader(
+            url: url,
+            jump: paragraphIdx.map {
+                PassageJump(
+                    chapterIdx: chapterIdx, paragraphIdx: $0, highlights: highlights
+                )
+            },
+            openWindow: openWindow
+        )
+    }
+
+    /// Open the reader at one of the user's marks.
+    static func openInReader(
+        url: URL, at mark: Annotation, openWindow: OpenWindowAction
+    ) {
+        RecentsStore.add(url)
+        library?.recordOpen(url)
+        openReader(
+            url: url,
+            jump: PassageJump(
+                chapterIdx: mark.chapterIdx, paragraphIdx: 0, mark: mark
+            ),
+            openWindow: openWindow
+        )
+    }
+
+    private static func openReader(
+        url: URL, jump: PassageJump?, openWindow: OpenWindowAction
+    ) {
         // Queued before the window opens, because a new reader may not
         // be listening yet when the notification goes out.
-        if let paragraphIdx {
-            queueJump(
-                PassageJump(
-                    chapterIdx: chapterIdx, paragraphIdx: paragraphIdx,
-                    highlights: highlights
-                ),
-                for: url
-            )
-        }
+        if let jump { queueJump(jump, for: url) }
         openWindow(id: readerWindowID(for: url), value: url)
-        guard paragraphIdx != nil else { return }
+        guard jump != nil else { return }
         NotificationCenter.default.post(
             name: .humanistOpenAtParagraph, object: nil, userInfo: ["url": url]
         )
@@ -597,6 +626,8 @@ enum OpenRouter {
         let paragraphIdx: Int
         /// Text to mark at the destination, as printed in the book.
         var highlights: [String] = []
+        /// Go to this mark instead of the paragraph.
+        var mark: Annotation? = nil
     }
 
     private static var queuedJumps: [URL: PassageJump] = [:]
@@ -836,6 +867,7 @@ struct ShowWindowCommands: Commands {
             ShowEditorButton()
             ShowQueueButton()
             ShowReaderButton()
+            ShowNotesButton()
             Divider()
         }
     }
@@ -950,6 +982,17 @@ private struct ShowReaderButton: View {
             }
         }
         .keyboardShortcut("5", modifiers: .command)
+    }
+}
+
+private struct ShowNotesButton: View {
+    @Environment(\.openWindow) private var openWindow
+    var body: some View {
+        Button("Show Notes and Highlights") {
+            openWindow(id: NotesWindowView.windowID)
+            NSApp.activate(ignoringOtherApps: true)
+        }
+        .keyboardShortcut("6", modifiers: .command)
     }
 }
 
