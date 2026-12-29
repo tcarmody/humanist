@@ -31,6 +31,48 @@ follow-ups are dropped:
 
 ---
 
+## Direction and later work (2026-12-29)
+
+**EPUB is the primary, recommended document type.** Conversion targets
+EPUB, and reading, editing, search and chat are designed for EPUB
+first. PDFs can sit in the library and be read as they are, but the
+recommended path for a PDF is still to convert it. When a feature can't
+serve both formats equally well, build it for EPUB.
+
+Wanted, but not yet. Tim asked to keep these two for later:
+
+### R-Read-Aloud — Read books aloud
+
+Read an EPUB aloud from the reader with the Mac's own voices
+(`AVSpeechSynthesizer`), so it stays free and offline.
+
+- Play, pause, skip by sentence or paragraph, speed and voice.
+- Highlight the sentence being read, and turn pages with it.
+- Choose the voice from the text's language (`xml:lang`), so quoted
+  passages in another language aren't read with an English voice.
+- Skip note numbers and page markers. Don't read footnotes in the
+  middle of a sentence.
+- Worth having: highlight the sentence just heard.
+- EPUB first. The PDF reader can follow if it proves useful.
+
+Size: medium.
+
+### L-Scanned-PDF-Search — Search and chat with scanned PDFs
+
+A scanned PDF with no text layer can't be searched, and library chat's
+main search skips every PDF. The page reading this needs exists already.
+
+- Read the pages on the Mac and keep the text beside the library's
+  data. Never change the PDF itself.
+- Add that text to the full-text index and to library chat's search,
+  with citations that open the right page.
+- Keep offering conversion to EPUB as the recommended path.
+
+Size: large. The library held no PDFs on 2026-12-29, so do this only
+once there are PDFs worth searching.
+
+---
+
 ## Status snapshot (as of 2026-05-17)
 
 **Done from the original 10-phase plan**:
