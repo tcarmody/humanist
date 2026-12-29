@@ -85,4 +85,65 @@ final class HighlightColorTests: XCTestCase {
         coordinator.captureHighlight(annotationId: id, color: .blue, view: view)
         await fulfillment(of: [captured], timeout: 20)
     }
+
+    /// EPUBs made elsewhere have no `hu-p` ids. Their highlights must be
+    /// back on the page when the chapter is opened again.
+    func test_highlightWithoutParagraphIdsComesBack() async throws {
+        let html = """
+        <section><p>A whale. A <i>whale</i> again.</p>
+        <p id='second'>Another one.</p></section>
+        """
+        let coordinator = WebReaderPane.Coordinator()
+        let view = try await page(html)
+        // From the second "whale" to "Another", over two paragraphs.
+        _ = try await view.evaluateJavaScript("""
+        getSelection().setBaseAndExtent(document.querySelector('i').firstChild, 0,
+          document.getElementById('second').firstChild, 7); true
+        """)
+        var capture: WebReaderPane.HighlightCapture?
+        let captured = expectation(description: "captured")
+        coordinator.onHighlightCaptured = {
+            capture = $0?.first
+            captured.fulfill()
+        }
+        coordinator.captureHighlight(annotationId: UUID(), color: .blue, view: view)
+        await fulfillment(of: [captured], timeout: 20)
+        let made = try XCTUnwrap(capture)
+        XCTAssertNil(made.paragraphAnchorId)
+        let expected = ["whale again.", "Another"]
+        let pieces = """
+        Array.from(document.querySelectorAll('.hu-highlight')).map(e => e.textContent)
+        """
+        var shown = try await view.evaluateJavaScript(pieces) as? [String]
+        XCTAssertEqual(shown, expected)
+
+        let range = Annotation.TextRange(
+            startOffset: try XCTUnwrap(made.startOffset),
+            endOffset: try XCTUnwrap(made.endOffset)
+        )
+        // Highlights made before offsets were kept have only their text.
+        for range in [range, nil] {
+            let again = try await page(html)
+            coordinator.pendingChapterHighlights = [Annotation(
+                chapterIdx: 0, selectedText: made.text, selectionRange: range,
+                kind: .highlight, color: .blue
+            )]
+            coordinator.restoreHighlights(view: again)
+            shown = try await again.evaluateJavaScript(pieces) as? [String]
+            XCTAssertEqual(shown, expected)
+        }
+    }
+
+    private func page(_ html: String) async throws -> WKWebView {
+        let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 400, height: 400))
+        view.loadHTMLString(html, baseURL: nil)
+        let deadline = Date(timeIntervalSinceNow: 20)
+        while try await view.evaluateJavaScript(
+            "document.readyState === 'complete' && !!document.querySelector('p')"
+        ) as? Bool != true {
+            guard Date() < deadline else { throw CancellationError() }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        return view
+    }
 }

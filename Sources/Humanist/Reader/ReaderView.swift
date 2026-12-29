@@ -164,6 +164,15 @@ struct ReaderView: View {
             }
         }
         .animation(.easeInOut(duration: 0.2), value: copyCitationToast)
+        .alert("Couldn\u{2019}t Save Your Marks", isPresented: $vm.marksNotSaved) {
+            Button("OK") {}
+        } message: {
+            Text("""
+            Your latest bookmark, highlight or note is only in this window, and \
+            closing it will lose it. Check that your disk isn\u{2019}t full, then \
+            add it again.
+            """)
+        }
         // The annotation as it is now, even if a sync changes or deletes
         // it while the note is being written.
         .sheet(item: $editingAnnotation) { annot in
@@ -1684,6 +1693,10 @@ struct WebReaderPane: NSViewRepresentable {
     }
     function huWrapRangeSplit(root, start, end, id, color, isPassage) {
       var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      // Highlight each paragraph on its own: a span around several
+      // would break the page.
+      var blocks = 'p,li,dt,dd,h1,h2,h3,h4,h5,h6,td,th,pre,blockquote,'
+        + 'figcaption,div,section,article,aside,ul,ol,table,body';
       var cursor = 0, segments = [], cur = null;
       while (walker.nextNode()) {
         var n = walker.currentNode;
@@ -1694,7 +1707,11 @@ struct WebReaderPane: NSViewRepresentable {
         var inHi = !!(n.parentElement
           && n.parentElement.closest('.hu-highlight'));
         if (inHi) { if (cur) { segments.push(cur); cur = null; } continue; }
-        if (!cur) { cur = {sn: n, so: a - nodeStart, en: n, eo: b - nodeStart}; }
+        var block = n.parentElement ? n.parentElement.closest(blocks) : null;
+        if (cur && cur.block !== block) { segments.push(cur); cur = null; }
+        // The space between two paragraphs.
+        if (!cur && !n.textContent.trim()) { if (b >= end) break; continue; }
+        if (!cur) { cur = {block: block, sn: n, so: a - nodeStart, en: n, eo: b - nodeStart}; }
         else { cur.en = n; cur.eo = b - nodeStart; }
         if (b >= end) break;
       }
@@ -2271,9 +2288,9 @@ struct WebReaderPane: NSViewRepresentable {
         /// Returns a JSON array: `null` for no selection, `[]` when
         /// a selection produced no span (wrap failed, or the range
         /// was already fully highlighted), else one entry each.
-        /// Falls back to a raw-range wrap when the selection sits
-        /// outside any `hu-p` paragraph (third-party EPUBs without
-        /// Humanist anchors).
+        /// A selection outside any `hu-p` paragraph (third-party EPUBs
+        /// without Humanist anchors) gives one entry with no anchor,
+        /// whose offsets count from the start of the chapter.
         func captureHighlight(
             annotationId: UUID, color: HighlightColor, view: WKWebView
         ) {
@@ -2346,28 +2363,19 @@ struct WebReaderPane: NSViewRepresentable {
                   });
                 });
               } else {
-                // No paragraph anchors — wrap the raw range so
-                // highlights still work in third-party EPUBs.
-                var w = document.createElement('span');
-                w.className = 'hu-highlight';
-                w.setAttribute('data-annotation-id', firstId);
-                w.setAttribute('data-color', color);
-                var wrapped = false;
-                try { range.surroundContents(w); wrapped = true; }
-                catch (e1) {
-                  try {
-                    w.appendChild(range.extractContents());
-                    range.insertNode(w);
-                    wrapped = true;
-                  } catch (e2) {}
-                }
-                if (wrapped) {
+                // No paragraph anchors, as in EPUBs made elsewhere:
+                // keep the place within the whole chapter instead.
+                var body = document.body;
+                var from = huOffsetIn(body, range.startContainer, range.startOffset);
+                var to = from === null ? null : from + rawText.length;
+                if (from !== null
+                    && huWrapRangeSplit(body, from, to, firstId, color, false)) {
                   out.push({
                     annotationId: firstId,
                     text: rawText,
                     anchorId: null,
-                    startOffset: -1,
-                    endOffset: -1,
+                    startOffset: from,
+                    endOffset: to,
                     fingerprint: null,
                   });
                 }
@@ -2435,17 +2443,19 @@ struct WebReaderPane: NSViewRepresentable {
             // startOffset, endOffset, isPassage) tuples.
             let entries = pendingChapterHighlights.compactMap { annot -> [String: Any]? in
                 guard annot.kind == .highlight || annot.kind == .passage,
-                      let anchorId = annot.paragraphAnchorId,
                       let text = annot.selectedText,
                       !text.isEmpty
                 else { return nil }
                 var dict: [String: Any] = [
                     "id": annot.id.uuidString,
-                    "anchorId": anchorId,
                     "text": text,
                     "color": annot.shownColor.rawValue,
                     "isPassage": annot.kind == .passage,
                 ]
+                // Without an anchor, look through the whole chapter.
+                if let anchorId = annot.paragraphAnchorId {
+                    dict["anchorId"] = anchorId
+                }
                 if let r = annot.selectionRange {
                     dict["startOffset"] = r.startOffset
                     dict["endOffset"] = r.endOffset
@@ -2473,6 +2483,7 @@ struct WebReaderPane: NSViewRepresentable {
               // paragraph was likely edited in place, so fall back
               // to the raw anchor and let text/offset matching try.
               function resolveParagraph(e) {
+                if (!e.anchorId) return document.body;
                 var byId = document.getElementById(e.anchorId);
                 if (!e.fingerprint) return byId;
                 if (byId
@@ -2514,7 +2525,7 @@ struct WebReaderPane: NSViewRepresentable {
                   // raw offsets as a last resort.
                   start = content.indexOf(e.text);
                   if (start === -1) {
-                    if (!hasOffsets) return;
+                    if (!hasOffsets || !e.anchorId) return;
                     if (e.endOffset > content.length) return;
                     start = e.startOffset;
                   }
