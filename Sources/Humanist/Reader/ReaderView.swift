@@ -1274,7 +1274,7 @@ private struct NoteEditorSheet: View {
 /// Font-size injection lives in a tiny `<style id="humanist-reader-
 /// override">` element added on `didFinish`. Re-injecting on every
 /// load keeps the override consistent across chapter changes.
-private struct WebReaderPane: NSViewRepresentable {
+struct WebReaderPane: NSViewRepresentable {
     let url: URL
     let accessRoot: URL
     let reloadTrigger: Int

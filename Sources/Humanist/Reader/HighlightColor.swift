@@ -118,7 +118,7 @@ struct HighlightColorPicker: View {
     }
 
     /// For the color of `mark`.
-    init(mark: Annotation, choose: @escaping (HighlightColor) -> Void) {
+    init(mark: Annotation, choose: @escaping @MainActor (HighlightColor) -> Void) {
         _selection = Binding(get: { mark.shownColor }, set: choose)
     }
 
