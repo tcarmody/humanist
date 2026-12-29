@@ -13,10 +13,11 @@ This needs the full Xcode 26 or later and Homebrew's Tesseract; see [Build and r
 swift build --product humanist-cli -c release
 ```
 
-The release binary lands under `$(swift build --show-bin-path -c release)`. Drop it anywhere on `$PATH`:
+The release binary lands under `$(swift build --show-bin-path -c release)`. Put it anywhere on `$PATH`, with `Humanist_Pipeline.bundle` in the same folder. The bundle holds the word lists that conversions need:
 
 ```sh
 cp "$(swift build --show-bin-path -c release)/humanist-cli" ~/.local/bin/humanist-cli
+cp -R "$(swift build --show-bin-path -c release)/Humanist_Pipeline.bundle" ~/.local/bin/
 ```
 
 (Use `--show-bin-path` rather than hardcoding `.build/release/` — when the project has been built once with an arch-explicit flag, e.g. via `Scripts/build-app.sh`, the output lands under `.build/arm64-apple-macosx/release/` and the bare `.build/release/` symlink isn't created.)

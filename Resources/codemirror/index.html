@@ -507,48 +507,25 @@
         editor.focus();
       };
 
-      // Replace the entire body of a single page — text between the
-      // closing `>` of `<span id="hu-page-N" …>` and the start of
-      // `<span id="hu-page-N+1" …>` (or end of body, for the last
-      // page). Used by the Re-OCR sheet's "Replace Page in Source"
-      // button.
-      //
-      // `payload` is well-formed XHTML produced by Swift's
-      // XHTMLFragmentRenderer (the same renderer EPUBBuilder uses for
-      // chapters), so it already has <p> wrappers, language spans,
-      // noteref links, etc. We just splice it in verbatim — no need
-      // to wrap or escape further. (Earlier versions wrapped each
-      // line in <p> here, which produced gibberish on multi-column
-      // pages because the OCR text wasn't reflowed.)
-      window.humanistReplacePageInSource = function (anchorId, payload) {
-        if (!anchorId || typeof payload !== "string") return;
+      // Change the text to `text` as one step that Undo takes back,
+      // touching only the part that differs. Used by the Re-OCR sheet's
+      // "Replace Page in Source" button.
+      window.humanistChangeText = function (text) {
+        if (typeof text !== "string") return;
         var doc = editor.getDoc();
-        var content = doc.getValue();
-        var startNeedles = ['id="' + anchorId + '"', "id='" + anchorId + "'"];
-        var startIdx = -1;
-        for (var i = 0; i < startNeedles.length; i++) {
-          var hit = content.indexOf(startNeedles[i]);
-          if (hit >= 0) { startIdx = hit; break; }
-        }
-        if (startIdx < 0) return;
-        // Skip past the opening tag's closing `>` so we don't
-        // overwrite the anchor span itself.
-        var startEnd = content.indexOf(">", startIdx);
-        if (startEnd < 0) return;
-        startEnd += 1;
-        // Find the next hu-page anchor (any id starting with
-        // `hu-page-`) — that's where this page's body ends.
-        var nextRe = /<span[^>]*id=["']hu-page-\d+["'][^>]*>/g;
-        nextRe.lastIndex = startEnd;
-        var nextMatch = nextRe.exec(content);
-        var endIdx = nextMatch ? nextMatch.index : content.length;
-
-        // Pad with newlines so the splice sits cleanly between the
-        // anchor spans rather than smashed against them.
-        var spliced = "\n" + payload.replace(/^\n+|\n+$/g, "") + "\n";
-        var startPos = doc.posFromIndex(startEnd);
-        var endPos = doc.posFromIndex(endIdx);
-        doc.replaceRange(spliced, startPos, endPos);
+        var old = doc.getValue();
+        text = text.replace(/\r\n?/g, "\n");
+        if (old === text) return;
+        var shorter = Math.min(old.length, text.length);
+        var start = 0;
+        while (start < shorter && old[start] === text[start]) start += 1;
+        var end = 0;
+        while (end < shorter - start
+               && old[old.length - 1 - end] === text[text.length - 1 - end]) end += 1;
+        doc.replaceRange(
+          text.slice(start, text.length - end),
+          doc.posFromIndex(start), doc.posFromIndex(old.length - end)
+        );
         editor.focus();
       };
 

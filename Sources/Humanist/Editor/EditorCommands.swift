@@ -580,7 +580,7 @@ private struct EditorReloadPreviewCommand: View {
     }
 }
 
-/// Submenu: "Re-OCR Current Page With ▸ Vision · Tesseract".
+/// Submenu: "Re-OCR Current Page With ▸ Vision · Tesseract · Surya 2.5".
 /// Uses the source-pane cursor's enclosing `hu-page-N` anchor to pick
 /// which PDF page to render. Whole-page re-OCR is the workflow most
 /// users want most of the time — no PDF-selection dance, and the

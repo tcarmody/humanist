@@ -50,6 +50,23 @@ public struct PageSnapshots: Sendable, Equatable, Codable {
         try data.write(to: url)
     }
 
+    /// Whether the page's text differs from its snapshot. A page without
+    /// a snapshot counts as unchanged.
+    public func isEdited(_ anchorId: String, in chapterText: String) -> Bool {
+        guard let recorded = fingerprintByAnchor[anchorId] else { return false }
+        return ![
+            PageContentReplacer.body(of: anchorId, in: chapterText),
+            PageContentReplacer.earlierBody(of: anchorId, in: chapterText),
+        ].contains { $0.map(Self.fingerprint) == recorded }
+    }
+
+    /// Take a new snapshot of a page.
+    public mutating func record(_ anchorId: String, in chapterText: String) {
+        guard let body = PageContentReplacer.body(of: anchorId, in: chapterText)
+        else { return }
+        fingerprintByAnchor[anchorId] = Self.fingerprint(of: body)
+    }
+
     /// Compute the canonical fingerprint for a page body. SHA-256 of
     /// the trimmed text — leading / trailing whitespace doesn't
     /// count as a user edit.

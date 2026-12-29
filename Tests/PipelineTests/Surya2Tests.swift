@@ -316,6 +316,31 @@ final class Surya2Tests: XCTestCase {
         await surya.stop()
     }
 
+    /// The editor's "Re-OCR With Surya 2.5".
+    func test_one_page_is_read_again_with_its_notes() async throws {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("surya2-page-\(UUID().uuidString).pdf")
+        defer { try? FileManager.default.removeItem(at: url) }
+        var box = CGRect(x: 0, y: 0, width: 300, height: 400)
+        let context = try XCTUnwrap(CGContext(url as CFURL, mediaBox: &box, nil))
+        context.beginPDFPage(nil)
+        context.endPDFPage()
+        context.closePDF()
+        let place = CGRect(x: 0, y: 0, width: 1, height: 0.1)
+        let pipeline = PDFToEPUBPipeline(
+            visionEngine: FixedEngine(), tesseractEngine: nil,
+            surya2: StubReader(page: Surya2Page(blocks: [
+                .init(label: "Text", html: "<p>A claim<sup>1</sup> here.</p>", box: place),
+                .init(label: "Footnote", html: "<p><sup>1</sup> The source.</p>", box: place),
+            ]))
+        )
+        let page = try await pipeline.reOCRSinglePageWithSurya2(
+            pdfURL: url, pageIndex: 0, languages: [.en], dpi: 72
+        )
+        XCTAssertEqual(page.blocks.map(\.plainText), ["A claim1 here."])
+        XCTAssertEqual(page.footnotes.map(\.id), ["fn-p0-1"])
+    }
+
     // MARK: - Installation
 
     func test_installation_needs_every_part() throws {

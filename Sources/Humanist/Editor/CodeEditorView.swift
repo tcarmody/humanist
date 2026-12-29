@@ -236,7 +236,7 @@ private struct CodeMirrorWebView: NSViewRepresentable {
         // Replace-entire-page request from the Re-OCR sheet.
         if let req = replacePageRequest, coordinator.lastReplacePageNonce != req.nonce {
             coordinator.lastReplacePageNonce = req.nonce
-            coordinator.pushReplacePage(anchorId: req.anchorId, text: req.text)
+            coordinator.pushReplacePage(req.text)
         }
         // Source-pane formatting toolbar — wrap selection (or insert
         // at cursor) with the requested tag(s).
@@ -297,7 +297,7 @@ private struct CodeMirrorWebView: NSViewRepresentable {
         /// Last "replace page" nonce we honored (Re-OCR sheet).
         var lastReplacePageNonce: Int = .min
         /// Replace-page payload queued while JS wasn't ready.
-        var pendingReplacePage: (anchorId: String, text: String)?
+        var pendingReplacePage: String?
         /// Last formatting-toolbar nonce we honored.
         var lastFormatNonce: Int = .min
         /// Format action queued while JS wasn't ready.
@@ -369,13 +369,13 @@ private struct CodeMirrorWebView: NSViewRepresentable {
             webView.evaluateJavaScript(js, completionHandler: nil)
         }
 
-        func pushReplacePage(anchorId: String, text: String) {
+        func pushReplacePage(_ text: String) {
             guard ready, let webView else {
-                pendingReplacePage = (anchorId, text)
+                pendingReplacePage = text
                 return
             }
             pendingReplacePage = nil
-            let js = "humanistReplacePageInSource(\(jsString(anchorId)), \(jsString(text)));"
+            let js = "humanistChangeText(\(jsString(text)));"
             webView.evaluateJavaScript(js, completionHandler: nil)
         }
 
@@ -492,7 +492,7 @@ private struct CodeMirrorWebView: NSViewRepresentable {
                 }
                 if let payload = pendingReplacePage {
                     DispatchQueue.main.async { [weak self] in
-                        self?.pushReplacePage(anchorId: payload.anchorId, text: payload.text)
+                        self?.pushReplacePage(payload)
                     }
                 }
                 if let action = pendingFormatAction {

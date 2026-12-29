@@ -90,6 +90,16 @@ public enum XHTMLFragmentRenderer {
         return out
     }
 
+    static let notesSectionOpen =
+        "<section epub:type=\"footnotes\" role=\"doc-endnotes\">\n"
+
+    static func renderFootnote(_ note: Footnote, language: BCP47) -> String {
+        "<aside epub:type=\"footnote\" role=\"doc-footnote\" "
+            + "id=\"\(XMLEscape.attribute(note.id))\">"
+            + "<p><span class=\"fn-marker\">\(XMLEscape.text(note.marker))</span> "
+            + "\(renderRuns(note.runs, parentLanguage: language))</p></aside>\n"
+    }
+
     /// Render a sequence of inline runs as the inline content of a
     /// container element. Matches `XHTMLWriter.renderRuns`.
     static func renderRuns(_ runs: [InlineRun], parentLanguage: BCP47) -> String {

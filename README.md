@@ -119,8 +119,8 @@ Every produced EPUB opens in a five-pane editor:
 - Chapter Manager — spine overview with `epub:type` picker and reorder controls
 
 **Other editor tools:**
-- Re-OCR Current Page (single-page re-run with the engine of your choice)
-- Re-OCR All Pages (bulk re-run; preserves manual edits between pages)
+- Re-OCR Current Page — reads one page again with Apple Vision, Tesseract or Surya 2.5. Pictures stay, notes the reader finds are linked, and paragraphs that run over a page break keep the lines on the other page
+- Re-OCR All Pages — the same for the whole book; pages you have edited are left alone
 - Correction Trail — in books converted by earlier versions, review / apply / revert the suggestions of a cleanup pass that has since been removed
 - Validate EPUB (`epubcheck` wrapper)
 - Customize Style (per-book font, size, and theme stored in `book.css`)

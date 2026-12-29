@@ -12,8 +12,7 @@ struct ReOCRResultSheet: View {
     /// Replace handler — its label and behavior depend on
     /// `result.replaceTarget`. For `.sourceSelection` it splices the
     /// OCR text into the current CodeMirror selection; for
-    /// `.pageInSource` it replaces everything between two
-    /// `hu-page-N` anchors.
+    /// `.pageInSource` it replaces the page's text.
     let onReplaceInSource: () -> Void
     let onDismiss: () -> Void
 
@@ -90,7 +89,7 @@ struct ReOCRResultSheet: View {
         case .sourceSelection:
             return "Replace the current source-pane selection with this text (or insert at the caret if nothing is selected)."
         case .pageInSource:
-            return "Replace everything between this page's anchors in the source pane with the OCR result, wrapping each line in <p>."
+            return "Replace this page's text in the source pane with the OCR result. Its pictures stay, and so do the parts of paragraphs that belong to the pages around it."
         }
     }
 
