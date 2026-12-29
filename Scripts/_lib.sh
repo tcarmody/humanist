@@ -6,6 +6,14 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
+# Apple's Command Line Tools lack the FoundationModels macros (and
+# XCTest), so build with Xcode when they're the active toolchain.
+XCODE_DEVELOPER_DIR="/Applications/Xcode.app/Contents/Developer"
+if [[ -z "${DEVELOPER_DIR:-}" && -d "$XCODE_DEVELOPER_DIR" \
+      && "$(xcode-select -p 2>/dev/null)" == "/Library/Developer/CommandLineTools" ]]; then
+    export DEVELOPER_DIR="$XCODE_DEVELOPER_DIR"
+fi
+
 APP_NAME="Humanist"
 BUNDLE_ID="com.tcarmody.Humanist"
 
