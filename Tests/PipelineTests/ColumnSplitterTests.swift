@@ -176,6 +176,65 @@ final class ColumnSplitterTests: XCTestCase {
         XCTAssertEqual(ColumnSplitter().split(cells).count, 1)
     }
 
+    // MARK: - Crossed gutters
+
+    /// Boxes as Apple's recognizer returned them for a small scan.
+    private var shortColumns: [TextObservation] {
+        let left: [CGRect] = [
+            CGRect(x: 0.071, y: 0.844, width: 0.370, height: 0.020),
+            CGRect(x: 0.071, y: 0.818, width: 0.369, height: 0.023),
+            CGRect(x: 0.071, y: 0.791, width: 0.363, height: 0.025),
+            CGRect(x: 0.071, y: 0.767, width: 0.372, height: 0.022),
+            CGRect(x: 0.071, y: 0.743, width: 0.273, height: 0.020),
+        ]
+        let right: [CGRect] = [
+            CGRect(x: 0.522, y: 0.845, width: 0.388, height: 0.026),
+            CGRect(x: 0.524, y: 0.820, width: 0.388, height: 0.025),
+            CGRect(x: 0.524, y: 0.793, width: 0.384, height: 0.025),
+            CGRect(x: 0.524, y: 0.773, width: 0.383, height: 0.017),
+            CGRect(x: 0.524, y: 0.744, width: 0.318, height: 0.024),
+        ]
+        return left.enumerated().map { obs("L\($0.offset)", at: $0.element) }
+            + right.enumerated().map { obs("R\($0.offset)", at: $0.element) }
+    }
+
+    func test_shortColumns_underTitle_split() {
+        let title = obs("title", at: CGRect(x: 0.289, y: 0.911, width: 0.275, height: 0.028))
+        let groups = ColumnSplitter().split([title] + shortColumns)
+        XCTAssertEqual(groups.map { $0.map(\.text) }, [
+            ["title"],
+            ["L0", "L1", "L2", "L3", "L4"],
+            ["R0", "R1", "R2", "R3", "R4"],
+        ])
+    }
+
+    func test_shortColumns_underTitle_unevenLengths_split() {
+        let title = obs("title", at: CGRect(x: 0.289, y: 0.911, width: 0.275, height: 0.028))
+        let tail = obs("L5", at: CGRect(x: 0.071, y: 0.718, width: 0.37, height: 0.022))
+        let groups = ColumnSplitter().split([title] + shortColumns + [tail])
+        XCTAssertEqual(groups.count, 3)
+        XCTAssertEqual(groups[1].map(\.text), ["L0", "L1", "L2", "L3", "L4", "L5"])
+    }
+
+    func test_shortColumns_lineRunningIntoTheOther_doNotSplit() {
+        let title = obs("title", at: CGRect(x: 0.289, y: 0.911, width: 0.275, height: 0.028))
+        var lines = shortColumns
+        lines[2] = obs("long", at: CGRect(x: 0.071, y: 0.791, width: 0.46, height: 0.025))
+        XCTAssertEqual(ColumnSplitter().split([title] + lines).count, 1)
+    }
+
+    func test_shortRowsOfFigures_underTitle_doNotSplit() {
+        let title = obs("title", at: CGRect(x: 0.289, y: 0.911, width: 0.275, height: 0.028))
+        let rows: [TextObservation] = (0..<6).flatMap { row in
+            let y = 0.85 - CGFloat(row) * 0.03
+            return [
+                obs("name", at: CGRect(x: 0.071, y: y, width: 0.3, height: 0.02)),
+                obs("9", at: CGRect(x: 0.6, y: y, width: 0.05, height: 0.02)),
+            ]
+        }
+        XCTAssertEqual(ColumnSplitter().split([title] + rows).count, 1)
+    }
+
     private func obs(_ text: String, at box: CGRect) -> TextObservation {
         TextObservation(text: text, confidence: 0.95, box: box)
     }
