@@ -2141,7 +2141,10 @@ struct WebReaderPane: NSViewRepresentable {
                 guard let self else { return }
                 self.lastFinishedView = webView
                 self.isLoaded = true
-                self.requestedPaths = []
+                // An earlier chapter can finish while later ones are waiting.
+                if webView.url?.canonicalForFile.path == self.loadedURL?.path {
+                    self.requestedPaths = []
+                }
                 self.applyFontSizeIfReady(view: webView)
                 self.applyAppearanceIfReady(view: webView)
                 self.restoreHighlights(view: webView)
