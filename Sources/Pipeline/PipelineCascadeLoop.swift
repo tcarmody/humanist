@@ -150,6 +150,7 @@ extension PDFToEPUBPipeline {
             observations = trustResult.obs
             pageBounds = trustResult.bounds
             confidenceForProgress = 1.0
+            figures = try trustedPageFigures(pdf: pdf, pageIndex: i, options: options)
 
         case .reocr:
             // Render + (preprocess if scan) + savePNG. Largest sync

@@ -18,7 +18,7 @@ import PDFIngest
 extension PDFToEPUBPipeline {
 
     /// Build a Cloud-mode engine when (1) `processingMode == .cloud`,
-    /// (2) the named feature flag is on, and (3) an API key is
+    /// (2) the named feature flag, if any, is on, and (3) an API key is
     /// configured. Returns nil otherwise — the pipeline degrades to
     /// local-only silently, which is the right "fail open" posture
     /// for `.cloud` mode without a key. The key is captured once per
@@ -26,11 +26,11 @@ extension PDFToEPUBPipeline {
     /// lands on the next call to `convert`.
     static func makeClaudeEngine<Engine>(
         options: Options, budget: CloudCallBudget,
-        feature: KeyPath<AISettings.CloudFeatures, Bool>,
+        feature: KeyPath<AISettings.CloudFeatures, Bool>? = nil,
         construct: (AnthropicAPIClient, CloudCallBudget) -> Engine
     ) -> Engine? {
         guard options.processingMode == .cloud,
-              options.cloudFeatures[keyPath: feature],
+              feature.map({ options.cloudFeatures[keyPath: $0] }) ?? true,
               let key = options.anthropicAPIKeyProvider(),
               !key.isEmpty else { return nil }
         return construct(AnthropicAPIClient(apiKeyProvider: { key }), budget)
@@ -472,7 +472,7 @@ extension PDFToEPUBPipeline {
             mode = .typeset
         }
         return makeClaudeEngine(
-            options: options, budget: budget, feature: \.hardRegionOCR
+            options: options, budget: budget
         ) { ClaudePageOCREngine(
             client: $0, budget: $1, mode: mode, captureSink: captureSink
         ) }

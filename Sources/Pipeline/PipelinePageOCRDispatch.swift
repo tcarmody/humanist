@@ -82,6 +82,20 @@ extension PDFToEPUBPipeline {
 
         /// Convenience: page-OCR call returned usable content.
         var sonnetSucceeded: Bool { pageOCRStatus == .succeeded }
+
+        /// The same page with a different provider outcome.
+        func with(status: ProviderStatus) -> PendingPageOCR {
+            PendingPageOCR(
+                pageIndex: pageIndex, anchorId: anchorId,
+                pageBoundsCG: pageBoundsCG, blocks: blocks,
+                footnotes: footnotes, figures: figures, verdict: verdict,
+                qualityScore: qualityScore,
+                extractorDiagnostics: extractorDiagnostics,
+                pageOCRStatus: status, providerId: providerId,
+                usedLocalFallback: usedLocalFallback,
+                localFallbackEngineId: localFallbackEngineId
+            )
+        }
     }
 
     /// Process one page through the page-OCR (Sonnet) path. Handles
@@ -141,7 +155,7 @@ extension PDFToEPUBPipeline {
                     pageBoundsCG: bounds,
                     blocks: trustBlocks,
                     footnotes: [],
-                    figures: [],
+                    figures: try trustedPageFigures(pdf: pdf, pageIndex: i, options: options),
                     verdict: .trust,
                     qualityScore: score,
                     extractorDiagnostics: extracted.diagnostics,
@@ -318,11 +332,8 @@ extension PDFToEPUBPipeline {
     /// in Phase A so the page images don't need to stay alive
     /// across the batch wait.
     ///
-    /// Falls back silently to the synchronous TaskGroup path on
-    /// batch submission / poll / fetch failure — the caller
-    /// observes empty `pendingByIndex` entries for affected
-    /// pages and the assembly emits empty pages, same as
-    /// per-page Sonnet failures.
+    /// Pages the batch doesn't read, for any reason, come back with no
+    /// blocks. The caller then runs `readPagesLeftByBatch`.
     func dispatchPageOCRViaBatch(
         freshIndices: [Int],
         pdf: LoadedPDF,
@@ -425,41 +436,26 @@ extension PDFToEPUBPipeline {
         dispatchLog("Phase A complete — preppedCount=\(preppedCount) trustRouted=\(trustCount)")
 
         // Phase B: build + submit batch from Sonnet pages.
-        let sonnetEntries = freshIndices.compactMap { i -> (Int, AnthropicMessageRequest)? in
+        let allSonnetEntries = freshIndices.compactMap { i -> (Int, AnthropicMessageRequest)? in
             guard let p = prepared[i], let req = p.request else { return nil }
             return (i, req)
         }
-        guard !sonnetEntries.isEmpty else {
+        guard !allSonnetEntries.isEmpty else {
             dispatchLog("no Sonnet-bound entries — all pages trust-routed; returning")
             return
         }
-        dispatchLog("sonnetEntries to batch: \(sonnetEntries.count)")
 
-        // Reserve budget upfront — one call per page in the batch.
-        // If the cap can't accommodate the full batch, fall back
-        // and let the caller's per-page synchronous path handle
-        // it (we'll just leave those pages with empty pending
-        // entries; the existing `sonnetSucceeded == false`
-        // posture covers downstream).
-        let budget = pageEngine.budget
-        for _ in sonnetEntries {
-            guard await budget.tryConsume() else {
-                // Budget exhausted mid-reservation. Treat all
-                // remaining as "couldn't dispatch"; their
-                // partials become final (empty blocks). We could
-                // alternatively shrink the batch to whatever fit;
-                // simpler is to bail and let the user know via
-                // the cap-clamping cost estimate.
-                dispatchLog("budget exhausted mid-reservation — settling partials as final")
-                for (i, _) in sonnetEntries {
-                    if pendingByIndex[i] == nil,
-                       let p = prepared[i] {
-                        pendingByIndex[i] = p.partial
-                    }
-                }
-                return
-            }
+        // One call per page. Pages over the limit aren't sent, and
+        // `convert` reads them on this Mac afterwards.
+        let granted = await Self.reserveCalls(
+            for: allSonnetEntries.count, from: pageEngine.budget
+        )
+        for (i, _) in allSonnetEntries.dropFirst(granted) {
+            pendingByIndex[i] = prepared[i]?.partial.with(status: .budgetExhausted)
         }
+        let sonnetEntries = Array(allSonnetEntries.prefix(granted))
+        dispatchLog("sending \(granted) of \(allSonnetEntries.count) pages (call limit)")
+        guard !sonnetEntries.isEmpty else { return }
 
         let batchRequests = sonnetEntries.map { (i, req) in
             AnthropicBatchSubmitRequest.Request(
@@ -538,13 +534,6 @@ extension PDFToEPUBPipeline {
                 }
             }
         }
-        if results.isEmpty {
-            // Every chunk failed — nothing to walk. Partials
-            // have already been settled by the per-chunk failure
-            // branch above.
-            return
-        }
-
         // Phase C: walk results, parse each, fill in the
         // matching pending slot. Result order is unspecified;
         // we look up by custom_id.
@@ -670,23 +659,6 @@ extension PDFToEPUBPipeline {
             dispatchLog("orphaned pages (no result line returned): \(orphanedPages.sorted())")
         }
 
-        // Q-Vision-Backfill-Batch: pages whose batch result didn't
-        // produce usable blocks (refused, errored, canceled,
-        // expired, or empty parse) get a local Vision / Tesseract
-        // OCR pass so they contribute *something* to the EPUB
-        // instead of going blank. Shared with the Gemini batch
-        // dispatcher via `applyVisionBackfillForBatch`.
-        var partialsByIndex: [Int: PendingPageOCR] = [:]
-        for (idx, prep) in prepared { partialsByIndex[idx] = prep.partial }
-        try await applyVisionBackfillForBatch(
-            pageIndices: sonnetEntries.map(\.0),
-            partialsByIndex: partialsByIndex,
-            pdf: pdf,
-            options: options,
-            providerId: pageEngine.providerId,
-            debugLogURL: debugLogURL,
-            pendingByIndex: &pendingByIndex
-        )
         dispatchLog("dispatch end")
     }
 
@@ -738,7 +710,7 @@ extension PDFToEPUBPipeline {
                     pageBoundsCG: bounds,
                     blocks: trustBlocks,
                     footnotes: [],
-                    figures: [],
+                    figures: try trustedPageFigures(pdf: pdf, pageIndex: i, options: options),
                     verdict: .trust,
                     qualityScore: score,
                     extractorDiagnostics: extracted.diagnostics,
@@ -951,36 +923,25 @@ extension PDFToEPUBPipeline {
         }
     }
 
-    // MARK: - Vision-backfill for batch refusals
+    // MARK: - Local reading for pages a batch didn't read
 
-    /// Q-Vision-Backfill-Batch. Shared between the Anthropic and
-    /// Gemini batch dispatchers. After Phase C, any batched page
-    /// whose final `PendingPageOCR` carries no blocks AND wasn't
-    /// `.succeeded` (refused, empty parts, errored, expired,
-    /// canceled, decode-failed) gets a local Vision / Tesseract
-    /// OCR pass against the page image. Preserves the original
-    /// `pageOCRStatus` so refusal-rate stats stay honest, but
-    /// flips `usedLocalFallback = true` and stamps the fallback
-    /// engine's id so downstream callers can attribute the body.
-    ///
-    /// Conditions for skipping:
-    ///   * No pages qualify → "all pages already populated" path
-    ///   * No local fallback engine available for the requested
-    ///     languages (e.g. classical script with no Tesseract
-    ///     traineddata installed) → "no fallback engine" path
-    ///
-    /// `partialsByIndex` lets the dispatcher pass the per-page
-    /// `PendingPageOCR` partial the helper needs to preserve
-    /// anchorId / pageBoundsCG / figures across the refill,
-    /// without coupling to the provider-specific `prepared`
-    /// dictionary type (Anthropic's `BatchPrepared` vs Gemini's
-    /// `GeminiBatchPrepared`).
-    func applyVisionBackfillForBatch(
-        pageIndices: [Int],
-        partialsByIndex: [Int: PendingPageOCR],
+    /// Claims up to `count` calls and returns how many were granted.
+    static func reserveCalls(
+        for count: Int, from budget: CloudCallBudget
+    ) async -> Int {
+        var granted = 0
+        while granted < count, await budget.tryConsume() { granted += 1 }
+        return granted
+    }
+
+    /// Reads with Vision or Tesseract every page the batch left without
+    /// text: over the call limit, refused, or lost to a failed upload,
+    /// submission or download. The page keeps its original status so
+    /// the refusal figures stay right, and is marked `usedLocalFallback`.
+    /// Pages whose own text was trusted are left alone.
+    func readPagesLeftByBatch(
         pdf: LoadedPDF,
         options: Options,
-        providerId: String,
         debugLogURL: URL?,
         pendingByIndex: inout [Int: PendingPageOCR]
     ) async throws {
@@ -1003,10 +964,10 @@ extension PDFToEPUBPipeline {
             }
         }
 
-        let needsFallback = pageIndices.filter { i in
-            guard let pending = pendingByIndex[i] else { return true }
-            return !pending.sonnetSucceeded && pending.blocks.isEmpty
-        }
+        let needsFallback = pendingByIndex.values.filter {
+            !$0.sonnetSucceeded && $0.pageOCRStatus != .skippedTrustRouted
+                && $0.blocks.isEmpty
+        }.map(\.pageIndex).sorted()
         guard !needsFallback.isEmpty else {
             log("no pages need backfill")
             return
@@ -1028,7 +989,7 @@ extension PDFToEPUBPipeline {
         var fallbackProducedNoBlocks = 0
         for i in needsFallback {
             try Task.checkCancellation()
-            guard let partial = partialsByIndex[i] else { continue }
+            guard let partial = pendingByIndex[i] else { continue }
             do {
                 let image = try visionRenderer.renderPage(at: i, of: pdf)
                 let result = try await fallbackEngine.recognize(
@@ -1039,13 +1000,6 @@ extension PDFToEPUBPipeline {
                     fallbackProducedNoBlocks += 1
                     continue
                 }
-                // Preserve the original failure status so refusal-
-                // rate stats count this page correctly even though
-                // local OCR filled in the body. usedLocalFallback
-                // flag tells downstream consumers the body didn't
-                // come from the configured page-OCR provider.
-                let priorStatus = pendingByIndex[i]?.pageOCRStatus
-                    ?? .apiError
                 pendingByIndex[i] = PendingPageOCR(
                     pageIndex: partial.pageIndex,
                     anchorId: partial.anchorId,
@@ -1056,8 +1010,8 @@ extension PDFToEPUBPipeline {
                     verdict: partial.verdict,
                     qualityScore: partial.qualityScore,
                     extractorDiagnostics: partial.extractorDiagnostics,
-                    pageOCRStatus: priorStatus,
-                    providerId: providerId,
+                    pageOCRStatus: partial.pageOCRStatus,
+                    providerId: partial.providerId,
                     usedLocalFallback: true,
                     localFallbackEngineId: fallbackId
                 )
@@ -1129,7 +1083,7 @@ extension PDFToEPUBPipeline {
                     pageBoundsCG: bounds,
                     blocks: trustBlocks,
                     footnotes: [],
-                    figures: [],
+                    figures: try trustedPageFigures(pdf: pdf, pageIndex: i, options: options),
                     verdict: .trust,
                     qualityScore: score,
                     extractorDiagnostics: extracted.diagnostics,
@@ -1300,30 +1254,26 @@ extension PDFToEPUBPipeline {
         dispatchLog("Phase A complete — preppedCount=\(preppedCount) trustRouted=\(trustCount)")
 
         // Gather Gemini-bound entries.
-        let geminiEntries = freshIndices.compactMap { i -> (Int, Data)? in
+        let allGeminiEntries = freshIndices.compactMap { i -> (Int, Data)? in
             guard let p = prepared[i], let line = p.entryLine else { return nil }
             return (i, line)
         }
-        guard !geminiEntries.isEmpty else {
+        guard !allGeminiEntries.isEmpty else {
             dispatchLog("no Gemini-bound entries — all pages trust-routed; returning")
             return
         }
-        dispatchLog("geminiEntries to batch: \(geminiEntries.count)")
 
-        // Reserve budget upfront — one call per page.
-        let budget = pageEngine.budget
-        for _ in geminiEntries {
-            guard await budget.tryConsume() else {
-                dispatchLog("budget exhausted mid-reservation — settling partials as final")
-                for (i, _) in geminiEntries {
-                    if pendingByIndex[i] == nil,
-                       let p = prepared[i] {
-                        pendingByIndex[i] = p.partial
-                    }
-                }
-                return
-            }
+        // Pages over the limit aren't sent, and `convert` reads them on
+        // this Mac afterwards.
+        let granted = await Self.reserveCalls(
+            for: allGeminiEntries.count, from: pageEngine.budget
+        )
+        for (i, _) in allGeminiEntries.dropFirst(granted) {
+            pendingByIndex[i] = prepared[i]?.partial.with(status: .budgetExhausted)
         }
+        let geminiEntries = Array(allGeminiEntries.prefix(granted))
+        dispatchLog("sending \(granted) of \(allGeminiEntries.count) pages (call limit)")
+        guard !geminiEntries.isEmpty else { return }
 
         // Build JSONL bytes.
         var jsonl = Data()
@@ -1528,25 +1478,6 @@ extension PDFToEPUBPipeline {
         if !orphanedPages.isEmpty {
             dispatchLog("orphaned pages (no result line returned): \(orphanedPages.sorted())")
         }
-
-        // Q-Vision-Backfill-Batch: same posture as Anthropic batch.
-        // Refused / empty / errored pages get a local Vision /
-        // Tesseract OCR pass so the EPUB has *something* on them
-        // instead of staying blank. Important for Gemini because
-        // Flash's safety filter triggers on a non-trivial slice
-        // of academic content (e.g., scattered pages in the
-        // Becker book hit "succeeded-but-parsed-empty" / refused).
-        var partialsByIndex: [Int: PendingPageOCR] = [:]
-        for (idx, prep) in prepared { partialsByIndex[idx] = prep.partial }
-        try await applyVisionBackfillForBatch(
-            pageIndices: geminiEntries.map(\.0),
-            partialsByIndex: partialsByIndex,
-            pdf: pdf,
-            options: options,
-            providerId: pageEngine.providerId,
-            debugLogURL: debugLogURL,
-            pendingByIndex: &pendingByIndex
-        )
 
         // Best-effort cleanup. Failures here are logged via the
         // try? but don't affect the conversion outcome — Google

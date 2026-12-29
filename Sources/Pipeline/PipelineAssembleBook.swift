@@ -67,6 +67,7 @@ extension PDFToEPUBPipeline {
     /// fallback when its engine is nil (mode/feature/key gate).
     static func assembleBook(
         reflowed: ReflowOutput,
+        useDictionary: Bool,
         parsedTOC: ParsedTOC?,
         pdfOutline: [OutlineEntry] = [],
         dictionaryCorrector: DictionaryCorrector,
@@ -77,25 +78,13 @@ extension PDFToEPUBPipeline {
         sourceURL: URL? = nil,
         bilingualLayout: BilingualLayoutDetector.Layout? = nil
     ) async -> AssembledBook {
-        // 1 + 2: dictionary cleanup (conditional), then
-        // typography pass. The dictionary corrector only runs
-        // when no LM-based post-OCR cleanup will follow — Cloud
-        // Haiku or AFM cover the same garblings with much better
-        // context awareness, and skipping the dictionary pass
-        // eliminates its foreign-cognate false-positive risk in
-        // those configurations. Probe the post-processor factory
-        // (same one the per-region cleanup uses) to decide.
-        let hasLMCleanup = makePostProcessor(
-            options: options, budget: budget
-        ) != nil
-        let blocksAfterDict: [Block]
-        if hasLMCleanup {
-            blocksAfterDict = reflowed.blocks
-        } else {
-            blocksAfterDict = applyDictionaryToBlocks(
+        // 1 + 2: dictionary cleanup, unless a model has already read or
+        // cleaned the text, then the typography pass.
+        let blocksAfterDict = useDictionary
+            ? applyDictionaryToBlocks(
                 reflowed.blocks, corrector: dictionaryCorrector
             )
-        }
+            : reflowed.blocks
         let cleanBlocks = TypographyNormalizer.normalize(blocksAfterDict)
 
         // 2.5: pattern-based chapter-marker promotion. Surya's

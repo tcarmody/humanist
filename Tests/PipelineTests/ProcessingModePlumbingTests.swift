@@ -66,6 +66,19 @@ final class ProcessingModePlumbingTests: XCTestCase {
         XCTAssertNil(engine)
     }
 
+    /// The passage re-reading switch has no say over whole-page reading.
+    func test_wholePageClaude_doesNotNeedHardRegionOCR() {
+        var features = AISettings.CloudFeatures()
+        features.hardRegionOCR = false
+        XCTAssertNotNil(PDFToEPUBPipeline.makeActivePageOCREngine(
+            options: .init(
+                processingMode: .cloud, cloudFeatures: features,
+                anthropicAPIKeyProvider: { "sk-test" }, useWholePageOCR: true
+            ),
+            budget: CloudCallBudget(cap: 1)
+        ))
+    }
+
     /// Cloud mode with key but the per-feature toggle off → nil.
     func test_cloud_mode_with_hardRegionOCR_off_returns_nil() async {
         var features = AISettings.CloudFeatures()

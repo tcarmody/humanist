@@ -182,41 +182,9 @@ enum RegionAwareReflow {
             captionsClaimed.insert(cap)
         }
 
-        // Assign book-wide unique asset ids in document order. The id
-        // is the manifest item id and the filename stem.
-        var assetIdByFigureKey: [CaptionAssociator.PageRegionKey: String] = [:]
-        var figureAssets: [FigureAsset] = []
-        // P-Diagram-Description Tier 2/3. Build the same-keyed
-        // metadata map so a chapter splitter can slice it by
-        // chapter alongside the figure assets.
-        var figureMetadata: [String: FigureMetadata] = [:]
-        var nextAssetIndex = 0
-        for page in pageResults.sorted(by: { $0.pageIndex < $1.pageIndex }) {
-            guard let figures = figureExtractions[page.pageIndex] else { continue }
-            for fig in figures {
-                let assetId = String(format: "fig-%05d", nextAssetIndex)
-                nextAssetIndex += 1
-                let key = CaptionAssociator.PageRegionKey(
-                    pageIndex: page.pageIndex, regionIndex: fig.regionIndex
-                )
-                assetIdByFigureKey[key] = assetId
-                if let extraction = diagramExtractions[key],
-                   !extraction.altText.isEmpty {
-                    figureMetadata[assetId] = FigureMetadata(
-                        altText: extraction.altText,
-                        description: extraction.description,
-                        labels: extraction.labels
-                    )
-                }
-                figureAssets.append(FigureAsset(
-                    id: assetId,
-                    data: fig.data,
-                    mediaType: fig.mediaType,
-                    intrinsicSize: fig.intrinsicSize,
-                    isCover: false
-                ))
-            }
-        }
+        let figures = FigureAssets(
+            extractions: figureExtractions, diagrams: diagramExtractions
+        )
 
         // Document-level pass: classify edge-of-page short `.text`
         // regions using cross-page recurrence. Top zone:
@@ -254,7 +222,10 @@ enum RegionAwareReflow {
             // Fall back to the heuristic path when no regions were
             // produced (no analyzer, or analyzer returned nothing).
             guard let originalRegions = page.layoutRegions, !originalRegions.isEmpty else {
-                blocks.append(contentsOf: heuristicFallback(for: page))
+                blocks += PageTable.reflow(
+                    page.observations, tables: page.tables,
+                    figures: figures.blocks(onPage: page.pageIndex)
+                )
                 continue
             }
             // Apply the document-level cross-page overrides first so
@@ -342,7 +313,7 @@ enum RegionAwareReflow {
                 originalRegions: originalRegions,
                 regions: effectiveRegions,
                 pageFootnotes: pageFootnotes,
-                assetIdByFigureKey: assetIdByFigureKey,
+                assetIdByFigureKey: figures.ids,
                 captionByFigure: captionAssociations.captionByFigure,
                 captionsClaimed: captionsClaimed,
                 tableExtractions: tableExtractions,
@@ -356,8 +327,8 @@ enum RegionAwareReflow {
             blocks: bridged,
             footnotes: FootnoteLinker.footnotesForChapter(allFootnotes),
             pageAnchors: pageAnchors,
-            figureAssets: figureAssets,
-            figureMetadata: figureMetadata,
+            figureAssets: figures.assets,
+            figureMetadata: figures.metadata,
             diagnostics: diagnostics
         )
     }
@@ -370,8 +341,55 @@ enum RegionAwareReflow {
     // fired in practice. Git history preserves the impl if a
     // hybrid path ever wants to come back.
 
-    private static func heuristicFallback(for page: PageObservations) -> [Block] {
-        PageTable.reflow(page.observations, tables: page.tables)
+    /// The book's extracted figures with their asset ids, which number
+    /// them in page order. An id is both the manifest item id and the
+    /// filename stem.
+    struct FigureAssets {
+        private(set) var ids: [CaptionAssociator.PageRegionKey: String] = [:]
+        private(set) var assets: [FigureAsset] = []
+        /// By asset id, for the figures that have a description.
+        private(set) var metadata: [String: FigureMetadata] = [:]
+        private let extractions: [Int: [FigureExtractor.ExtractedFigure]]
+
+        init(
+            extractions: [Int: [FigureExtractor.ExtractedFigure]],
+            diagrams: [CaptionAssociator.PageRegionKey: DiagramExtractionResult]
+        ) {
+            self.extractions = extractions
+            for (pageIndex, figures) in extractions.sorted(by: { $0.key < $1.key }) {
+                for figure in figures {
+                    let id = String(format: "fig-%05d", assets.count)
+                    let key = CaptionAssociator.PageRegionKey(
+                        pageIndex: pageIndex, regionIndex: figure.regionIndex
+                    )
+                    ids[key] = id
+                    if let diagram = diagrams[key], !diagram.altText.isEmpty {
+                        metadata[id] = FigureMetadata(
+                            altText: diagram.altText,
+                            description: diagram.description,
+                            labels: diagram.labels
+                        )
+                    }
+                    assets.append(FigureAsset(
+                        id: id, data: figure.data, mediaType: figure.mediaType,
+                        intrinsicSize: figure.intrinsicSize, isCover: false
+                    ))
+                }
+            }
+        }
+
+        /// The figures on a page that has no layout regions to place
+        /// them by.
+        func blocks(onPage pageIndex: Int) -> [(block: Block, box: CGRect)] {
+            (extractions[pageIndex] ?? []).compactMap { figure in
+                let key = CaptionAssociator.PageRegionKey(
+                    pageIndex: pageIndex, regionIndex: figure.regionIndex
+                )
+                guard let id = ids[key] else { return nil }
+                let alt = metadata[id]?.altText ?? "figure"
+                return (.figure(assetId: id, alt: alt, caption: []), figure.regionBox)
+            }
+        }
     }
 
     /// Find the index of `region` within `originalRegions`. Picture /
