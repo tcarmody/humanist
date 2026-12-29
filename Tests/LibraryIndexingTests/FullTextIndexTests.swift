@@ -140,6 +140,15 @@ final class FullTextIndexTests: XCTestCase {
         )])
     }
 
+    func test_characterReferencesAreDecoded() async throws {
+        let id = try await addBook(
+            "a", "<p>Caf&eacute;&nbsp;&lsquo;noir&rsquo; &#8212; R&amp;D &#x3BC;&unknown;</p>"
+        )
+        let query = try XCTUnwrap(FullTextQuery("cafe noir"))
+        let found = try await index.passages(matching: query, in: id, limit: 1)
+        XCTAssertEqual(found.map(\.text), ["Café ‘noir’ — R&D μ&unknown;"])
+    }
+
     func test_booksAreOrderedByMatchesAndPassagesPage() async throws {
         let few = try await addBook("few", "<p>whale one</p>")
         let many = try await addBook("many", "<p>whale one</p><p>whale two</p><p>whale three</p>")

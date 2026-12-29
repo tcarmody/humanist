@@ -322,7 +322,9 @@ extension FullTextIndex {
             return .unchanged
         }
         // Outside the actor, so searches aren't held up by unzipping.
-        let text = try BookText(epubURL: epubURL)
+        // XML parsing and regexes leave autoreleased objects behind; over
+        // a whole library they reached 28 GB.
+        let text = try autoreleasepool { try BookText(epubURL: epubURL) }
         try Task.checkCancellation()
         try await store(text, for: libraryID)
         return .indexed(passages: text.passageCount)

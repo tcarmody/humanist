@@ -106,8 +106,7 @@ public enum ParagraphExtractor {
         s = s.replacingOccurrences(
             of: "<[^>]+>", with: "", options: .regularExpression
         )
-        s = s.replacingOccurrences(of: "&nbsp;", with: " ")
-        s = CFXMLCreateStringByUnescapingEntities(nil, s as CFString, nil) as String
+        s = HTMLEntities.decode(s)
         s = s.replacingOccurrences(
             of: "\\s+", with: " ", options: .regularExpression
         )
