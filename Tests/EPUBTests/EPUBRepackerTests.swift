@@ -52,6 +52,41 @@ final class EPUBRepackerTests: XCTestCase {
         )
     }
 
+    /// Some EPUBs name their chapters `.html_split_000`. Saving such a book
+    /// once dropped all of its text.
+    func test_repack_keeps_files_whose_name_starts_with_a_dot() throws {
+        let temp = FileManager.default.temporaryDirectory
+            .appendingPathComponent("HumanistTest-\(UUID())", isDirectory: true)
+        let source = temp.appendingPathComponent("src", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: temp) }
+        let files = [
+            "mimetype": EPUBStaticFiles.mimetype,
+            ".html_split_000": "at the root",
+            "text/.html_split_001": "in a folder",
+            ".hidden/chapter.xhtml": "in a hidden folder",
+            "text/._note": "no file called note",
+            "text/chapter.xhtml": "chapter",
+            "text/._chapter.xhtml": "made by macOS",
+            "text/.DS_Store": "made by macOS",
+        ]
+        for (path, text) in files {
+            let url = source.appendingPathComponent(path)
+            try FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(), withIntermediateDirectories: true
+            )
+            try text.write(to: url, atomically: true, encoding: .utf8)
+        }
+        let epub = temp.appendingPathComponent("out.epub")
+        try EPUBRepacker().repack(workingDirectory: source, to: epub)
+        let unpacked = try EPUBUnpacker().unpack(epubURL: epub, into: temp)
+        for (path, text) in files {
+            let found = try? String(
+                contentsOf: unpacked.appendingPathComponent(path), encoding: .utf8
+            )
+            XCTAssertEqual(found, text == "made by macOS" ? nil : text, path)
+        }
+    }
+
     func test_repack_fails_when_mimetype_missing() throws {
         let temp = FileManager.default.temporaryDirectory
             .appendingPathComponent("HumanistTest-\(UUID())", isDirectory: true)
