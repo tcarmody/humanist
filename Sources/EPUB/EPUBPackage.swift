@@ -124,10 +124,10 @@ public struct FileNode: Identifiable, Sendable, Hashable {
         guard isDir else {
             return FileNode(id: url, name: name, isDirectory: false, children: nil)
         }
-        let contents = (try? FileManager.default.contentsOfDirectory(
+        let contents = ((try? FileManager.default.contentsOfDirectory(
             at: url, includingPropertiesForKeys: [.isDirectoryKey],
-            options: [.skipsHiddenFiles]
-        )) ?? []
+            options: []
+        )) ?? []).filter { !EPUBRepacker.isMacMetadata($0) }
         let nodes = contents.map { walk($0, spineOrder: spineOrder) }
         let sorted = nodes.sorted { a, b in
             if a.isDirectory != b.isDirectory { return a.isDirectory && !b.isDirectory }

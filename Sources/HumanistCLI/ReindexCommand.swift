@@ -53,6 +53,12 @@ struct ReindexCommand: AsyncParsableCommand {
     )
     var force: Bool = false
 
+    @Flag(
+        name: .long,
+        help: "Also open every indexed book and rebuild those with chapters that earlier versions mostly missed, such as text set in <div>s."
+    )
+    var reread: Bool = false
+
     @Option(
         name: .long,
         help: "Path to library.json. Defaults to the Application Support catalog."
@@ -153,6 +159,7 @@ struct ReindexCommand: AsyncParsableCommand {
 
         let timeout = TimeInterval(perBookTimeoutSeconds)
         let rebuildsAll = force
+        let rereads = reread
         await withTaskGroup(
             of: (Int, Result<BookSidecarBuilder.Outcome, Error>).self
         ) { group in
@@ -171,7 +178,8 @@ struct ReindexCommand: AsyncParsableCommand {
                                 backend: backendInstance,
                                 fallbackBackend: nil,
                                 store: store,
-                                forceRebuild: rebuildsAll
+                                forceRebuild: rebuildsAll,
+                                rereadsLooseText: rereads
                             )
                         }
                         return (index, .success(outcome))
@@ -233,7 +241,8 @@ struct ReindexCommand: AsyncParsableCommand {
                                 backend: backendInstance,
                                 fallbackBackend: nil,
                                 store: store,
-                                forceRebuild: force
+                                forceRebuild: force,
+                                rereadsLooseText: reread
                             )
                         }
                         switch outcome {

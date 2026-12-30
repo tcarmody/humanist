@@ -7,6 +7,9 @@ import EPUB
 /// `<li>` or `<pre class="hu-code">` element, with inner tags stripped and a small named-
 /// entity decode applied (same posture as `BookChatViewModel.stripTags`).
 ///
+/// A chapter whose text is mostly outside those elements, such as one that
+/// sets its paragraphs in `<div>`s, is read by `LooseText` instead.
+///
 /// Whitespace-only or single-character chunks are dropped — they don't
 /// carry retrieval signal and they'd inflate the index. Long chunks
 /// (>3000 chars) are kept whole; sentence-level chunking is a future
@@ -60,7 +63,7 @@ public enum ParagraphExtractor {
     /// Plain-text paragraphs from one chapter's XHTML, in source
     /// order. Visible for unit tests.
     public static func paragraphs(in xhtml: String) -> [String] {
-        Self.chunks(in: xhtml).map(\.text)
+        read(xhtml).chunks.map(\.text)
     }
 
     /// Element id to scroll to for the chunk at `paragraphIdx`.
@@ -74,9 +77,12 @@ public enum ParagraphExtractor {
     public static func anchorID(
         in xhtml: String, paragraphIdx: Int
     ) -> String? {
-        let chunks = Self.chunks(in: xhtml)
+        let (chunks, isLoose) = read(xhtml)
         guard chunks.indices.contains(paragraphIdx) else { return nil }
-        return nearestID(to: chunks[paragraphIdx].range, in: blockIDs(in: xhtml))
+        return nearestID(
+            to: chunks[paragraphIdx].range,
+            in: ids(in: xhtml, loose: isLoose)
+        )
     }
 
     /// The same chunks as `paragraphs(in:)`, one for one, with text
@@ -88,9 +94,10 @@ public enum ParagraphExtractor {
     static func searchablePassages(
         in xhtml: String
     ) -> [(text: String, anchorID: String?)] {
-        let ids = blockIDs(in: xhtml)
+        let (chunks, isLoose) = read(xhtml)
+        let ids = Self.ids(in: xhtml, loose: isLoose)
         let nsText = xhtml as NSString
-        return chunks(in: xhtml).map { chunk in
+        return chunks.map { chunk in
             (searchableText(nsText.substring(with: chunk.range)),
              nearestID(to: chunk.range, in: ids))
         }
@@ -113,11 +120,15 @@ public enum ParagraphExtractor {
         return s.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// Ids on block elements, in source order.
-    private static func blockIDs(
-        in xhtml: String
+    /// Ids on block elements, in source order. Loose text has them on
+    /// anything, so there every element counts but the page itself.
+    private static func ids(
+        in xhtml: String, loose: Bool
     ) -> [(location: Int, id: String)] {
-        let pattern = "<(?:p|h[1-6]|blockquote|li|pre)\\b[^>]*?\\sid\\s*=\\s*"
+        let elements = loose
+            ? "(?!html\\b|head\\b|body\\b|meta\\b|link\\b|style\\b)[a-z][a-z0-9:]*"
+            : "(?:p|h[1-6]|blockquote|li|pre)"
+        let pattern = "<" + elements + "\\b[^>]*?\\sid\\s*=\\s*"
             + "(?:\"([^\"]+)\"|'([^']+)')"
         guard let regex = try? NSRegularExpression(
             pattern: pattern, options: [.caseInsensitive]
@@ -157,9 +168,53 @@ public enum ParagraphExtractor {
             ? before.id : after.id
     }
 
-    private static func chunks(
-        in xhtml: String
-    ) -> [(text: String, range: NSRange)] {
+    /// Whether the chapter's text is mostly outside the elements that
+    /// normally hold paragraphs. Every other chapter keeps its numbering,
+    /// because saved indexes refer to chunks by number.
+    static func readsLooseText(in xhtml: String) -> Bool {
+        looseText(in: xhtml, besides: elementMatches(in: xhtml).map(\.range)) != nil
+    }
+
+    private static func looseText(
+        in xhtml: String, besides covered: [NSRange]
+    ) -> [LooseText.Run]? {
+        let runs = LooseText.runs(in: xhtml)
+        var inside = 0, outside = 0
+        var next = 0
+        for run in runs {
+            while next < covered.count, NSMaxRange(covered[next]) <= run.text.location {
+                next += 1
+            }
+            if next < covered.count, NSLocationInRange(run.text.location, covered[next]) {
+                inside += run.visibleCount
+            } else {
+                outside += run.visibleCount
+            }
+        }
+        // A title page or a caption isn't worth renumbering a chapter for.
+        return outside >= 500 && outside > inside ? runs : nil
+    }
+
+    private static func read(
+        _ xhtml: String
+    ) -> (chunks: [(text: String, range: NSRange)], isLoose: Bool) {
+        let nsText = xhtml as NSString
+        let matches = elementMatches(in: xhtml)
+        // Skip empty / single-glyph chunks. They're chapter
+        // separators or ornaments, not retrieval-worthy text.
+        if let runs = looseText(in: xhtml, besides: matches.map(\.range)) {
+            return (runs.compactMap { run in
+                let text = stripInnerTags(nsText.substring(with: run.text))
+                return text.count >= 2 ? (text, run.element) : nil
+            }, true)
+        }
+        return (matches.compactMap { match in
+            let text = stripInnerTags(nsText.substring(with: match.range(at: 2)))
+            return text.count >= 2 ? (text, match.range) : nil
+        }, false)
+    }
+
+    private static func elementMatches(in xhtml: String) -> [NSTextCheckingResult] {
         // Match every paragraph-bearing element. `[\\s\\S]*?` is the
         // non-greedy any-char (including newlines) match; Swift's
         // NSRegularExpression doesn't accept the inline `s` flag,
@@ -172,23 +227,10 @@ public enum ParagraphExtractor {
         guard let regex = try? NSRegularExpression(
             pattern: pattern, options: [.caseInsensitive]
         ) else { return [] }
-        let nsText = xhtml as NSString
-        var out: [(text: String, range: NSRange)] = []
-        let matches = regex.matches(
+        return regex.matches(
             in: xhtml,
-            range: NSRange(location: 0, length: nsText.length)
+            range: NSRange(location: 0, length: (xhtml as NSString).length)
         )
-        for match in matches {
-            guard match.numberOfRanges == 3 else { continue }
-            let inner = nsText.substring(with: match.range(at: 2))
-            let stripped = stripInnerTags(inner)
-            // Skip empty / single-glyph chunks. They're chapter
-            // separators or ornaments, not retrieval-worthy text.
-            if stripped.count >= 2 {
-                out.append((stripped, match.range))
-            }
-        }
-        return out
     }
 
     /// Strip every nested tag from a paragraph's inner XHTML and
@@ -206,9 +248,10 @@ public enum ParagraphExtractor {
         var s = inner.replacingOccurrences(
             of: "<[^>]+>", with: " ", options: .regularExpression
         )
+        // In order, with `&amp;` last: `&amp;lt;` is the text `&lt;`.
         let entities = [
-            "&amp;": "&", "&lt;": "<", "&gt;": ">",
-            "&quot;": "\"", "&apos;": "'", "&nbsp;": " ",
+            ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""),
+            ("&apos;", "'"), ("&nbsp;", " "), ("&amp;", "&"),
         ]
         for (k, v) in entities {
             s = s.replacingOccurrences(of: k, with: v)

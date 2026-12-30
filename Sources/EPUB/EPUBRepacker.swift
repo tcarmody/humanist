@@ -52,8 +52,6 @@ public struct EPUBRepacker {
             let relPath = Self.relativePath(of: fileURL, from: workingDirectory)
             // Skip mimetype — already added first.
             if relPath == "mimetype" { continue }
-            // Skip macOS metadata accidentally created in the working dir.
-            if relPath.hasPrefix(".") || relPath.contains("/.DS_Store") { continue }
             let data: Data
             do {
                 data = try Data(contentsOf: fileURL)
@@ -84,23 +82,61 @@ public struct EPUBRepacker {
 
     // MARK: - helpers
 
-    /// Recursive enumeration of every regular file under `root`.
-    /// Sorted alphabetically so repacked archives are reproducible.
+    /// Recursive enumeration of every regular file under `root`, except
+    /// what macOS adds by itself. Sorted alphabetically so repacked archives
+    /// are reproducible. Files whose name starts with a dot are included:
+    /// some EPUBs name their chapters like that. Throws rather than leave
+    /// out a file it can't reach, because the result replaces the book.
     static func walkFiles(_ root: URL) throws -> [URL] {
         var out: [URL] = []
-        let keys: [URLResourceKey] = [.isDirectoryKey, .isRegularFileKey]
-        guard let enumerator = FileManager.default.enumerator(
-            at: root,
-            includingPropertiesForKeys: keys,
-            options: [.skipsHiddenFiles]
-        ) else { return [] }
-        for case let url as URL in enumerator {
-            let values = try url.resourceValues(forKeys: Set(keys))
-            if values.isRegularFile == true {
-                out.append(url)
+        var folders = [root]
+        while let folder = folders.popLast() {
+            for name in try names(in: folder) {
+                let url = folder.appendingPathComponent(name)
+                if isMacMetadata(url) { continue }
+                let type = try FileManager.default
+                    .attributesOfItem(atPath: url.path)[.type] as? FileAttributeType
+                if type == .typeDirectory {
+                    folders.append(url)
+                } else if type == .typeRegular {
+                    out.append(url)
+                }
             }
         }
         return out.sorted { $0.path < $1.path }
+    }
+
+    /// `FileManager` leaves out every name that starts with `._`, so this
+    /// asks the system directly.
+    private static func names(in folder: URL) throws -> [String] {
+        func failure() -> RepackError {
+            .readFailed("\(folder.lastPathComponent): \(String(cString: strerror(errno)))")
+        }
+        guard let directory = opendir(folder.path) else { throw failure() }
+        defer { closedir(directory) }
+        var out: [String] = []
+        errno = 0
+        while let entry = readdir(directory) {
+            let name = withUnsafePointer(to: &entry.pointee.d_name) {
+                $0.withMemoryRebound(to: CChar.self, capacity: Int(NAME_MAX) + 1) {
+                    String(cString: $0)
+                }
+            }
+            if name != ".", name != ".." { out.append(name) }
+            errno = 0
+        }
+        guard errno == 0 else { throw failure() }
+        return out
+    }
+
+    /// Whether macOS made this file: `.DS_Store`, or `._name` next to `name`.
+    static func isMacMetadata(_ url: URL) -> Bool {
+        let name = url.lastPathComponent
+        if name == ".DS_Store" { return true }
+        guard name.hasPrefix("._"), name.count > 2 else { return false }
+        let owner = url.deletingLastPathComponent()
+            .appendingPathComponent(String(name.dropFirst(2)))
+        return FileManager.default.fileExists(atPath: owner.path)
     }
 
     /// Compute the slash-separated path of `fileURL` relative to `root`.

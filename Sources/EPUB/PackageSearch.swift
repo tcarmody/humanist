@@ -231,11 +231,12 @@ public struct PackageSearch: Sendable {
         guard let enumerator = fm.enumerator(
             at: workingDir,
             includingPropertiesForKeys: [.isRegularFileKey],
-            options: [.skipsHiddenFiles, .skipsPackageDescendants]
+            options: [.skipsPackageDescendants]
         ) else { return [] }
         for case let url as URL in enumerator {
             let ext = url.pathExtension.lowercased()
-            guard textExtensions.contains(ext) else { continue }
+            guard textExtensions.contains(ext), !EPUBRepacker.isMacMetadata(url)
+            else { continue }
             let isFile = (try? url.resourceValues(
                 forKeys: [.isRegularFileKey]
             ).isRegularFile) ?? false
