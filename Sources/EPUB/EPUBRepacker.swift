@@ -89,25 +89,44 @@ public struct EPUBRepacker {
     /// out a file it can't reach, because the result replaces the book.
     static func walkFiles(_ root: URL) throws -> [URL] {
         var out: [URL] = []
-        var problem: String?
-        let keys: [URLResourceKey] = [.isRegularFileKey]
-        guard let enumerator = FileManager.default.enumerator(
-            at: root,
-            includingPropertiesForKeys: keys,
-            options: [],
-            errorHandler: { url, error in
-                problem = "\(url.lastPathComponent): \(error)"
-                return false
-            }
-        ) else { throw RepackError.readFailed(root.path) }
-        for case let url as URL in enumerator where !isMacMetadata(url) {
-            let values = try url.resourceValues(forKeys: Set(keys))
-            if values.isRegularFile == true {
-                out.append(url)
+        var folders = [root]
+        while let folder = folders.popLast() {
+            for name in try names(in: folder) {
+                let url = folder.appendingPathComponent(name)
+                if isMacMetadata(url) { continue }
+                let type = try FileManager.default
+                    .attributesOfItem(atPath: url.path)[.type] as? FileAttributeType
+                if type == .typeDirectory {
+                    folders.append(url)
+                } else if type == .typeRegular {
+                    out.append(url)
+                }
             }
         }
-        if let problem { throw RepackError.readFailed(problem) }
         return out.sorted { $0.path < $1.path }
+    }
+
+    /// `FileManager` leaves out every name that starts with `._`, so this
+    /// asks the system directly.
+    private static func names(in folder: URL) throws -> [String] {
+        func failure() -> RepackError {
+            .readFailed("\(folder.lastPathComponent): \(String(cString: strerror(errno)))")
+        }
+        guard let directory = opendir(folder.path) else { throw failure() }
+        defer { closedir(directory) }
+        var out: [String] = []
+        errno = 0
+        while let entry = readdir(directory) {
+            let name = withUnsafePointer(to: &entry.pointee.d_name) {
+                $0.withMemoryRebound(to: CChar.self, capacity: Int(NAME_MAX) + 1) {
+                    String(cString: $0)
+                }
+            }
+            if name != ".", name != ".." { out.append(name) }
+            errno = 0
+        }
+        guard errno == 0 else { throw failure() }
+        return out
     }
 
     /// Whether macOS made this file: `.DS_Store`, or `._name` next to `name`.
