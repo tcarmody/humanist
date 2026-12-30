@@ -21,24 +21,44 @@ enum LooseText {
         BookFinder.skipped.split(separator: " ").map(String.init)
     )
 
+    /// A passage longer than this covers too much to be found by meaning.
+    private static let longest = 3000
+    private static let shortestPiece = 1000
+
     /// Every stretch of text between two block boundaries, in order. Two line
-    /// breaks in a row are a boundary too.
+    /// breaks in a row are a boundary too, and a very long stretch is divided
+    /// at single ones, into pieces of many lines so that verse stays together.
     static func runs(in xhtml: String) -> [Run] {
         let units = Array(xhtml.utf16)
         var out: [Run] = []
         var start = 0, elementStart = 0, visible = 0
         var afterBreak = false
+        /// Line breaks since `start`, with the visible characters before each.
+        var breaks: [(location: Int, visible: Int)] = []
 
         func isSpace(_ unit: UInt16) -> Bool {
             unit == 32 || (9...13).contains(unit) || unit == 0xA0
         }
         func endRun(at end: Int) {
-            guard visible > 0 else { return }
-            out.append(Run(
-                text: NSRange(location: start, length: end - start),
-                element: NSRange(location: elementStart, length: end - elementStart),
-                visibleCount: visible
-            ))
+            defer { breaks = [] }
+            var before = 0
+            func add(upTo end: Int, visible total: Int) {
+                guard total > before else { return }
+                out.append(Run(
+                    text: NSRange(location: start, length: end - start),
+                    element: NSRange(location: elementStart, length: end - elementStart),
+                    visibleCount: total - before
+                ))
+                (start, elementStart, before) = (end, end, total)
+            }
+            if visible > longest {
+                for lineBreak in breaks
+                where lineBreak.visible - before >= shortestPiece
+                    && visible - lineBreak.visible >= shortestPiece {
+                    add(upTo: lineBreak.location, visible: lineBreak.visible)
+                }
+            }
+            add(upTo: end, visible: visible)
         }
         /// Where `text` ends when it is next found, or the end.
         func skip(past text: String, from index: Int) -> Int {
@@ -94,6 +114,7 @@ enum LooseText {
                     (start, elementStart, visible) = (at, at, 0)
                 }
                 afterBreak = true
+                breaks.append((tagStart, visible))
             }
         }
         endRun(at: units.count)

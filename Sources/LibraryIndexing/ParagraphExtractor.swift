@@ -248,9 +248,10 @@ public enum ParagraphExtractor {
         var s = inner.replacingOccurrences(
             of: "<[^>]+>", with: " ", options: .regularExpression
         )
+        // In order, with `&amp;` last: `&amp;lt;` is the text `&lt;`.
         let entities = [
-            "&amp;": "&", "&lt;": "<", "&gt;": ">",
-            "&quot;": "\"", "&apos;": "'", "&nbsp;": " ",
+            ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""),
+            ("&apos;", "'"), ("&nbsp;", " "), ("&amp;", "&"),
         ]
         for (k, v) in entities {
             s = s.replacingOccurrences(of: k, with: v)

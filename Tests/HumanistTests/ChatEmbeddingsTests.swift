@@ -108,6 +108,22 @@ final class ChatEmbeddingsTests: XCTestCase {
         XCTAssertEqual(ParagraphExtractor.anchorID(in: xhtml, paragraphIdx: 2), "b")
     }
 
+    func test_long_loose_text_is_divided_at_line_breaks() {
+        let lines = (1...40).map(sentence)
+        let xhtml = "<body><div>" + lines.joined(separator: "<br/>") + "</div></body>"
+        let texts = ParagraphExtractor.paragraphs(in: xhtml)
+        XCTAssertEqual(texts.joined(separator: " "), lines.joined(separator: " "))
+        XCTAssertGreaterThan(texts.count, 4)
+        XCTAssertTrue(texts.allSatisfy { (1000...3000).contains($0.count) })
+    }
+
+    func test_escaped_entities_are_decoded_once() {
+        XCTAssertEqual(
+            ParagraphExtractor.paragraphs(in: "<p>Write &amp;lt; or &amp;nbsp; here</p>"),
+            ["Write &lt; or &nbsp; here"]
+        )
+    }
+
     /// Saved indexes refer to these by number.
     func test_chapters_mostly_in_paragraphs_keep_their_numbering() {
         let body = (1...4).map { "<p>\(sentence($0))</p>" }.joined()
