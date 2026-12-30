@@ -40,6 +40,10 @@ public enum BookSidecarBuilder {
     /// the index alongside NER + statistical concepts. Optional so
     /// CLI re-index paths that don't load the alias dictionary can
     /// continue with empty (NER + statistical only).
+    ///
+    /// `rereadsLooseText` also builds a book again when some of its chapters
+    /// are ones that older versions mostly missed (see `LooseText`). It opens
+    /// every book, and vectors of unchanged passages are kept.
     public static func buildIfNeeded(
         epubURL: URL,
         libraryID: UUID?,
@@ -47,6 +51,7 @@ public enum BookSidecarBuilder {
         fallbackBackend: (any EmbeddingBackend)? = nil,
         store: EmbeddingsSidecarStore,
         forceRebuild: Bool,
+        rereadsLooseText: Bool = false,
         aliasTerms: Set<String> = []
     ) async throws -> Outcome {
         // Cache check first — opening the EPUB is the heavy step;
@@ -61,7 +66,8 @@ public enum BookSidecarBuilder {
            sidecarMatches(
                existing, primary: backend, fallback: fallbackBackend
            ),
-           !existing.paragraphs.isEmpty {
+           !existing.paragraphs.isEmpty,
+           try !(rereadsLooseText && hasLooseText(epubURL)) {
             return .skipped
         }
         // Open the book on disk. EPUBBook.open unzips into a temp
@@ -133,6 +139,14 @@ public enum BookSidecarBuilder {
                 usedFallback: true,
                 primaryError: primaryError.localizedDescription
             )
+        }
+    }
+
+    private static func hasLooseText(_ epubURL: URL) throws -> Bool {
+        try autoreleasepool {
+            try EPUBTextReader.chapters(epubURL: epubURL).contains {
+                $0.map(ParagraphExtractor.readsLooseText) ?? false
+            }
         }
     }
 

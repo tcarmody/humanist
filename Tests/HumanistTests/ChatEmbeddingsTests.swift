@@ -82,6 +82,44 @@ final class ChatEmbeddingsTests: XCTestCase {
         ))
     }
 
+    // MARK: - Text outside paragraph elements
+
+    private func sentence(_ n: Int) -> String {
+        "Sentence \(n) " + String(repeating: "of a chapter ", count: 20) + "ends."
+    }
+
+    func test_paragraphs_set_in_divs_are_read() {
+        let xhtml = """
+        <html><head><title>Not text</title><style>p { color: red }</style></head>
+        <body id="page"><div class="chapter"><h2>One</h2>
+        <!-- <div>hidden</div> -->
+        <div class="para" id="a">\(sentence(1)) <i>Leaning</i> words.</div>
+        <div class="para"><a id="b"/>\(sentence(2))<br/>Same passage.</div>
+        <table><tr><td>Left</td><td>Right</td></tr></table>
+        \(sentence(3))<br/><br class="x" />\(sentence(4))
+        <p>A real paragraph.</p></div></body></html>
+        """
+        let texts = ParagraphExtractor.paragraphs(in: xhtml)
+        XCTAssertEqual(texts, [
+            "One", sentence(1) + " Leaning words.", sentence(2) + " Same passage.",
+            "Left Right", sentence(3), sentence(4), "A real paragraph.",
+        ])
+        XCTAssertEqual(ParagraphExtractor.anchorID(in: xhtml, paragraphIdx: 1), "a")
+        XCTAssertEqual(ParagraphExtractor.anchorID(in: xhtml, paragraphIdx: 2), "b")
+    }
+
+    /// Saved indexes refer to these by number.
+    func test_chapters_mostly_in_paragraphs_keep_their_numbering() {
+        let body = (1...4).map { "<p>\(sentence($0))</p>" }.joined()
+        let xhtml = "<body><div>\(sentence(0))\(sentence(0))</div>\(body)</body>"
+        XCTAssertEqual(
+            ParagraphExtractor.paragraphs(in: xhtml), (1...4).map(sentence)
+        )
+        XCTAssertEqual(
+            ParagraphExtractor.paragraphs(in: "<div>A title page</div><p>By me</p>"), ["By me"]
+        )
+    }
+
     func test_paragraph_extractor_hash_changes_with_text() {
         let a = ParagraphExtractor.hash("hello")
         let b = ParagraphExtractor.hash("hello")

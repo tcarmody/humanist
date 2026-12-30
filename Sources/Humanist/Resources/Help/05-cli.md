@@ -59,6 +59,7 @@ humanist-cli clear-outdated --backend gemini --apply         # actually delete
 
 humanist-cli reindex --backend gemini                        # build missing sidecars
 humanist-cli reindex --backend gemini --force                # rebuild every sidecar
+humanist-cli reindex --backend gemini --reread               # also rebuild books with chapters earlier versions missed
 humanist-cli reindex --backend gemini --limit 5              # smoke-test first
 ```
 

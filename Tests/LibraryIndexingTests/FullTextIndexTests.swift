@@ -180,6 +180,38 @@ final class FullTextIndexTests: XCTestCase {
         XCTAssertEqual(new, 1)
     }
 
+    /// An index made before `LooseText`: its books are read once more, and
+    /// only those with text it missed are stored again.
+    func test_olderIndexGainsTheTextItMissed() async throws {
+        let long = String(repeating: "harpoon ", count: 100)
+        let plain = UUID(), loose = UUID()
+        let plainURL = try writeBook("plain", chapters: ["<p>whale</p>"])
+        let looseURL = try writeBook("loose", chapters: ["<div>\(long)</div><p>whale</p>"])
+        _ = try await index.update(plain, epubURL: plainURL)
+        _ = try await index.update(loose, epubURL: looseURL)
+        index = nil
+        do {
+            let db = try SQLiteConnection(url: indexURL)
+            try db.run("ALTER TABLE books DROP COLUMN reading")
+        }
+
+        index = try FullTextIndex(url: indexURL)
+        let searchable = try await count("whale ")
+        XCTAssertEqual(searchable, 2)
+        let needsPlain = try await index.needsUpdate(plain, epubURL: plainURL)
+        XCTAssertTrue(needsPlain)
+        let first = try await [
+            index.update(plain, epubURL: plainURL), index.update(loose, epubURL: looseURL),
+        ]
+        XCTAssertEqual(first, [.unchanged, .indexed(passages: 2)])
+        let needsAny = try await [
+            index.needsUpdate(plain, epubURL: plainURL), index.needsUpdate(loose, epubURL: looseURL),
+        ]
+        XCTAssertEqual(needsAny, [false, false])
+        let harpoons = try await count("harpoon ")
+        XCTAssertEqual(harpoons, 1)
+    }
+
     func test_removedBooksStopMatchingAndMissingFilesKeepTheirText() async throws {
         let kept = try await addBook("kept", "<p>whale</p>")
         try await addBook("gone", "<p>whale</p>")

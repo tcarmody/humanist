@@ -19,6 +19,9 @@ public actor FullTextIndex {
         }
         let stamp: FileStamp
         let passages: [Passage]
+        /// Whether any chapter needed `LooseText`, which the first version
+        /// of the index didn't have.
+        let hasLooseText: Bool
 
         public var passageCount: Int { passages.count }
 
@@ -28,9 +31,13 @@ public actor FullTextIndex {
             // than the index and gets picked up next time.
             stamp = try FileStamp(url: epubURL)
             var passages: [Passage] = []
+            var hasLooseText = false
             for (chapterIdx, xhtml) in try EPUBTextReader
                 .chapters(epubURL: epubURL).enumerated() {
                 guard let xhtml else { continue }
+                if !hasLooseText {
+                    hasLooseText = ParagraphExtractor.readsLooseText(in: xhtml)
+                }
                 for (paragraphIdx, item) in ParagraphExtractor
                     .searchablePassages(in: xhtml).enumerated() {
                     let folded = FullTextTokenizer.foldedText(item.text)
@@ -45,6 +52,7 @@ public actor FullTextIndex {
                 }
             }
             self.passages = passages
+            self.hasLooseText = hasLooseText
         }
 
         /// A PDF's pages stand in for chapters. A scan without a text
@@ -64,6 +72,7 @@ public actor FullTextIndex {
                 }
             }
             self.passages = passages
+            hasLooseText = false
         }
 
         /// Reads a library book of either kind.
@@ -122,6 +131,11 @@ public actor FullTextIndex {
     /// Bump to discard and rebuild existing indexes.
     private static let schemaVersion: Int64 = 1
 
+    /// How a book's text was read. Bump when `ParagraphExtractor` finds text
+    /// it used to miss: each book is then read once more, and stored again
+    /// only if that concerns it. Until then its old passages stay searchable.
+    private static let readingVersion: Int64 = 1
+
     /// A passage's row id is its book's row id in the high bits and its
     /// position in the low bits. Counting matches per book then needs
     /// only the text index, and a book's rows form one range.
@@ -154,7 +168,18 @@ public actor FullTextIndex {
             // together don't both rebuild.
             var version: Int64 = 0
             try db.run("PRAGMA user_version") { version = $0.int(0) }
-            if version == schemaVersion { return }
+            if version == schemaVersion {
+                // Added later. Versions of the app without it can still use
+                // the index.
+                var hasReading = false
+                try db.run(
+                    "SELECT 1 FROM pragma_table_info('books') WHERE name = 'reading'"
+                ) { _ in hasReading = true }
+                if !hasReading {
+                    try db.run("ALTER TABLE books ADD COLUMN reading INTEGER NOT NULL DEFAULT 0")
+                }
+                return
+            }
             for table in ["passage_words", "passages", "books"] {
                 try db.run("DROP TABLE IF EXISTS \(table)")
             }
@@ -163,7 +188,8 @@ public actor FullTextIndex {
                     id INTEGER PRIMARY KEY,
                     library_id TEXT NOT NULL UNIQUE,
                     size INTEGER NOT NULL,
-                    modified REAL NOT NULL
+                    modified REAL NOT NULL,
+                    reading INTEGER NOT NULL DEFAULT 0
                 )
                 """)
             try db.run("""
@@ -189,15 +215,35 @@ public actor FullTextIndex {
 
     // MARK: - Indexing
 
-    public func isCurrent(_ libraryID: UUID, stamp: FileStamp) throws -> Bool {
-        var isCurrent = false
+    private enum State { case current, unchangedFile, changed }
+
+    private func state(of libraryID: UUID, stamp: FileStamp) throws -> State {
+        var state = State.changed
         try db.run(
-            "SELECT size, modified FROM books WHERE library_id = ?",
+            "SELECT size, modified, reading FROM books WHERE library_id = ?",
             [.text(libraryID.uuidString)]
         ) {
-            isCurrent = $0.int(0) == stamp.size && $0.double(1) == stamp.modified
+            guard $0.int(0) == stamp.size, $0.double(1) == stamp.modified else { return }
+            state = $0.int(2) >= Self.readingVersion ? .current : .unchangedFile
         }
-        return isCurrent
+        return state
+    }
+
+    public func isCurrent(_ libraryID: UUID, stamp: FileStamp) throws -> Bool {
+        try state(of: libraryID, stamp: stamp) == .current
+    }
+
+    /// Keeps what is stored for a book that a new reading doesn't change.
+    /// False when there is something to store.
+    private func confirm(_ book: BookText, for libraryID: UUID) throws -> Bool {
+        guard !book.hasLooseText,
+              try state(of: libraryID, stamp: book.stamp) != .changed
+        else { return false }
+        try db.run(
+            "UPDATE books SET reading = ? WHERE library_id = ?",
+            [.int(Self.readingVersion), .text(libraryID.uuidString)]
+        )
+        return true
     }
 
     /// Replace everything stored for one book.
@@ -205,9 +251,9 @@ public actor FullTextIndex {
         try db.transaction {
             try delete(libraryID.uuidString)
             try db.run(
-                "INSERT INTO books (library_id, size, modified) VALUES (?, ?, ?)",
+                "INSERT INTO books (library_id, size, modified, reading) VALUES (?, ?, ?, ?)",
                 [.text(libraryID.uuidString), .int(book.stamp.size),
-                 .double(book.stamp.modified)]
+                 .double(book.stamp.modified), .int(Self.readingVersion)]
             )
             guard let bookRow = try bookRow(libraryID.uuidString) else { return }
             for (position, passage) in book.passages.enumerated() {
@@ -372,6 +418,7 @@ extension FullTextIndex {
         // a whole library they reached 28 GB.
         let text = try autoreleasepool { try BookText(bookURL: epubURL) }
         try Task.checkCancellation()
+        if try await confirm(text, for: libraryID) { return .unchanged }
         try await store(text, for: libraryID)
         return .indexed(passages: text.passageCount)
     }
