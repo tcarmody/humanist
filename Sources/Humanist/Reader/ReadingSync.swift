@@ -78,7 +78,7 @@ actor ReadingSync {
 
     /// A name for this Mac. It comes from the hardware, because a setting
     /// would be copied along when a new Mac is set up from an old one.
-    private static func thisMac() -> String {
+    static func thisMac() -> String {
         var id = [UInt8](repeating: 0, count: 16)
         var wait = timespec(tv_sec: 1, tv_nsec: 0)
         if gethostuuid(&id, &wait) == 0 {

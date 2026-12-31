@@ -105,6 +105,8 @@ struct LibraryWindowView: View {
         "expandReading")
     @State private var expandSmart: Bool = Self.loadExpandFlag(
         "expandSmart")
+    @State private var expandWriting: Bool = Self.loadExpandFlag(
+        "expandWriting")
     @State private var expandAutoType: Bool = Self.loadExpandFlag(
         "expandAutoType")
     @State private var expandAutoAuthor: Bool = Self.loadExpandFlag(
@@ -146,6 +148,7 @@ struct LibraryWindowView: View {
         uuidString: "00000000-0000-0000-0000-00000000A2C1"
     )!
     private let paperShelf = PaperShelf.shared
+    private let desk = WritingDesk.shared
     /// The smart collection being made or changed.
     @State private var smartCollectionSheet: SmartCollection?
     /// Non-nil while PDFs are being added.
@@ -738,6 +741,12 @@ struct LibraryWindowView: View {
             bookSearch.isFieldRequested = false
             searchScope = .insideBooks
             isSearchPresented = true
+        }
+        // The same for a project's books, asked for in the Writing window.
+        .onChange(of: desk.shownInLibrary, initial: true) { _, project in
+            guard let project else { return }
+            desk.shownInLibrary = nil
+            activeCollectionID = project
         }
         // Wire the live LibraryStore into the chat VM so its
         // federated-index build path doesn't allocate a fresh
@@ -2064,7 +2073,8 @@ struct LibraryWindowView: View {
             ?? selfFilling(id)
     }
 
-    /// A smart collection, or the books with one reading status, as a
+    /// A smart collection, the books with one reading status, or those of a
+    /// writing project, as a
     /// collection. It isn't in the catalog, so books can't be added or
     /// removed.
     private func selfFilling(_ id: UUID) -> BookCollection? {
@@ -2077,6 +2087,14 @@ struct LibraryWindowView: View {
             return BookCollection(
                 id: id, name: "Papers",
                 bookIDs: library.entries.map(\.id).filter(paperShelf.bookIDs.contains)
+            )
+        }
+        if let project = desk.project(id) {
+            // In library order, without books that have left it.
+            let ids = project.bookIDs
+            return BookCollection(
+                id: id, name: project.title.value,
+                bookIDs: library.entries.map(\.id).filter(ids.contains)
             )
         }
         return shelves.smartCollection(id).map {
@@ -2370,6 +2388,7 @@ struct LibraryWindowView: View {
                 papersSection
                 readingSection
                 if !shelves.contents.smartCollections.isEmpty { smartSection }
+                if desk.projects.contains(where: { !$0.bookIDs.isEmpty }) { writingSection }
                 let userCollections = library.collections
                     .filter { $0.autoSource == nil }
                 let autoByType = library.collections
@@ -2499,6 +2518,33 @@ struct LibraryWindowView: View {
         } header: {
             sectionHeader(
                 "Smart Collections", expanded: $expandSmart, persistKey: "expandSmart"
+            )
+        }
+    }
+
+    private var writingSection: some View {
+        Section {
+            if expandWriting {
+                ForEach(desk.projects.filter { !$0.bookIDs.isEmpty }) { project in
+                    let books = selfFilling(project.id)
+                    let count = books?.bookIDs.count ?? 0
+                    sidebarRow(project.title.value, icon: "text.book.closed", count: count)
+                        .contextMenu {
+                            Button("Chat with This Project\u{2019}s Books") {
+                                if let books { chatWithCollection(books) }
+                            }
+                            .disabled(count == 0)
+                            Button("Open Project") {
+                                desk.open(project.id)
+                                openWindow(id: WritingWindowView.windowID)
+                            }
+                        }
+                        .tag(UUID?.some(project.id))
+                }
+            }
+        } header: {
+            sectionHeader(
+                "Writing Projects", expanded: $expandWriting, persistKey: "expandWriting"
             )
         }
     }
@@ -2992,6 +3038,11 @@ struct LibraryWindowView: View {
         }
         Divider()
         addToCollectionMenu(for: entry)
+        GatherMenu { item in
+            (selection.contains(entry.id) ? selectedEntries : [entry]).map {
+                .book($0, for: item)
+            }
+        }
         if let collection = activeCollection, selfFilling(collection.id) == nil,
            collection.bookIDs.contains(entry.id) {
             Button("Remove from \(collection.name)") {

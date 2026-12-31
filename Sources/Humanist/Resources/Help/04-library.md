@@ -123,6 +123,7 @@ Settings → Conversion → *Share library across machines*. When enabled, `libr
 - ⌘4 → Queue
 - ⌘5 → most-recent Reader
 - ⌘6 → Notes and Highlights
+- ⌘7 → Writing
 
 Each opens (or reveals if already open) the named window.
 

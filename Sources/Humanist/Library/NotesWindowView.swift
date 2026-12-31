@@ -148,6 +148,9 @@ struct NotesWindowView: View {
                 HighlightColorPicker(mark: mark) { model.setColor($0, on: mark, in: book) }
             }
             Button("Copy") { copy(mark) }
+            GatherMenu { item in
+                [.mark(mark, bookID: book.entryID, title: book.title, author: book.author, for: item)]
+            }
             Divider()
             Button("Delete", role: .destructive) { model.remove(mark, in: book) }
         }

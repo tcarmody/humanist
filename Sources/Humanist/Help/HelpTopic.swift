@@ -17,6 +17,7 @@ enum HelpTopic: String, CaseIterable, Identifiable, Sendable {
     case reading       = "02-reading"
     case chatting      = "03-chatting"
     case library       = "04-library"
+    case writing       = "06-writing"
     case cli           = "05-cli"
 
     var id: String { rawValue }
@@ -29,6 +30,7 @@ enum HelpTopic: String, CaseIterable, Identifiable, Sendable {
         case .reading:     return "Reading"
         case .chatting:    return "Chatting with Books"
         case .library:     return "Managing Your Library"
+        case .writing:     return "Writing Projects"
         case .cli:         return "Command Line"
         }
     }
@@ -41,6 +43,7 @@ enum HelpTopic: String, CaseIterable, Identifiable, Sendable {
         case .reading:     return "book"
         case .chatting:    return "bubble.left.and.text.bubble.right"
         case .library:     return "books.vertical"
+        case .writing:     return "pencil.and.list.clipboard"
         case .cli:         return "terminal"
         }
     }

@@ -339,6 +339,15 @@ struct ReaderView: View {
                                     vm.setColor($0, on: annot)
                                 }
                             }
+                            GatherMenu { item in
+                                let book = OpenRouter.library?.entries.first {
+                                    $0.id == LibraryShelves.shared.bookID(for: epubURL)
+                                }
+                                return [.mark(
+                                    annot, bookID: book?.id, title: book?.title,
+                                    author: book?.author, for: item
+                                )]
+                            }
                             Divider()
                             Button("Delete", role: .destructive) {
                                 vm.removeAnnotation(annot)
