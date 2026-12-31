@@ -227,6 +227,14 @@ struct HumanistApp: App {
         .defaultSize(width: 760, height: 640)
         .commandsRemoved()
 
+        Window(WritingWindowView.title, id: WritingWindowView.windowID) {
+            WritingWindowView()
+                .environmentObject(library)
+                .humanistChrome()
+        }
+        .defaultSize(width: 1080, height: 700)
+        .commandsRemoved()
+
         // O-Diff. Single-instance window for the most-recent EPUB
         // comparison. Tools → Compare EPUBs… stashes a diff on
         // EPUBDiffPresenter and posts `humanistShowEPUBDiff`; the
@@ -891,6 +899,7 @@ struct ShowWindowCommands: Commands {
             ShowQueueButton()
             ShowReaderButton()
             ShowNotesButton()
+            ShowWritingButton()
             Divider()
         }
     }
@@ -1016,6 +1025,17 @@ private struct ShowNotesButton: View {
             NSApp.activate(ignoringOtherApps: true)
         }
         .keyboardShortcut("6", modifiers: .command)
+    }
+}
+
+private struct ShowWritingButton: View {
+    @Environment(\.openWindow) private var openWindow
+    var body: some View {
+        Button("Show Writing") {
+            openWindow(id: WritingWindowView.windowID)
+            NSApp.activate(ignoringOtherApps: true)
+        }
+        .keyboardShortcut("7", modifiers: .command)
     }
 }
 

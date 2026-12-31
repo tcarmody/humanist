@@ -114,9 +114,16 @@ let package = Package(
             dependencies: ["AI", "EPUB", "PDFIngest"],
             path: "Sources/LibraryIndexing"
         ),
+        // Writing projects: the outline, the text of its sections, and
+        // reading and writing Word files. No UI and no library.
+        .target(
+            name: "Writing",
+            dependencies: ["ZIPFoundation"],
+            path: "Sources/Writing"
+        ),
         .executableTarget(
             name: "Humanist",
-            dependencies: ["Pipeline", "AI", "PDFIngest", "LibraryIndexing"],
+            dependencies: ["Pipeline", "AI", "PDFIngest", "LibraryIndexing", "Writing"],
             path: "Sources/Humanist",
             resources: [
                 // In-app help system. Markdown sources live under
@@ -169,6 +176,11 @@ let package = Package(
             name: "HumanistTests",
             dependencies: ["Humanist"],
             path: "Tests/HumanistTests"
+        ),
+        .testTarget(
+            name: "WritingTests",
+            dependencies: ["Writing", "ZIPFoundation"],
+            path: "Tests/WritingTests"
         ),
         .testTarget(
             name: "LibraryIndexingTests",
