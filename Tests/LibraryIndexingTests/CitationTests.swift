@@ -73,6 +73,18 @@ final class CitationTests: XCTestCase {
             ("J. R. R. TOLKIEN", ["Tolkien, J. R. R."]),
             ("Smith, M. D.", ["Smith, M. D."]), ("Hirsch, Ed", ["Hirsch, Ed"]),
             ("Andrew Hurley (trans.)", ["Hurley, Andrew"]),
+            ("De Bie, Erik Scott", ["De Bie, Erik Scott"]), ("Tolkien, J.R.", ["Tolkien, J.R."]),
+            ("Saint Irenaeus, Bishop Of Lyon", ["Irenaeus, Saint"]),
+            ("Ursula K. Le Guin", ["Le Guin, Ursula K."]),
+            ("Guin, Ursula K. Le", ["Le Guin, Ursula K."]),
+            ("Kolk, Bessel A. van Der", ["van Der Kolk, Bessel A."]),
+            ("Beethoven, Ludwig van", ["Beethoven, Ludwig van"]),
+            ("Van Morrison", ["Morrison, Van"]),
+            ("Nice, Translated by Richard", ["Nice, Richard"]),
+            ("J EAN R ABE", ["Rabe, Jean"]), ("Paul A. Offit M.D.", ["Offit, Paul A."]),
+            ("Ernst Bloch et al", ["Bloch, Ernst"]), ("TSR, Inc.", ["TSR Inc"]),
+            ("Original Thinkers Institute", ["Original Thinkers Institute"]),
+            ("Saint Ignatius (of Loyola)", ["Saint Ignatius (of Loyola)"]),
             ("Editor", []), ("Unknown", []), ("Anonymous", []),
         ] {
             XCTAssertEqual(BookReference.Name.list(field).map(\.inverted), expected, field)
@@ -99,6 +111,20 @@ final class CitationTests: XCTestCase {
         XCTAssertEqual(edited.editors.map(\.family), ["Brion"])
         XCTAssertEqual(edited.authors, [])
         XCTAssertEqual(goethe.corrected(title: "", author: "Unknown").authors, goethe.authors)
+        // The library has the translator as the author.
+        let letters = try reference("""
+            <dc:creator>Timothy Sean Quinn</dc:creator><dc:creator>Ernst Jünger</dc:creator>
+            <dc:contributor opf:role="trl">Timothy Sean Quinn</dc:contributor>
+            """)
+        XCTAssertEqual(
+            letters.corrected(title: "", author: "Timothy Sean Quinn").authors.map(\.family), ["Jünger"]
+        )
+        for (name, sorted, family) in [
+            ("Andrew J. Mitchell", "Mitchell, Edited by Andrew J.", "Mitchell"),
+            ("W. E. B. Du Bois", "Bois, W. E. B. Du", "Du Bois"), ("TSR Inc", "Inc, TSR", "TSR Inc"),
+        ] {
+            XCTAssertEqual(BookReference.Name(name, sortedAs: sorted).family, family)
+        }
         XCTAssertEqual(BookReference.withoutSeries("Ethics (2nd edition)"), "Ethics (2nd edition)")
     }
 

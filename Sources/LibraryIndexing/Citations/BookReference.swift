@@ -35,18 +35,26 @@ public struct BookReference: Sendable, Equatable {
                       !ending.contains(parts[1].lowercased()) else { return nil }
                 return (parts[0], parts[1])
             }
-            if let (family, given) = inTwo(name) {
-                self.family = family
-                self.given = given
-                full = "\(given) \(family)"
+            let pair = inTwo(name)
+            full = pair.map { "\($0.1) \($0.0)" } ?? name
+            guard !NameField.isOrganization(full) else {
+                family = full
+                given = nil
                 return
             }
-            full = name
+            if let pair {
+                let filed = NameField.withParticles(pair)
+                family = filed.0
+                given = filed.1
+                return
+            }
             // Only when it is the same name: some books file every author
             // under "Unknown".
-            if let (family, given) = sortedAs.flatMap(inTwo), name.contains(family) {
-                self.family = family
-                self.given = given
+            if let sorted = sortedAs.map(NameField.withoutHelp).flatMap(inTwo),
+               name.contains(sorted.0), sorted.0.contains("(") == sorted.0.contains(")") {
+                let filed = NameField.withParticles(sorted)
+                family = filed.0
+                given = filed.1
                 return
             }
             var words = name.split(separator: " ").map(String.init)
@@ -56,14 +64,16 @@ public struct BookReference: Sendable, Equatable {
             }
             // "Ignatius of Loyola" is filed under Ignatius.
             guard words.count > 1, let first = words.first?.lowercased(), first != "the",
-                  !words.contains("of") else {
+                  !words.contains("of"), !words.contains("(of") else {
                 family = name
                 given = nil
                 return
             }
             last.insert(words.removeLast(), at: 0)
             // "Simone de Beauvoir" is filed under de Beauvoir.
-            while words.count > 1, let word = words.last, word.first?.isLowercase == true {
+            // So is "Ursula K. Le Guin", under Le Guin.
+            while words.count > 1, let word = words.last,
+                  word.first?.isLowercase == true || NameField.isParticle(word) {
                 last.insert(words.removeLast(), at: 0)
             }
             family = last.joined(separator: " ")
@@ -119,8 +129,10 @@ public struct BookReference: Sendable, Equatable {
         if !title.isEmpty { out.title = Self.withoutSeries(title) }
         if let author, !author.isEmpty {
             let names = Name.list(author)
-            // The library keeps the first author only.
-            if let first = names.first, first.family != authors.first?.family {
+            // The library keeps the first author only, and sometimes that is
+            // the translator.
+            if let first = names.first, first.family != authors.first?.family,
+               !(editors + translators).contains(where: { $0.full == first.full }) {
                 out.authors = names
             }
         }
@@ -241,8 +253,8 @@ enum NameField {
     /// "Edited by Andrew J. Mitchell", "Liu, Cixin, author".
     static func role(in text: String) -> String? {
         let text = text.lowercased()
-        if text.hasPrefix("edited by ") { return "edt" }
-        if text.hasPrefix("translated by ") { return "trl" }
+        if text.contains(/(?:^|, )edited by\b/) { return "edt" }
+        if text.contains(/(?:^|, )translated by\b/) { return "trl" }
         guard let note = text.range(of: roleNote, options: .regularExpression) else { return nil }
         return switch text[note].first(where: \.isLetter) {
         case "e": "edt"
@@ -254,13 +266,22 @@ enum NameField {
     /// ", editor", "(ed.)". Not ", Ed", which can be a given name.
     private static let roleNote = #"(?i)(?:,\s*(?:editors?|translators?|authors?|eds|(?:ed|trans|tr)(?=\.))|\((?:editors?|translators?|eds?\.?|trans\.?|tr\.?)\))\.?(?=\s*(?:$|[,;]))"#
 
+    /// "Mitchell, Edited by Andrew J." is Mitchell, Andrew J.
+    static func withoutHelp(_ text: String) -> String {
+        text.replacingOccurrences(
+            of: #"(?i)(^|,)\s*(?:(?:edited|translated|written)\s+)?by\s"#, with: "$1 ",
+            options: .regularExpression
+        )
+    }
+
     /// Each person, as "Michel Foucault" or "Foucault, Michel".
     static func people(in text: String) -> [String] {
         var text = " " + text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         for (pattern, replacement) in [
             // "1945-", "(1864-1920)", "ca. 1225-1274"
             (#",?\s*[\(\[]?(?:\b(?:b|d|ca|c|fl)\.\s*)?\b\d{3,4}\??\s?[-–—]\s?(?:\d{3,4}\b\??)?[\)\]]?\.?"#, ""),
-            (#"(?i)^\s*(?:edited|translated|written)?\s*\bby\s"#, ""),
+            (#"(?i),?\s+et al\.?\s*$"#, ""),
+            (#"(?i),\s*(?:arch)?bishop of [^,;]+"#, ""),
             (roleNote, ""),
             // "Slote, Sam.,Mitchell, Andrew J."
             (#"\.,(?=\p{Lu})"#, ";"),
@@ -270,7 +291,7 @@ enum NameField {
                 of: pattern, with: replacement, options: .regularExpression
             )
         }
-        return text.split(separator: ";").flatMap { separate(String($0)) }
+        return withoutHelp(text).split(separator: ";").flatMap { separate(String($0)) }
             .map(tidied).filter { !$0.isEmpty && !nobody.contains($0.lowercased()) }
     }
 
@@ -282,6 +303,39 @@ enum NameField {
     private static let degrees: Set<String> = ["phd", "md", "sj", "op", "osb", "ma", "dphil"]
     private static let generations: Set<String> = ["jr", "sr", "ii", "iii", "iv"]
 
+    /// "Jr.", but not "J.R."
+    private static func isGeneration(_ word: some StringProtocol) -> Bool {
+        let word = word.lowercased()
+        return generations.contains(word.hasSuffix(".") ? String(word.dropLast()) : word)
+    }
+
+    private static let particles: Set<String> = [
+        "de", "du", "da", "di", "del", "della", "des", "von", "van", "der", "den", "ter", "la", "le",
+    ]
+
+    static func isParticle(_ word: some StringProtocol) -> Bool {
+        particles.contains(word.lowercased())
+    }
+
+    /// Tools that turn names around file Ursula K. Le Guin as "Guin, Ursula
+    /// K. Le". "Beethoven, Ludwig van" is how that name is filed.
+    static func withParticles(_ name: (String, String)) -> (String, String) {
+        var given = name.1.split(separator: " "), moved: [Substring] = []
+        while given.count > 1, let word = given.last, isParticle(word) {
+            moved.insert(given.removeLast(), at: 0)
+        }
+        guard moved.contains(where: { $0.first?.isUppercase == true }) else { return name }
+        return ((moved + [name.0[...]]).joined(separator: " "), given.joined(separator: " "))
+    }
+
+    static func isOrganization(_ name: String) -> Bool {
+        let words = name.lowercased().split(whereSeparator: { " ,.".contains($0) })
+        return words.count > 1 && words.contains {
+            ["inc", "ltd", "llc", "university", "institute", "society", "association",
+             "foundation", "committee", "for"].contains($0)
+        }
+    }
+
     /// Commas stand between family and given name, before "Jr.", and also
     /// between people.
     private static func separate(_ text: String) -> [String] {
@@ -289,9 +343,11 @@ enum NameField {
         for part in text.split(separator: ",").map({ $0.trimmingCharacters(in: .whitespaces) })
         where !part.isEmpty {
             let letters = part.lowercased().filter(\.isLetter)
-            if !parts.isEmpty, generations.contains(letters) {
+            if !parts.isEmpty, isGeneration(part) {
                 // "King, Martin Luther, Jr." is King Jr., Martin Luther.
                 parts[max(0, parts.count - 2)] += " \(part)"
+            } else if !parts.isEmpty, ["inc", "ltd", "llc"].contains(letters) {
+                parts[parts.count - 1] += " \(part)"
             } else if degrees.contains(letters), part.count < 8,
                       parts.count > 1 || parts.last?.contains(" ") == true {
                 // Titles aren't cited. "Smith, M. D." is a name, though.
@@ -301,7 +357,7 @@ enum NameField {
             }
         }
         func words(_ part: String) -> [Substring] {
-            part.split(separator: " ").filter { !generations.contains($0.lowercased().filter(\.isLetter)) }
+            part.split(separator: " ").filter { !isGeneration($0) }
         }
         var people: [String] = [], index = 0
         while index < parts.count {
@@ -310,7 +366,9 @@ enum NameField {
                 let own = words(part), next = words(parts[index + 1])
                 let endsInInitial = next.last.map { $0.count == 2 && $0.hasSuffix(".") } ?? false
                 if own.count == 1 || next.count == 1 || endsInInitial
-                    || own.first?.first?.isLowercase == true {
+                    || own.first?.first?.isLowercase == true
+                    // "De Bie, Erik Scott"
+                    || own.dropLast().allSatisfy({ isParticle($0) }) {
                     people.append("\(part), \(parts[index + 1])")
                     index += 2
                     continue
@@ -327,17 +385,27 @@ enum NameField {
         // The full stop at the end of a catalog entry, but not of "Jr." or "J."
         if name.hasSuffix("."), let last = name.dropLast().split(separator: " ").last,
            last.count > 2, !last.contains(".") { name.removeLast() }
+        // "Paul A. Offit M.D."
+        if !name.contains(",") {
+            name = name.replacingOccurrences(
+                of: #"(?<=\S \S{1,40}) (?:M\.D\.|MD|Ph\.\s?D\.?|PhD)$"#, with: "",
+                options: .regularExpression
+            )
+        }
+        // "J EAN R ABE", from small capitals.
+        if name.contains(/^\p{Lu} \p{Lu}{2,}(?: \p{Lu} \p{Lu}{2,})+$/) {
+            name = name.replacing(/\b(\p{Lu}) (\p{Lu}{2,})/) { "\($0.1)\($0.2)" }
+        }
         let words = name.split(separator: " ").map(String.init)
         let isShouted = words.count > 1 && !name.contains(where: \.isLowercase)
             && words.contains { $0.filter(\.isLetter).count > 3 }
-        let particles: Set<String> = ["de", "du", "da", "di", "von", "van", "der", "den", "la", "of"]
         return words.enumerated().map { index, word in
             if index > 0, word == "Of" { return "of" }
             guard isShouted else { return word }
-            if particles.contains(word.lowercased()) { return word.lowercased() }
+            if isParticle(word) || word == "OF" { return word.lowercased() }
             let letters = word.filter(\.isLetter)
             guard letters.count > 2, !word.dropLast().contains("."),
-                  !generations.contains(letters.lowercased()) else { return word }
+                  !isGeneration(word) else { return word }
             if word.hasPrefix("MC"), word.count > 4 {
                 return "Mc" + word.dropFirst(2).capitalized
             }
