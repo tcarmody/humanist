@@ -25,7 +25,7 @@ The split-square button at the top of library chat gives one answer per book in 
 
 - Select books in the Library and choose *Chat with Selected* to pick them, up to 12 at a time. Without a selection, the 8 books with the closest passages are asked.
 - Each answer comes from that book's own passages only, with its own citations. Books that say nothing about the question are listed at the end.
-- Every book is a separate request, so with a cloud model a question costs about as many small requests as there are books.
+- With a model on your Mac, allow about half a minute per book. Every book is a separate request, so with a cloud model a question costs about as many small requests as there are books.
 - An earlier question is passed along, so a follow-up works; earlier answers aren't.
 
 ## Citations

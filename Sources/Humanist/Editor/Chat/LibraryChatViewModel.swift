@@ -631,6 +631,7 @@ final class LibraryChatViewModel: ObservableObject {
 
         var answered = 0
         var silent: [AskEachBook.Book] = [], unread: [AskEachBook.Book] = []
+        var failed: [AskEachBook.Book] = [], failure: String?, failuresInARow = 0
         do {
             for (number, book) in books.enumerated() {
                 toolStatus = "Asking \(number + 1) of \(books.count): \(book.title)…"
@@ -641,16 +642,31 @@ final class LibraryChatViewModel: ObservableObject {
                     continue
                 }
                 let registry = LibraryChatTools.TurnBookRegistry()
-                let answer = try await answer(
-                    system: AskEachBook.systemPrompt(longForm: useLongFormSynthesis),
-                    prompt: AskEachBook.prompt(
-                        question: question, earlier: earlier, book: book,
-                        passages: LibraryChatTools.renderPassages(
-                            hits, registry: registry, maxParaChars: maxParagraphChars
-                        )
-                    ),
-                    with: chat
+                let prompt = AskEachBook.prompt(
+                    question: question, earlier: earlier, book: book,
+                    passages: LibraryChatTools.renderPassages(
+                        hits, registry: registry, maxParaChars: maxParagraphChars
+                    )
                 )
+                let answer: String
+                do {
+                    answer = try await self.answer(
+                        system: AskEachBook.systemPrompt(longForm: useLongFormSynthesis),
+                        prompt: prompt, with: chat
+                    )
+                } catch {
+                    try Task.checkCancellation()
+                    failed.append(book)
+                    failure = error.localizedDescription
+                    failuresInARow += 1
+                    // The next ones would fail too.
+                    if failuresInARow == 2 {
+                        failed += books.dropFirst(number + 1)
+                        break
+                    }
+                    continue
+                }
+                failuresInARow = 0
                 try Task.checkCancellation()
                 guard let text = AskEachBook.message(for: answer, from: book) else {
                     silent.append(book)
@@ -663,16 +679,13 @@ final class LibraryChatViewModel: ObservableObject {
                     id: message.id, registry: registry, accumulatedHits: hits
                 )
             }
-        } catch is CancellationError {
-            return
         } catch {
-            appendAndPersist(BookChatMessage(
-                role: .assistant, text: "Couldn't answer that — \(error.localizedDescription)."
-            ))
+            // Stopped by the user.
             return
         }
         if let closing = AskEachBook.closing(
-            answered: answered, silent: silent, unread: unread, leftOut: leftOut
+            answered: answered, silent: silent, unread: unread, leftOut: leftOut,
+            failed: failed, error: failure
         ) {
             appendAndPersist(BookChatMessage(role: .assistant, text: closing))
         } else if books.isEmpty {
@@ -702,8 +715,11 @@ final class LibraryChatViewModel: ObservableObject {
             }.joined()
         case .localOllama:
             var text = ""
+            // The passages are already chosen, so long thinking adds little
+            // but takes minutes over all the books.
             for try await event in ollama.chatAgenticStream(
-                model: ollamaModel, messages: [.system(system), .user(prompt)], tools: []
+                model: ollamaModel, messages: [.system(system), .user(prompt)], tools: [],
+                think: "low"
             ) {
                 if case .textDelta(let delta) = event { text += delta }
             }

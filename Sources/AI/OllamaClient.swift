@@ -337,10 +337,14 @@ public actor OllamaClient {
     /// the model's text deltas appear live during the final-answer
     /// round, and intermediate tool-using rounds still feel
     /// responsive via the toolStatus indicator.
+    ///
+    /// `think` says how long the model may think first ("low"). Models that
+    /// don't take it are asked again without.
     public nonisolated func chatAgenticStream(
         model: String,
         messages: [AgenticMessage],
-        tools: [ToolDescriptor]
+        tools: [ToolDescriptor],
+        think: String? = nil
     ) -> AsyncThrowingStream<AgenticStreamEvent, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
@@ -348,6 +352,7 @@ public actor OllamaClient {
                     model: model,
                     messages: messages,
                     tools: tools,
+                    think: think,
                     continuation: continuation
                 )
             }
@@ -359,6 +364,7 @@ public actor OllamaClient {
         model: String,
         messages: [AgenticMessage],
         tools: [ToolDescriptor],
+        think: String?,
         continuation: AsyncThrowingStream<AgenticStreamEvent, Error>.Continuation
     ) async {
         let wireTools: [AgenticChatRequestBody.ToolWire]
@@ -381,7 +387,8 @@ public actor OllamaClient {
             model: model,
             messages: messages.map(Self.wireMessage(_:)),
             tools: wireTools,
-            stream: true
+            stream: true,
+            think: think
         )
         let request: URLRequest
         do {
@@ -404,6 +411,14 @@ public actor OllamaClient {
         }
         if let http = response as? HTTPURLResponse,
            !(200..<300).contains(http.statusCode) {
+            // Models that can't think, or not to order, refuse at once.
+            if http.statusCode == 400, think != nil {
+                await runChatAgenticStream(
+                    model: model, messages: messages, tools: tools,
+                    think: nil, continuation: continuation
+                )
+                return
+            }
             continuation.finish(throwing: OllamaError.serverError(
                 status: http.statusCode, message: nil
             ))
@@ -709,6 +724,8 @@ public actor OllamaClient {
         let messages: [MessageWire]
         let tools: [ToolWire]
         let stream: Bool
+        /// "low", "medium" or "high". Left to the model when nil.
+        var think: String? = nil
 
         struct MessageWire: Encodable {
             let role: String

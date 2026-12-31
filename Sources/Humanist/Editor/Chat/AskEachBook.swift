@@ -19,7 +19,9 @@ enum AskEachBook {
         var name: String { author.map { "\(title), by \($0)" } ?? title }
     }
 
-    /// The books to ask, those with the closest passages first.
+    /// The books to ask, those with the closest passages first. Every passage
+    /// counts, the closest most: by its best passage alone, a novel with one
+    /// line about a promise comes before a book about promises.
     ///
     /// `hits` are the best passages in the books chosen, or in the whole
     /// library when `chosen` is nil. Chosen books without a passage among
@@ -28,8 +30,16 @@ enum AskEachBook {
     static func books(
         for hits: [LibraryEmbeddingIndex.Hit], chosen: [Book]?
     ) -> (asked: [Book], leftOut: [Book]) {
+        var weights: [URL: Double] = [:]
+        for (place, hit) in hits.enumerated() {
+            weights[hit.epubURL.canonicalForFile, default: 0] += 1 / Double(60 + place)
+        }
+        let ranked = hits.enumerated().map { place, hit in
+            (place, hit, weights[hit.epubURL.canonicalForFile] ?? 0)
+        }.sorted { ($1.2, $0.0) < ($0.2, $1.0) }.map(\.1)
+
         var found: [Book] = [], urls: Set<URL> = [], names: Set<String> = []
-        for hit in hits where urls.insert(hit.epubURL.canonicalForFile).inserted {
+        for hit in ranked where urls.insert(hit.epubURL.canonicalForFile).inserted {
             let name = DuplicateDetector.normalizeTitle(hit.bookTitle)
                 + "\n" + DuplicateDetector.normalizeAuthor(hit.bookAuthor ?? "")
             let isCopy = !names.insert(name).inserted
@@ -78,6 +88,17 @@ enum AskEachBook {
         """
     }
 
+    /// "(label; label)" without the brackets, which would be left empty once
+    /// the labels become links.
+    static func withoutBracketsAroundLabels(_ text: String) -> String {
+        let label = #"\[book:\d+\s+chapter:\d+(?:\s+para:\d+)?\]"#
+        return text.replacingOccurrences(
+            of: "(\(label))(?:\\s|[,;]|and)+(?=\(label))", with: "$1 ", options: .regularExpression
+        ).replacingOccurrences(
+            of: "\\(\\s*(\(label)(?: \(label))*)\\s*\\)", with: "$1", options: .regularExpression
+        )
+    }
+
     /// The model's answer under the book's name. Nil when the book has
     /// nothing to say.
     static func message(for answer: String, from book: Book) -> String? {
@@ -85,12 +106,13 @@ enum AskEachBook {
         let word = answer.trimmingCharacters(in: .punctuationCharacters)
         guard !answer.isEmpty, word.uppercased() != nothing else { return nil }
         let author = book.author.map { "*\($0)*\n\n" } ?? ""
-        return "### \(book.title)\n\n\(author)\(answer)"
+        return "### \(book.title)\n\n\(author)\(withoutBracketsAroundLabels(answer))"
     }
 
     /// What to say after the answers, if anything.
     static func closing(
-        answered: Int, silent: [Book], unread: [Book], leftOut: [Book]
+        answered: Int, silent: [Book], unread: [Book], leftOut: [Book],
+        failed: [Book] = [], error: String? = nil
     ) -> String? {
         func list(_ books: [Book]) -> String { books.map(\.title).joined(separator: "; ") }
         var parts: [String] = []
@@ -101,6 +123,10 @@ enum AskEachBook {
         }
         if !unread.isEmpty {
             parts.append("Not indexed yet, so not asked: \(list(unread)).")
+        }
+        if !failed.isEmpty {
+            parts.append("Couldn't get an answer (\(error ?? "unknown error")) from: "
+                + list(failed) + ".")
         }
         if !leftOut.isEmpty {
             parts.append("Only \(mostBooks) books are asked at a time. Not asked: "

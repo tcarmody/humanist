@@ -24,6 +24,26 @@ final class AskEachBookTests: XCTestCase {
         XCTAssertEqual(leftOut, [])
     }
 
+    func test_aBookWithManyClosePassagesComesBeforeOneWithTheClosest() {
+        let novel = book("A novel"), theory = book("A theory")
+        let hits = [hit(novel), hit(theory), hit(book("C")), hit(theory)]
+        XCTAssertEqual(
+            AskEachBook.books(for: hits, chosen: nil).asked.map(\.title), ["A theory", "A novel", "C"]
+        )
+    }
+
+    func test_labelsInBrackets() {
+        XCTAssertEqual(
+            AskEachBook.withoutBracketsAroundLabels(
+                "One ([book:0 chapter:3 para:12]). Two ([book:0 chapter:3]; [book:0 chapter:4 para:1]). "
+                    + "Three (see [book:0 chapter:3])."
+            ),
+            "One [book:0 chapter:3 para:12]. Two [book:0 chapter:3] [book:0 chapter:4 para:1]. "
+                + "Three (see [book:0 chapter:3])."
+        )
+        XCTAssertEqual(LibraryChatTools.withoutCodes("Can&#x2019;t &#233; &#; &amp;"), "Can’t é &#; &amp;")
+    }
+
     func test_everyChosenBookIsAskedUpToTheLimit() {
         let chosen = (1...14).map { book("Book \($0)") }
         let (asked, leftOut) = AskEachBook.books(for: [hit(chosen[13])], chosen: chosen)
@@ -45,6 +65,12 @@ final class AskEachBookTests: XCTestCase {
             AskEachBook.closing(answered: 1, silent: [arendt], unread: [book("X")], leftOut: []),
             "Nothing about this in the closest passages of: On Violence.\n\n"
                 + "Not indexed yet, so not asked: X."
+        )
+        XCTAssertEqual(
+            AskEachBook.closing(
+                answered: 1, silent: [], unread: [], leftOut: [], failed: [arendt], error: "Busy"
+            ),
+            "Couldn't get an answer (Busy) from: On Violence."
         )
     }
 }
