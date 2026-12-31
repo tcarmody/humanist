@@ -58,6 +58,12 @@ final class AskEachBookTests: XCTestCase {
             AskEachBook.message(for: " Power is a group's. \n", from: arendt),
             "### On Violence\n\n*Hannah Arendt*\n\nPower is a group's."
         )
+        XCTAssertEqual(
+            AskEachBook.message(
+                for: "Power.\n\n**Labels:** [book:0 chapter:3 para:1], [book:0 chapter:4]", from: book("X")
+            ),
+            "### X\n\nPower."
+        )
         XCTAssertNil(AskEachBook.message(for: "Nothing.", from: arendt))
         XCTAssertNil(AskEachBook.message(for: "**NOTHING**", from: arendt))
         XCTAssertNil(AskEachBook.closing(answered: 2, silent: [], unread: [], leftOut: []))

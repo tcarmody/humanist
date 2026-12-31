@@ -69,9 +69,11 @@ enum AskEachBook {
 
         After each claim put the label of its passage exactly as given, for example \
         [book:0 chapter:3 para:12]. Begin with the answer itself. The title is shown above \
-        it already.
+        it already. Don't list the labels at the end.
 
-        If the passages don't bear on the question, reply with the single word \(nothing).
+        If the book has no view on the question, reply with the single word \(nothing). \
+        That includes passages that only use its words in passing: "I promise you'll enjoy \
+        this" says nothing about what a promise is.
 
         \(longForm ? "Write up to three paragraphs." : "Write one paragraph.")
         """
@@ -102,7 +104,11 @@ enum AskEachBook {
     /// The model's answer under the book's name. Nil when the book has
     /// nothing to say.
     static func message(for answer: String, from book: Book) -> String? {
-        let answer = answer.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Some models list the labels again at the end.
+        let answer = answer.replacingOccurrences(
+            of: #"\n\W*(?:Labels|Sources|Citations)\b\W*(?:\[book:[^\]]*\]\W*)*$"#, with: "",
+            options: .regularExpression
+        ).trimmingCharacters(in: .whitespacesAndNewlines)
         let word = answer.trimmingCharacters(in: .punctuationCharacters)
         guard !answer.isEmpty, word.uppercased() != nothing else { return nil }
         let author = book.author.map { "*\($0)*\n\n" } ?? ""
