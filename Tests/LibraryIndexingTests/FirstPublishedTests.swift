@@ -3,8 +3,10 @@ import XCTest
 
 final class FirstPublishedTests: XCTestCase {
 
-    private func year(_ body: String) -> Int? {
-        FirstPublished.year(onPage: "<html><head><title>1500</title></head><body>\(body)</body></html>")
+    private func year(_ pages: String..., authors: [String] = []) -> Int? {
+        FirstPublished.year(onPages: pages.map {
+            "<html><head><title>1500</title></head><body>\($0)</body></html>"
+        }, authors: authors)
     }
 
     func test_theEarliestDateOfTheText() {
@@ -27,7 +29,49 @@ final class FirstPublishedTests: XCTestCase {
         XCTAssertEqual(year("<p>© Kafka, Franz, 1883– . Schocken, 1998</p>"), 1998)
     }
 
+    func test_creditsForOtherWorksAreNotTheBooks() {
+        XCTAssertEqual(year("""
+            <p>Copyright © 1982 by Mary Ann Caws</p><p>All rights reserved</p>
+            <p>“A Fan” Copyright 1942 by The Poetry Association</p>
+            """), 1982)
+        XCTAssertEqual(year("""
+            <p>Texts from The Poems are Copyright © 1965 by Harvard</p>
+            <p>Copyright © 1984 by Literary Classics. ISBN 0-94-045018-6</p>
+            """), 1984)
+        XCTAssertEqual(year("""
+            <p>Copyright © 2017 by N. K. Jemisin</p>
+            <p>Excerpt from <i>The Kingdoms</i> copyright © 2010 by N. K. Jemisin</p>
+            <p>ISBN 978-0-316-22924-1</p>
+            """, authors: ["Jemisin"]), 2017)
+        XCTAssertEqual(year("""
+            <p>© 1999 by Carl Feynman. We are grateful for these:</p>
+            <p>First published in Physics Teacher, 1969</p>
+            """), 1999)
+        XCTAssertNil(year("<p>Copyright (C) 2001, 2002 by Michael S. Hart</p>"))
+    }
+
+    func test_theOriginalOfATranslation() {
+        XCTAssertEqual(year("""
+            <p>English translation copyright © 1991 by Ann Smith</p>
+            <p>© Éditions Gallimard, 1957</p><p>All rights reserved.</p>
+            """), 1957)
+        XCTAssertEqual(year("""
+            <p>Introduction copyright © 1995 by Ann Smith</p>
+            <p>Copyright © 1961 by Percy</p><p>All rights reserved.</p>
+            """, authors: ["Percy"]), 1961)
+    }
+
+    func test_theCopyrightPageCountsBeforeOthers() {
+        XCTAssertEqual(year(
+            "<p>The essay was first published in 1951.</p>",
+            "<p>Copyright © 1986 by Row</p><p>All rights reserved. Printed in the U.S.A.</p>"
+        ), 1986)
+    }
+
     func test_otherPagesHaveNoYear() {
+        XCTAssertNil(year("<p>First Baptist Church of Providence in 1638</p>"))
+        XCTAssertNil(year("<p>First Deposition (12 April 1633)</p>"))
+        XCTAssertNil(year("<p>the history of copyright (early 1700s)</p>"))
         XCTAssertNil(year("<p>It was first noticed in 1789, in Paris.</p>"))
         XCTAssertNil(year("<p>All rights reserved.</p>"))
     }

@@ -85,19 +85,19 @@ struct SmartCollectionSheet: View {
     private var summary: String {
         var parts: [String] = []
         if let count {
-            parts.append("\(count) \(count == 1 ? "book" : "books") now.")
+            parts.append("\(count.formatted()) \(count == 1 ? "book" : "books") now.")
         }
         if draft.conditions.contains(where: { $0.field == .genre }) {
             let missing = shelves.booksWithoutGenre
             if missing > 0 {
-                parts.append("\(missing) \(missing == 1 ? "book has" : "books have") no genre yet. The wand button above the collections adds genres.")
+                parts.append("\(missing.formatted()) \(missing == 1 ? "book has" : "books have") no genre yet. The wand button above the collections adds genres.")
             }
         }
         if draft.asksForYear {
             if shelves.yearsLeft > 0 {
-                parts.append("Reading copyright pages, \(shelves.yearsLeft) books to go.")
+                parts.append("Reading copyright pages, \(shelves.yearsLeft.formatted()) books to go.")
             } else if shelves.booksWithoutYear > 0 {
-                parts.append("The year comes from each book\u{2019}s copyright page. \(shelves.booksWithoutYear) books don\u{2019}t give one.")
+                parts.append("The year comes from each book\u{2019}s copyright page. \(shelves.booksWithoutYear.formatted()) books don\u{2019}t give one.")
             }
         }
         return parts.isEmpty ? " " : parts.joined(separator: " ")
@@ -119,13 +119,13 @@ struct SmartCollectionSheet: View {
             )) {
                 ForEach(SmartCondition.Field.allCases, id: \.self) { Text($0.name).tag($0) }
             }
-            .frame(width: 140)
+            .frame(width: 140, alignment: .leading)
             Picker("Comparison", selection: condition.comparison) {
                 ForEach(condition.wrappedValue.field.comparisons, id: \.self) {
                     Text($0.name).tag($0)
                 }
             }
-            .frame(width: 130)
+            .frame(width: 130, alignment: .leading)
             value(condition)
             Spacer(minLength: 0)
             Button {

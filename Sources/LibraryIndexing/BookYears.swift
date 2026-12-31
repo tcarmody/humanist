@@ -83,24 +83,87 @@ public enum FirstPublished {
         guard let book = try? EPUBTextReader.contents(
             epubURL: epubURL, chaptersUpTo: 60_000
         ) else { return nil }
-        let edition = BookReference(opf: book.packageFile)?.year.flatMap { Int($0) }
-        let pages = book.chapters.compactMap { $0.xhtml.flatMap(year(onPage:)) }
-        return (pages + [edition].compactMap { $0 }).min()
+        let reference = BookReference(opf: book.packageFile)
+        let pages = book.chapters.compactMap(\.xhtml)
+        let authors = reference?.authors.map(\.family) ?? []
+        if let year = year(onPages: pages, authors: authors) { return year }
+        // Project Gutenberg gives the date its file was made.
+        let files = pages + [String(decoding: book.packageFile, as: UTF8.self)]
+        if files.contains(where: { $0.localizedCaseInsensitiveContains("gutenberg.org") }) {
+            return nil
+        }
+        return reference?.year.flatMap { Int($0) }
     }
 
-    /// The earliest year a copyright page gives for the text. Nil for other
-    /// pages.
-    static func year(onPage xhtml: String) -> Int? {
-        let text = plainText(xhtml)
-        guard text.count < 12_000,
-              text.range(of: copyrightPage, options: [.regularExpression, .caseInsensitive]) != nil
-        else { return nil }
+    /// The earliest year given for the text on the book's copyright page.
+    /// Other pages count only if that one gives none.
+    static func year(onPages pages: [String], authors: [String] = []) -> Int? {
+        let candidates = pages.enumerated().compactMap { index, xhtml in
+            CopyrightPage(plainText(xhtml)).map { (index: index, page: $0) }
+        }
+        return candidates
+            .sorted { ($1.page.signs, $0.index) < ($0.page.signs, $1.index) }
+            .lazy.compactMap { $0.page.year(authors: authors) }.first
+    }
+
+    private struct CopyrightPage {
+        let lines: [String]
+        /// How many of the things found on a copyright page it has.
+        let signs: Int
+
+        init?(_ text: String) {
+            guard text.count < 12_000 else { return nil }
+            signs = FirstPublished.signs.count { text.range(
+                of: $0, options: [.regularExpression, .caseInsensitive]
+            ) != nil }
+            // Without any, only a page too short to be about something else.
+            guard signs > 0 || text.count < 2_000 else { return nil }
+            lines = text.split(separator: "\n").map(String.init)
+        }
+
+        func year(authors: [String]) -> Int? {
+            var years: [Int] = []
+            var hasCopyright = false
+            var isAboutOthers = false
+            for line in lines where !isAboutOthers {
+                if has(FirstPublished.gutenberg, line) { continue }
+                // What follows these words is about the works of others.
+                let thanks = start(of: FirstPublished.thanks, in: line)
+                isAboutOthers = thanks != nil
+                let line = String(line[..<(thanks ?? start(of: FirstPublished.otherWorks, in: line)
+                    ?? line.endIndex)])
+                years += FirstPublished.matches(of: FirstPublished.firstPublished, in: line)
+                    .flatMap { FirstPublished.years(in: $0, from: 1450) }
+                let own = FirstPublished.matches(of: FirstPublished.copyright, in: line)
+                    .flatMap { FirstPublished.years(in: $0, from: 1790) }
+                guard !own.isEmpty else { continue }
+                // The first is the book's. Later ones may be for a poem or
+                // a picture in it.
+                if !hasCopyright || has(FirstPublished.originalPublisher, line)
+                    || authors.contains(where: {
+                        $0.count > 2 && line.localizedCaseInsensitiveContains($0)
+                    }) {
+                    years += own
+                }
+                hasCopyright = true
+            }
+            return years.min()
+        }
+
+        private func has(_ pattern: NSRegularExpression, _ line: String) -> Bool {
+            start(of: pattern, in: line) != nil
+        }
+
+        private func start(of pattern: NSRegularExpression, in line: String) -> String.Index? {
+            pattern.firstMatch(in: line, range: NSRange(line.startIndex..., in: line))
+                .flatMap { Range($0.range, in: line)?.lowerBound }
+        }
+    }
+
+    private static func years(in text: String, from earliest: Int) -> [Int] {
         let latest = Calendar(identifier: .gregorian).component(.year, from: Date()) + 1
-        return text.split(separator: "\n").flatMap { line -> [Int] in
-            statements.flatMap { matches(of: $0, in: String(line)) }
-                .flatMap { matches(of: anyYear, in: $0) }
-                .compactMap { Int($0) }
-        }.filter { (1450...latest).contains($0) }.min()
+        return matches(of: anyYear, in: text).compactMap { Int($0) }
+            .filter { (earliest...latest).contains($0) }
     }
 
     private static func matches(of pattern: NSRegularExpression, in text: String) -> [String] {
@@ -109,19 +172,43 @@ public enum FirstPublished {
             .map { whole.substring(with: $0.range) }
     }
 
-    private static let copyrightPage =
-        "©|\\bcopyright\\b|\\ball rights reserved\\b|\\bISBN\\b|\\bdroits réservés\\b|\\bAlle Rechte\\b"
+    private static let signs = [
+        #"\ball rights reserved\b|\bdroits réservés\b|\balle rechte\b"#,
+        #"\bISBN\b"#,
+        #"\blibrary of congress\b|\bcatalogu?ing.in.publication\b|\bcatalogue record\b"#,
+        #"\bprinted (?:and bound )?in\b"#,
+    ]
 
-    /// A year, but not one of a life ("1882-1941") or part of a number.
+    private static func pattern(_ text: String) -> NSRegularExpression {
+        try! NSRegularExpression(pattern: text, options: .caseInsensitive)
+    }
+
+    /// A year, but not one of a life ("1882-1941"), a decade or part of a
+    /// number.
     private static let anyYear = try! NSRegularExpression(
-        pattern: #"(?<![\dA-BD-Zabd-z\-–—./])(?:1[4-9]|20)\d\d(?!\d|\.\d|\s?[\-–—]\s?(?:\d|\)|\.|,|$))"#
+        pattern: #"(?<![\dA-BD-Zabd-z\-–—./])(?:1[4-9]|20)\d\d(?!\d|\.\d|['’]?s\b|\s?[\-–—]\s?(?:\d|\)|\.|,|$))"#
     )
 
-    /// "First published in Great Britain in 1962", "© 1975, 1995 by".
-    private static let statements = [
-        #"\b(?:first|originally|original edition|erstmals|erstausgabe|originalausgabe|première|publié)\b.{0,120}"#,
-        #"(?:©|\(c\)|\bcopyright\b).{0,120}"#,
-    ].map { try! NSRegularExpression(pattern: $0, options: .caseInsensitive) }
+    /// "First published in Great Britain in 1962", "First Vintage Books
+    /// edition, 1990".
+    private static let firstPublished = pattern(
+        #"\b(?:(?:first|originally|original)\b(?:\s+\S+){0,5}?\s+(?:published|publication|edition|printing|printed|issued)\b|erstmals\b|erstausgabe\b|originalausgabe\b|première édition\b|publié\b).{0,120}"#
+    )
+
+    /// "© 1975, 1995 by".
+    private static let copyright = pattern(#"(?:©|\(c\)|\bcopyright\b).{0,120}"#)
+
+    /// "© Éditions Gallimard, 1975", in a translation.
+    private static let originalPublisher = pattern(#"\boriginal|\b[ée]ditions\b|\bverlag\b"#)
+
+    /// After these come the permissions for what is quoted.
+    private static let thanks = pattern(#"\bgrateful(?:ly)?\b"#)
+
+    private static let otherWorks = pattern(
+        #"\b(?:excerpts?|extracts?|texts?|selections?|quotations?|lines) from\b(?! this\b)|\bappeared (?:in|as)\b"#
+    )
+
+    private static let gutenberg = pattern(#"\bgutenberg\b|\bMichael S\. Hart\b"#)
 
     private static func plainText(_ xhtml: String) -> String {
         var text = xhtml
