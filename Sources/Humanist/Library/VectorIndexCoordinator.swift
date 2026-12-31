@@ -42,6 +42,10 @@ final class VectorIndexCoordinator: ObservableObject {
     /// for read-side callers that just want a boolean.
     var isStable: Bool { activeOperations == 0 }
 
+    /// Goes up when an operation ends, so that a copy of the index kept in
+    /// memory can tell it is out of date.
+    private(set) var changes = 0
+
     private init() {}
 
     /// Register the start of a mutating window. Returns a token;
@@ -57,6 +61,7 @@ final class VectorIndexCoordinator: ObservableObject {
 
     fileprivate func end() {
         activeOperations = max(0, activeOperations - 1)
+        changes += 1
         if activeOperations == 0 {
             activeDescription = nil
         }

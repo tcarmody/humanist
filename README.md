@@ -168,6 +168,10 @@ Opening an `.epub` (Library double-click, File → Open, drag-drop, Recents) rou
 
 - ⌘F searches the whole book, starting from where you are, and shows which match you are on and how many there are ("3 of 128"). ⌘G / ⇧⌘G go to the next and previous one, across chapters. Capitals, accents and curly quotes don't matter. Esc closes the bar and *Back* returns to where you started.
 
+**Related Passages** (⌥⌘R):
+
+- Select a paragraph to list where your other books discuss the same thing, compared by meaning with the library chat's index. A click opens the book at the passage. No chat model is called; with Apple's or Ollama's embeddings it runs on your Mac.
+
 **Copy with Citation** (⇧⌘C):
 
 - Captures the current selection plus the nearest paragraph anchor + chapter and writes the clipboard as quoted text with a citation suffix (`"…" — Chapter Title, ¶N` style). Paragraph-level granularity, not just chapter.

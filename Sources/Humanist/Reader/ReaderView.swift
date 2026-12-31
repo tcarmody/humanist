@@ -47,6 +47,11 @@ struct ReaderView: View {
     /// + nearest paragraph anchor, builds the citation string,
     /// and writes it to the system clipboard.
     @State private var copyCitationRequest: UUID?
+    /// Set when the selection was asked for to find related passages, not
+    /// to copy it.
+    @State private var selectionIsForRelated = false
+    @State private var showingRelated = false
+    @StateObject private var related = RelatedPassagesModel()
     /// Transient banner shown after a copy-with-citation: "Copied
     /// with citation." or "Select some text first." Cleared after
     /// a couple of seconds.
@@ -209,7 +214,14 @@ struct ReaderView: View {
     /// editor's pane behavior.
     @ViewBuilder
     private func detailPane(book: EPUBBook) -> some View {
-        if vm.showChatPane, let chatVM = vm.chatViewModel {
+        if showingRelated {
+            HSplitView {
+                readingPane(book: book)
+                    .frame(minWidth: 360)
+                RelatedPassagesView(model: related) { showingRelated = false }
+                    .frame(minWidth: 280, idealWidth: 380)
+            }
+        } else if vm.showChatPane, let chatVM = vm.chatViewModel {
             HSplitView {
                 readingPane(book: book)
                     .frame(minWidth: 360)
@@ -435,9 +447,8 @@ struct ReaderView: View {
                     },
                     onContextHighlight: { highlightSelection(in: $0) },
                     onContextAddNote: { highlightSelection(addingNote: true) },
-                    onContextCopyCitation: {
-                        copyCitationRequest = UUID()
-                    },
+                    onContextCopyCitation: { copyWithCitation() },
+                    onContextRelated: { findRelated() },
                     markMenuItems: { markMenuItems($0) },
                     chapterHighlights: vm.annotations.filter {
                         $0.chapterIdx == vm.spineIndex
@@ -566,7 +577,21 @@ struct ReaderView: View {
             }
 
             Button {
-                vm.showChatPane.toggle()
+                findRelated()
+            } label: {
+                Label("Related Passages", systemImage: "books.vertical")
+            }
+            .help("Find where your other books discuss the selected text (⌥⌘R)")
+            .keyboardShortcut("r", modifiers: [.command, .option])
+
+            Button {
+                // The two share the right side of the window.
+                if showingRelated {
+                    showingRelated = false
+                    vm.showChatPane = true
+                } else {
+                    vm.showChatPane.toggle()
+                }
             } label: {
                 Label(
                     "Chat",
@@ -597,7 +622,7 @@ struct ReaderView: View {
             .keyboardShortcut("f", modifiers: .command)
 
             Button {
-                copyCitationRequest = UUID()
+                copyWithCitation()
             } label: {
                 Label("Copy with Citation", systemImage: "quote.opening")
             }
@@ -857,6 +882,16 @@ struct ReaderView: View {
         }
     }
 
+    private func copyWithCitation() {
+        selectionIsForRelated = false
+        copyCitationRequest = UUID()
+    }
+
+    private func findRelated() {
+        selectionIsForRelated = true
+        copyCitationRequest = UUID()
+    }
+
     /// Format the JS-side citation context as a clipboard
     /// payload + write it. nil context (nothing selected) shows
     /// a toast hint instead.
@@ -864,7 +899,17 @@ struct ReaderView: View {
         _ ctx: WebReaderPane.CitationContext?
     ) {
         guard let ctx else {
-            showCopyToast("Select some text first.")
+            // Without a selection, ⌥⌘R shows or hides the list.
+            if selectionIsForRelated {
+                showingRelated.toggle()
+            } else {
+                showCopyToast("Select some text first.")
+            }
+            return
+        }
+        if selectionIsForRelated {
+            showingRelated = true
+            related.find(ctx.text, from: epubURL, title: vm.displayTitle)
             return
         }
         let citation = formatCitation(for: ctx)
@@ -1300,6 +1345,8 @@ struct WebReaderPane: NSViewRepresentable {
     var onContextAddNote: (() -> Void)? = nil
     /// Right-click "Copy with Citation" — same effect as ⇧⌘C.
     var onContextCopyCitation: (() -> Void)? = nil
+    /// Right-click "Find Related Passages", same as ⌥⌘R.
+    var onContextRelated: (() -> Void)? = nil
     /// Items for a right-click on the highlight with this id.
     var markMenuItems: ((UUID) -> [NSMenuItem])? = nil
 
@@ -1432,6 +1479,7 @@ struct WebReaderPane: NSViewRepresentable {
         view.onContextHighlight = onContextHighlight
         view.onContextAddNote = onContextAddNote
         view.onContextCopyCitation = onContextCopyCitation
+        view.onContextRelated = onContextRelated
         view.markMenuItems = markMenuItems
         load(into: view)
         return view
@@ -1780,6 +1828,7 @@ struct WebReaderPane: NSViewRepresentable {
             reader.onContextHighlight = onContextHighlight
             reader.onContextAddNote = onContextAddNote
             reader.onContextCopyCitation = onContextCopyCitation
+            reader.onContextRelated = onContextRelated
             reader.markMenuItems = markMenuItems
         }
         load(into: nsView, coordinator: context.coordinator)
@@ -2939,6 +2988,7 @@ final class ReaderWKWebView: WKWebView {
     /// `copyCitationRequest` nonce, identical to the toolbar
     /// + ⇧⌘C path.
     var onContextCopyCitation: (() -> Void)?
+    var onContextRelated: (() -> Void)?
 
     override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
         super.willOpenMenu(menu, with: event)
@@ -2954,7 +3004,8 @@ final class ReaderWKWebView: WKWebView {
         }
 
         // Inserted in reverse so the final order at the top is:
-        // Highlight, Highlight Color, Add Note…, Copy with Citation, ──, [system items…].
+        // Highlight, Highlight Color, Add Note…, Copy with Citation,
+        // Find Related Passages, ──, [system items…].
         let separator = NSMenuItem.separator()
         let cite = NSMenuItem(
             title: "Copy with Citation",
@@ -2963,6 +3014,14 @@ final class ReaderWKWebView: WKWebView {
         )
         cite.keyEquivalentModifierMask = [.command, .shift]
         cite.target = self
+
+        let related = NSMenuItem(
+            title: "Find Related Passages",
+            action: #selector(humanistContextRelated(_:)),
+            keyEquivalent: "r"
+        )
+        related.keyEquivalentModifierMask = [.command, .option]
+        related.target = self
 
         let addNote = NSMenuItem(
             title: "Add Note…",
@@ -2980,6 +3039,7 @@ final class ReaderWKWebView: WKWebView {
         highlight.target = self
 
         menu.insertItem(separator, at: 0)
+        menu.insertItem(related, at: 0)
         menu.insertItem(cite, at: 0)
         menu.insertItem(addNote, at: 0)
         menu.insertItem(ActionMenuItem.colors(selected: .latest) { [weak self] color in
@@ -2993,6 +3053,9 @@ final class ReaderWKWebView: WKWebView {
     }
     @objc private func humanistContextAddNote(_ sender: Any?) {
         onContextAddNote?()
+    }
+    @objc private func humanistContextRelated(_ sender: Any?) {
+        onContextRelated?()
     }
     @objc private func humanistContextCopyCitation(_ sender: Any?) {
         onContextCopyCitation?()
