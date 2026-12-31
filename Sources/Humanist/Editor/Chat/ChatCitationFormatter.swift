@@ -1,39 +1,50 @@
 import Foundation
+import LibraryIndexing
 
-/// Turn chat citations into reference strings the user can drop
-/// into research notes. Chicago note-style for v1 — the most
-/// academic-relevant style for the user's actual workflow. MLA /
-/// APA layer on later if needed.
+/// Turn chat citations into reference strings the user can drop into
+/// research notes.
 ///
-/// Resolution path: chat citations carry `bookEpubURL` for
-/// library-scope chats and chapter / paragraph indices for both
-/// scopes. Library lookups against the live `LibraryStore` give
-/// the entry's title + author. Year, publisher, and ISBN live in
-/// the EPUB OPF rather than the catalog today, so v1 formats
-/// what we have on `LibraryEntry` and falls through gracefully
-/// when fields are missing. A future revision can enrich
-/// `LibraryEntry` with the OPF year/publisher fields without
-/// changing this formatter's surface.
+/// Titles and authors come from the library's catalog. The publisher, year
+/// and page numbers are in the EPUB itself; callers read them first with
+/// `CitationDetails.load`, and a citation without them is shorter.
 struct ChatCitationFormatter {
-    enum Style: String, CaseIterable, Sendable {
-        case chicagoNote = "Chicago (note)"
-        // MLA / APA can layer on later.
-    }
-
-    /// Format one citation as a single-line reference string.
-    /// `entry` is the catalog match (looked up by the caller via
-    /// `bookEpubURL`); nil when the citation didn't resolve to a
-    /// catalog row (per-book chat, or a library entry that's
-    /// since been removed).
+    /// One citation in Markdown. `entry` is the cited book in the library,
+    /// if it is there.
     static func format(
         citation: BookChatCitation,
         entry: LibraryEntry?,
-        style: Style = .chicagoNote
+        details: CitationDetails? = nil,
+        style: CitationStyle = .chicago
     ) -> String {
-        switch style {
-        case .chicagoNote:
-            return chicagoNote(citation: citation, entry: entry)
+        let title = entry?.title ?? citation.bookTitle
+        let known = details?.reference
+        let book = known?.corrected(title: title ?? "", author: entry?.author)
+            ?? BookReference(title: title ?? "Untitled book", author: entry?.author)
+        return style.cite(book, at: details?.place ?? place(of: citation)).markdown
+    }
+
+    /// Where the passage is in a book without page numbers.
+    private static func place(of citation: BookChatCitation) -> CitationPlace {
+        if citation.bookEpubURL?.pathExtension.lowercased() == "pdf" {
+            // A PDF's "chapter" is its page.
+            return .other("p. \(citation.chapterIndex + 1)")
         }
+        // Library citations carry the book's title in place of a chapter's.
+        let hasChapterTitle = !citation.title.isEmpty && citation.title != citation.bookTitle
+        var place = hasChapterTitle
+            ? "\u{201C}\(citation.title)\u{201D}" : "ch. \(citation.chapterIndex + 1)"
+        if let paragraph = citation.paragraphIndex { place += ", ¶ \(paragraph + 1)" }
+        return .other(place)
+    }
+
+    /// The cited book in the library. `openBook` is the book that citations
+    /// without one of their own belong to.
+    @MainActor
+    static func entry(
+        for citation: BookChatCitation, in library: LibraryStore?, openBook: URL?
+    ) -> LibraryEntry? {
+        guard let url = (citation.bookEpubURL ?? openBook)?.canonicalForFile else { return nil }
+        return library?.entries.first { $0.epubURL.canonicalForFile == url }
     }
 
     /// Markdown bulleted bibliography for the citations in one
@@ -45,15 +56,15 @@ struct ChatCitationFormatter {
     static func bibliography(
         citations: [BookChatCitation],
         library: LibraryStore?,
-        style: Style = .chicagoNote
+        openBook: URL? = nil,
+        details: [String: CitationDetails] = [:],
+        style: CitationStyle = .chicago
     ) -> String {
         let unique = uniqued(citations)
         guard !unique.isEmpty else { return "" }
         let lines = unique.enumerated().map { idx, citation in
-            let entry = library?.entries.first {
-                $0.epubURL.canonicalForFile == citation.bookEpubURL?.canonicalForFile
-            }
-            return "\(idx + 1). \(format(citation: citation, entry: entry, style: style))"
+            let entry = Self.entry(for: citation, in: library, openBook: openBook)
+            return "\(idx + 1). \(format(citation: citation, entry: entry, details: details[citation.id], style: style))"
         }
         return lines.joined(separator: "\n")
     }
@@ -67,7 +78,9 @@ struct ChatCitationFormatter {
     static func transcript(
         messages: [BookChatMessage],
         library: LibraryStore?,
-        style: Style = .chicagoNote,
+        openBook: URL? = nil,
+        details: [String: CitationDetails] = [:],
+        style: CitationStyle = .chicago,
         title: String = "Library chat transcript"
     ) -> String {
         var output: [String] = []
@@ -140,53 +153,16 @@ struct ChatCitationFormatter {
             output.append("## Sources")
             output.append("")
             for (idx, citation) in orderedCitations.enumerated() {
-                let entry = library?.entries.first {
-                    $0.epubURL.canonicalForFile == citation.bookEpubURL?.canonicalForFile
-                }
-                let line = format(citation: citation, entry: entry, style: style)
+                let entry = Self.entry(for: citation, in: library, openBook: openBook)
+                let line = format(
+                    citation: citation, entry: entry,
+                    details: details[citation.id], style: style
+                )
                 output.append("[^\(idx + 1)]: \(line)")
             }
         }
 
         return output.joined(separator: "\n")
-    }
-
-    // MARK: - Chicago note-style
-
-    /// Chicago note-style citation. Examples:
-    ///
-    ///   Michel Foucault, *Discipline and Punish*, ch. 5, ¶ 12.
-    ///   *Discipline and Punish*, ch. 5, ¶ 12.   ← no author
-    ///   Michel Foucault, *Discipline and Punish*, ch. 5.        ← no para
-    ///
-    /// Falls back to the citation's own `bookTitle` / chapter
-    /// title when the catalog entry is missing — covers per-book
-    /// chat and library entries that have been removed.
-    private static func chicagoNote(
-        citation: BookChatCitation, entry: LibraryEntry?
-    ) -> String {
-        var parts: [String] = []
-        if let author = entry?.author, !author.isEmpty {
-            parts.append(author)
-        }
-        let title = entry?.title ?? citation.bookTitle ?? "Untitled book"
-        parts.append("*\(title)*")
-        if citation.bookEpubURL?.pathExtension.lowercased() == "pdf" {
-            // A PDF's "chapter" is its page.
-            parts.append("p. \(citation.chapterIndex + 1)")
-            return parts.joined(separator: ", ") + "."
-        }
-        // Chapter — use chapter title when present; falls back to
-        // numbered ("ch. N", 1-based). The user-visible numbering
-        // matches how the chip surfaces in the chat.
-        let chapter = citation.title.isEmpty
-            ? "ch. \(citation.chapterIndex + 1)"
-            : "“\(citation.title)”"
-        parts.append(chapter)
-        if let paragraphIdx = citation.paragraphIndex {
-            parts.append("¶ \(paragraphIdx + 1)")
-        }
-        return parts.joined(separator: ", ") + "."
     }
 
     // MARK: - dedup

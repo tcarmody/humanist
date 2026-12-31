@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import LibraryIndexing
 import PDFIngest
 import PDFKit
 
@@ -531,7 +532,13 @@ final class PDFReaderModel: ObservableObject {
         }
         // The number printed on the page, where the PDF says what it is.
         let page = selection.pages.first?.label ?? "\(pageIndex + 1)"
-        copy("\u{201C}\(PDFPageText.flowing(text))\u{201D}\n\u{2014} \(title), p. \(page)")
+        let book = LibraryReferences.reference(
+            for: url, from: nil, title: title, author: PDFFile.info(of: url)?.author
+        )
+        CitationClipboard.copy(
+            quotation: PDFPageText.flowing(text),
+            from: CitationStyle.current.cite(book, at: .pages(page))
+        )
         show(toast: "Copied with citation.")
     }
 

@@ -94,3 +94,7 @@ Settings → Conversion → *Share library across machines*. When enabled, `libr
 - ⌘6 → Notes and Highlights
 
 Each opens (or reveals if already open) the named window.
+
+## Cite books in Zotero and elsewhere
+
+Select books, right-click and choose *Cite*. You can copy citations in your chosen style, or export the books as **RIS** (Zotero, EndNote, Mendeley) or **BibTeX** (LaTeX, and Zotero too). In Zotero, use *File → Import…* or double-click the file. Humanist reads authors, editors, translators, publisher, year and ISBN from each EPUB, and uses the title and author from the library where you corrected them.

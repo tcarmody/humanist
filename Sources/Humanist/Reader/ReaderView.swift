@@ -3,6 +3,7 @@ import AppKit
 import WebKit
 import UniformTypeIdentifiers
 import EPUB
+import LibraryIndexing
 
 /// R-Reader. Standalone EPUB reading window. NavigationSplitView
 /// with a stub TOC sidebar + a single-column scrolling chapter
@@ -912,44 +913,38 @@ struct ReaderView: View {
             related.find(ctx.text, from: epubURL, title: vm.displayTitle)
             return
         }
-        let citation = formatCitation(for: ctx)
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        pasteboard.setString(citation, forType: .string)
-        showCopyToast("Copied with citation.")
+        copyWithCitation(ctx)
     }
 
-    /// Build the clipboard payload. Shape:
-    ///
-    ///   "<selected text>"
-    ///   — <Book Title>, <Chapter Title>, ¶M
-    ///
-    /// Chapter title from the VM's `chapterTitle` lookup when
-    /// available; falls back to the current spine label. Paragraph
-    /// suffix only present when the source had an `hu-p-N-M`
-    /// anchor (Humanist-converted EPUBs).
-    private func formatCitation(
-        for ctx: WebReaderPane.CitationContext
-    ) -> String {
-        // Cite the chapter the selection actually came from
-        // (from the hu-p-N-M anchor) when present; fall back to
-        // the currently-displayed chapter when the EPUB lacks
-        // per-paragraph anchors.
-        let chapterIdx = ctx.chapterIdx ?? vm.spineIndex
-        let chapterTitle: String = {
-            if let entry = vm.toc.entries.first(
-                where: { $0.spineIndex == chapterIdx }
-            ) {
-                return entry.title
+    /// Copies the quotation and its source, with the printed page where the
+    /// book gives one and otherwise the chapter.
+    private func copyWithCitation(_ ctx: WebReaderPane.CitationContext) {
+        // The page is looked up in the file shown, the chapter's name by the
+        // paragraph's own id.
+        let spineIndex = vm.spineIndex
+        let titled = ctx.chapterIdx ?? spineIndex
+        let chapter = vm.toc.entries.first { $0.spineIndex == titled }?.title
+        Task {
+            let book = await Self.citable(epubURL)
+            var place: CitationPlace?
+            if let start = ctx.visibleStart, let end = ctx.visibleEnd {
+                place = book?.place(chapter: spineIndex, from: start, to: end)
             }
-            return "Chapter \(chapterIdx + 1)"
-        }()
-        let bookTitle = vm.displayTitle
-        var citation = "— \(bookTitle), \(chapterTitle)"
-        if let paragraphIdx = ctx.paragraphIdx {
-            citation += ", ¶\(paragraphIdx)"
+            let reference = LibraryReferences.reference(
+                for: epubURL, from: book?.reference,
+                title: vm.displayTitle, author: vm.book?.metadata.author
+            )
+            CitationClipboard.copy(quotation: ctx.text, from: CitationStyle.current.cite(
+                reference,
+                at: place ?? .other(chapter.map { "\u{201C}\($0)\u{201D}" } ?? "ch. \(titled + 1)")
+            ))
+            showCopyToast("Copied with citation.")
         }
-        return "\"\(ctx.text)\"\n\(citation)"
+    }
+
+    @concurrent
+    private nonisolated static func citable(_ url: URL) async -> CitableBook? {
+        try? CitableBook(epubURL: url)
     }
 
     /// Brief toast banner after a copy attempt. Auto-clears
@@ -971,7 +966,7 @@ struct ReaderView: View {
     /// Build the Markdown export of every mark in reading order.
     /// Resolves chapter titles from the TOC (first entry per spine
     /// index wins) and the book's metadata for the title / byline.
-    private func marksMarkdown() -> String {
+    private func marksMarkdown() async -> String {
         let titles = Dictionary(
             vm.toc.entries.map { ($0.spineIndex, $0.title) },
             uniquingKeysWith: { first, _ in first }
@@ -980,7 +975,11 @@ struct ReaderView: View {
             bookTitle: vm.displayTitle,
             author: vm.book?.metadata.author,
             annotations: Annotation.inReadingOrder(vm.annotations),
-            chapterTitles: titles
+            chapterTitles: titles,
+            citations: await MarkCitations.load(
+                vm.annotations, in: epubURL, title: vm.displayTitle,
+                author: vm.book?.metadata.author, style: .current
+            )
         )
     }
 
@@ -998,11 +997,13 @@ struct ReaderView: View {
             AnnotationMarkdownExporter.defaultFilename(bookTitle: vm.displayTitle)
         panel.canCreateDirectories = true
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            try marksMarkdown().write(to: url, atomically: true, encoding: .utf8)
-            showCopyToast("Exported marks.")
-        } catch {
-            showCopyToast("Export failed: \(error.localizedDescription)")
+        Task {
+            do {
+                try await marksMarkdown().write(to: url, atomically: true, encoding: .utf8)
+                showCopyToast("Exported marks.")
+            } catch {
+                showCopyToast("Export failed: \(error.localizedDescription)")
+            }
         }
     }
 
@@ -1012,10 +1013,12 @@ struct ReaderView: View {
             showCopyToast("No marks to export.")
             return
         }
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        pasteboard.setString(marksMarkdown(), forType: .string)
-        showCopyToast("Copied marks to clipboard.")
+        Task {
+            let text = await marksMarkdown()
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+            showCopyToast("Copied marks to clipboard.")
+        }
     }
 
     /// Handler for the ⌘D bookmark gesture. Builds a bookmark
@@ -1423,6 +1426,10 @@ struct WebReaderPane: NSViewRepresentable {
         /// Paragraph index extracted from the same anchor.
         /// nil for the same reason as `chapterIdx`.
         let paragraphIdx: Int?
+        /// Characters in the chapter before the selection's start and
+        /// before its end, without white space.
+        var visibleStart: Int?
+        var visibleEnd: Int?
     }
 
     func makeNSView(context: Context) -> WKWebView {
@@ -2822,8 +2829,17 @@ struct WebReaderPane: NSViewRepresentable {
                 }
                 node = node.parentNode;
               }
+              var range = sel.getRangeAt(0);
+              function visibleBefore(node, offset) {
+                var before = document.createRange();
+                before.setStart(document.body, 0);
+                before.setEnd(node, offset);
+                return before.toString().replace(/\\s+/g, '').length;
+              }
               return JSON.stringify({
                 text: text,
+                visibleStart: visibleBefore(range.startContainer, range.startOffset),
+                visibleEnd: visibleBefore(range.endContainer, range.endOffset),
                 chapterIdx: chapterIdx,
                 paragraphIdx: paragraphIdx,
               });
@@ -2850,7 +2866,9 @@ struct WebReaderPane: NSViewRepresentable {
                     self.onCitationContext?(CitationContext(
                         text: text,
                         chapterIdx: chapter,
-                        paragraphIdx: paragraph
+                        paragraphIdx: paragraph,
+                        visibleStart: dict["visibleStart"] as? Int,
+                        visibleEnd: dict["visibleEnd"] as? Int
                     ))
                 }
             }

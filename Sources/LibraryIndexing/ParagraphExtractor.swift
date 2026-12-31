@@ -85,6 +85,13 @@ public enum ParagraphExtractor {
         )
     }
 
+    /// Where in the source the chunk at `paragraphIdx` begins.
+    static func location(in xhtml: String, paragraphIdx: Int) -> Int? {
+        let chunks = read(xhtml).chunks
+        guard chunks.indices.contains(paragraphIdx) else { return nil }
+        return chunks[paragraphIdx].range.location
+    }
+
     /// The same chunks as `paragraphs(in:)`, one for one, with text
     /// suited to exact matching and the id to scroll to.
     ///

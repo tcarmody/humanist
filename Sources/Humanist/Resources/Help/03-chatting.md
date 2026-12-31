@@ -26,6 +26,8 @@ Every reply with retrieval has clickable citation chips. Clicking a chip:
 - **Always opens the cited book in the reader** (regardless of the Settings → Reader *Double-click opens books in* picker)
 - **Snaps to the cited paragraph** via the paragraph anchor
 
+Copied citations and exported transcripts name the author, publisher, year and printed page where the EPUB gives them, in the style chosen in Settings → Appearance.
+
 Right-click any citation chip to **exclude that book** from the rest of the conversation — useful when one entry keeps misfiring.
 
 ## Pre-reading briefings
@@ -113,4 +115,4 @@ Claude's desktop app and Claude Code can look things up in your library and quot
 - **Add to Claude…** opens Claude's desktop app, which shows the extension and asks before installing it.
 - **Copy Command for Claude Code** copies a command to paste into Terminal.
 
-Claude can then search by meaning, find exact words, list books and chapters, and read on from a passage. It can't change anything. The passages it finds are sent to Claude. Links that begin with `humanist://` open the book at the passage. If your books are indexed with Ollama, searching by meaning needs Ollama running; finding exact words doesn't.
+Claude can then search by meaning, find exact words, list books and chapters, read on from a passage, and give its citation. It can't change anything. The passages it finds are sent to Claude. Links that begin with `humanist://` open the book at the passage. If your books are indexed with Ollama, searching by meaning needs Ollama running; finding exact words doesn't.

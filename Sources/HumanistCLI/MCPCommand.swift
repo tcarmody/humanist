@@ -11,7 +11,7 @@ struct MCPCommand: AsyncParsableCommand {
         abstract: "Serve the library to Claude and other AI apps (Model Context Protocol).",
         discussion: """
         Started by the AI app, not by hand. Tools: search_library, find_text, \
-        list_books, list_chapters and read_passages. All of them only read.
+        list_books, list_chapters, read_passages and cite_passage. All of them only read.
         """
     )
 

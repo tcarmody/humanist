@@ -253,38 +253,19 @@ struct ChatPaneView: View {
     // MARK: - export helpers
 
     private func exportTranscript() {
-        let markdown = ChatCitationFormatter.transcript(
-            messages: vm.messages,
-            library: vm.library,
-            title: "Book chat transcript"
+        CitationClipboard.copyTranscript(
+            vm.messages, library: vm.library, title: "Book chat transcript", openBook: vm.epubURL
         )
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        pasteboard.setString(markdown, forType: .string)
     }
 
     fileprivate func copyCitation(_ citation: BookChatCitation) {
-        let entry = vm.library?.entries.first {
-            $0.epubURL.canonicalForFile
-                == citation.bookEpubURL?.canonicalForFile
-        }
-        let line = ChatCitationFormatter.format(
-            citation: citation, entry: entry
-        )
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        pasteboard.setString(line, forType: .string)
+        CitationClipboard.copy(citation, library: vm.library, openBook: vm.epubURL)
     }
 
     fileprivate func copyBibliography(
         _ citations: [BookChatCitation]
     ) {
-        let markdown = ChatCitationFormatter.bibliography(
-            citations: citations, library: vm.library
-        )
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        pasteboard.setString(markdown, forType: .string)
+        CitationClipboard.copyBibliography(citations, library: vm.library, openBook: vm.epubURL)
     }
 
     @ViewBuilder
