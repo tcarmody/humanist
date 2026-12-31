@@ -387,6 +387,32 @@ enum LibraryChatTools {
         return out
     }
 
+    /// Goes with the last lookup's results. Without it a model may ask for one
+    /// more, which leaves the answer empty.
+    static let lastRound =
+        "Answer the question now from what you have found. No more lookups."
+    static let noAnswer =
+        "The model looked things up but gave no answer. Ask again, or try another model."
+
+    /// The model's whole answer, before its labels become links.
+    static func finished(_ answer: String) -> String {
+        answer.contains { !$0.isWhitespace } ? withoutMarksAroundLabels(answer) : noAnswer
+    }
+
+    /// Labels become links below the answer and leave the text, so what stood
+    /// around them has to go too: the brackets of "(label; label)", and the
+    /// dash of a list item that begins "label — ".
+    static func withoutMarksAroundLabels(_ text: String) -> String {
+        let label = #"\[(?:book:\d+\s+)?chapter:\d+(?:\s+para:\d+)?\]"#
+        return [
+            ("(\(label))(?:\\s|[,;]|and)+(?=\(label))", "$1 "),
+            ("\\(\\s*(\(label)(?: \(label))*)\\s*\\)", "$1"),
+            ("(?m)^(\\s*(?:[-*•]|\\d+\\.)\\s+\(label)(?: \(label))*)\\s*[—–:-]\\s+", "$1 "),
+        ].reduce(text) { text, rule in
+            text.replacingOccurrences(of: rule.0, with: rule.1, options: .regularExpression)
+        }
+    }
+
     /// The index keeps characters such as `&#x2019;` the way the file spells
     /// them.
     static func withoutCodes(_ text: String) -> String {

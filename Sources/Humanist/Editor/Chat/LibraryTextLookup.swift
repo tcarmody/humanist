@@ -164,7 +164,7 @@ extension LibraryChatTools {
         }
     }
 
-    private static func entriesInScope(
+    static func entriesInScope(
         _ entries: [LibraryEntry], scope: Set<URL>?, excluded: Set<URL>
     ) -> [LibraryEntry] {
         // Resolving thousands of paths takes a moment; most chats have

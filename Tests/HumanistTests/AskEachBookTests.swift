@@ -34,12 +34,16 @@ final class AskEachBookTests: XCTestCase {
 
     func test_labelsInBrackets() {
         XCTAssertEqual(
-            AskEachBook.withoutBracketsAroundLabels(
+            LibraryChatTools.withoutMarksAroundLabels(
                 "One ([book:0 chapter:3 para:12]). Two ([book:0 chapter:3]; [book:0 chapter:4 para:1]). "
                     + "Three (see [book:0 chapter:3])."
             ),
             "One [book:0 chapter:3 para:12]. Two [book:0 chapter:3] [book:0 chapter:4 para:1]. "
                 + "Three (see [book:0 chapter:3])."
+        )
+        XCTAssertEqual(
+            LibraryChatTools.withoutMarksAroundLabels("- [chapter:3 para:1] — Power\n- Time ([chapter:2])"),
+            "- [chapter:3 para:1] Power\n- Time [chapter:2]"
         )
         XCTAssertEqual(LibraryChatTools.withoutCodes("Can&#x2019;t &#233; &#; &amp;"), "Can’t é &#; &amp;")
     }

@@ -90,17 +90,6 @@ enum AskEachBook {
         """
     }
 
-    /// "(label; label)" without the brackets, which would be left empty once
-    /// the labels become links.
-    static func withoutBracketsAroundLabels(_ text: String) -> String {
-        let label = #"\[book:\d+\s+chapter:\d+(?:\s+para:\d+)?\]"#
-        return text.replacingOccurrences(
-            of: "(\(label))(?:\\s|[,;]|and)+(?=\(label))", with: "$1 ", options: .regularExpression
-        ).replacingOccurrences(
-            of: "\\(\\s*(\(label)(?: \(label))*)\\s*\\)", with: "$1", options: .regularExpression
-        )
-    }
-
     /// The model's answer under the book's name. Nil when the book has
     /// nothing to say.
     static func message(for answer: String, from book: Book) -> String? {
@@ -112,7 +101,7 @@ enum AskEachBook {
         let word = answer.trimmingCharacters(in: .punctuationCharacters)
         guard !answer.isEmpty, word.uppercased() != nothing else { return nil }
         let author = book.author.map { "*\($0)*\n\n" } ?? ""
-        return "### \(book.title)\n\n\(author)\(withoutBracketsAroundLabels(answer))"
+        return "### \(book.title)\n\n\(author)\(answer)"
     }
 
     /// What to say after the answers, if anything.

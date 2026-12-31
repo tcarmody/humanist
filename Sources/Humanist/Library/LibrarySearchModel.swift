@@ -236,6 +236,22 @@ final class LibrarySearchModel {
         try await openIndex().passages(with: words, among: allowed, limit: limit)
     }
 
+    /// The number of the paragraph a mark is in, as chat citations count.
+    /// Marks know theirs by an id instead, which an edit can change.
+    func paragraph(of mark: Annotation, in id: UUID) async -> Int? {
+        guard let index = try? await openIndex(), let passages = try? await index.passages(
+            of: id, chapter: mark.chapterIdx, limit: 10_000
+        ) else { return nil }
+        func packed(_ text: String) -> String { text.filter { !$0.isWhitespace } }
+        let text = mark.passageText.map(packed) ?? ""
+        let holding = text.isEmpty ? [] : passages.filter { packed($0.text).contains(text) }
+        let named = { (passage: FullTextIndex.Passage) in
+            mark.paragraphAnchorId != nil && passage.anchorID == mark.paragraphAnchorId
+        }
+        return (holding.first(where: named) ?? holding.first ?? passages.first(where: named))?
+            .paragraphIdx
+    }
+
     func passages(
         for query: FullTextQuery, in id: UUID, after offset: Int
     ) async throws -> [FullTextIndex.Passage] {

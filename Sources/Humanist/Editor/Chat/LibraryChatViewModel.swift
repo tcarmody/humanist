@@ -151,6 +151,7 @@ final class LibraryChatViewModel: ObservableObject {
     /// metadata + the existing sidecar's hierarchy; building from
     /// them is sub-second even at 2k+ books).
     private var libraryKeywordIndex: LibraryKeywordIndex?
+    private var noteVectors: [String: [Float]] = [:]
     private var streamTask: Task<Void, Never>?
     /// Same `nonisolated(unsafe)` justification as the per-book
     /// chat VM: the observer token is opaque, deinit-only, and
@@ -413,13 +414,23 @@ final class LibraryChatViewModel: ObservableObject {
                 maxParaChars: maxParaChars,
                 overview: overview
             )
-            let userPrompt = context + "\n\nQuestion: " + query
+            var notes = ""
+            var knownHits = resolvedHits
+            if LibraryChatTools.readsNotes, LibraryChatTools.asksAboutNotes(query),
+               let found = try? await self.searchNotes(
+                   .init(query: query), queryVector: queryVector, backend: backend,
+                   registry: registry, scope: scope, excluded: excluded
+               ) {
+                notes = "\n\n" + found.text
+                knownHits += found.hits
+            }
+            let userPrompt = context + notes + "\n\nQuestion: " + query
 
             switch chosenBackend {
             case .cloudHaiku, .cloudSonnet:
                 await self.runCloudSendAgentic(
                     userPrompt: userPrompt,
-                    initialHits: resolvedHits,
+                    initialHits: knownHits,
                     registry: registry,
                     library: library,
                     backend: backend,
@@ -428,7 +439,7 @@ final class LibraryChatViewModel: ObservableObject {
             case .localOllama:
                 await self.runOllamaSendAgentic(
                     userPrompt: userPrompt,
-                    initialHits: resolvedHits,
+                    initialHits: knownHits,
                     registry: registry,
                     library: library,
                     backend: backend
@@ -794,7 +805,7 @@ final class LibraryChatViewModel: ObservableObject {
                     messages: apiMessages,
                     thinking: .disabled,
                     tools: maxIterations > 0
-                        ? LibraryChatTools.allTools
+                        ? LibraryChatTools.tools
                         : nil
                 )
                 let response = try await client.send(request)
@@ -863,9 +874,11 @@ final class LibraryChatViewModel: ObservableObject {
                     let resultText: String
                     let isError: Bool
                     let peekQuery = Self.previewQuery(for: call.inputJSON)
-                    toolStatus = call.name == "search_topic"
-                        ? "Looking up topic: \"\(peekQuery)\"…"
-                        : "Searching: \"\(peekQuery)\"…"
+                    toolStatus = switch call.name {
+                    case "search_topic": "Looking up topic: \"\(peekQuery)\"…"
+                    case "search_notes": "Looking through your notes…"
+                    default: "Searching: \"\(peekQuery)\"…"
+                    }
                     do {
                         switch call.name {
                         case "search_library":
@@ -901,6 +914,13 @@ final class LibraryChatViewModel: ObservableObject {
                             )
                             accumulatedHits.append(contentsOf: hits)
                             resultText = text
+                        case "search_notes":
+                            let (text, hits) = try await dispatchSearchNotes(
+                                inputJSON: call.inputJSON, backend: backend,
+                                registry: registry, scope: scope, excluded: excluded
+                            )
+                            accumulatedHits.append(contentsOf: hits)
+                            resultText = text
                         default:
                             throw LibraryChatToolError.unknownTool(call.name)
                         }
@@ -916,10 +936,13 @@ final class LibraryChatViewModel: ObservableObject {
                         isError: isError
                     ))
                 }
+                iteration += 1
+                if iteration == maxIterations {
+                    resultBlocks.append(.text(LibraryChatTools.lastRound, cacheControl: nil))
+                }
                 apiMessages.append(Message(
                     role: .user, content: .blocks(resultBlocks)
                 ))
-                iteration += 1
             }
         } catch is CancellationError {
             toolStatus = nil
@@ -1066,6 +1089,56 @@ final class LibraryChatViewModel: ObservableObject {
         )
     }
 
+    // MARK: - The user's notes
+
+    private func dispatchSearchNotes(
+        inputJSON: Data, backend: any EmbeddingBackend,
+        registry: LibraryChatTools.TurnBookRegistry, scope: Set<URL>?, excluded: Set<URL>
+    ) async throws -> (text: String, hits: [LibraryEmbeddingIndex.Hit]) {
+        guard LibraryChatTools.readsNotes else {
+            throw LibraryChatToolError.unknownTool("search_notes")
+        }
+        let args = try JSONDecoder().decode(
+            LibraryChatTools.SearchNotesArgs.self, from: inputJSON
+        )
+        var vector: [Float]?
+        if let query = args.query, !query.isEmpty {
+            vector = await embedQuery(query, using: backend)
+        }
+        return try await searchNotes(
+            args, queryVector: vector, backend: backend,
+            registry: registry, scope: scope, excluded: excluded
+        )
+    }
+
+    private func searchNotes(
+        _ args: LibraryChatTools.SearchNotesArgs, queryVector: [Float]?,
+        backend: any EmbeddingBackend, registry: LibraryChatTools.TurnBookRegistry,
+        scope: Set<URL>?, excluded: Set<URL>
+    ) async throws -> (text: String, hits: [LibraryEmbeddingIndex.Hit]) {
+        try await LibraryChatTools.searchNotes(
+            args, entries: library?.entries ?? [], scope: scope, excluded: excluded,
+            registry: registry, search: LibrarySearchModel.app,
+            maxParaChars: maxParagraphChars, queryVector: queryVector,
+            embed: { await self.vectors(ofNotes: $0, using: backend) }
+        )
+    }
+
+    /// Vectors of the user's marks, made once per mark while the app runs.
+    private func vectors(
+        ofNotes texts: [String], using backend: any EmbeddingBackend
+    ) async -> [[Float]]? {
+        func key(_ text: String) -> String { "\(backend.identifier)\n\(text)" }
+        let new = Array(Set(texts.filter { noteVectors[key($0)] == nil }))
+        for start in stride(from: 0, to: new.count, by: 64) {
+            let batch = Array(new[start..<min(start + 64, new.count)])
+            guard let vectors = try? await backend.embed(batch),
+                  vectors.count == batch.count else { return nil }
+            for (text, vector) in zip(batch, vectors) { noteVectors[key(text)] = vector }
+        }
+        return texts.compactMap { noteVectors[key($0)] }
+    }
+
     private enum LibraryChatToolError: Error, LocalizedError {
         case unknownTool(String)
         case embedFailed
@@ -1095,7 +1168,7 @@ final class LibraryChatViewModel: ObservableObject {
         guard let idx = messages.firstIndex(where: { $0.id == id }) else {
             return
         }
-        let raw = messages[idx].text
+        let raw = LibraryChatTools.finished(messages[idx].text)
         let bookByIndex = registry.bookByIndex
         var chapterValid: Set<String> = []
         var paraValid: Set<String> = []
@@ -1178,7 +1251,7 @@ final class LibraryChatViewModel: ObservableObject {
         }
         convo.append(.user(userPrompt))
 
-        let toolDescriptors = LibraryChatTools.allTools.map(Self.ollamaTool(from:))
+        let toolDescriptors = LibraryChatTools.tools.map(Self.ollamaTool(from:))
         let maxIterations = agenticMaxIterations
 
         let draftId = appendDraftAssistant()
@@ -1196,7 +1269,7 @@ final class LibraryChatViewModel: ObservableObject {
                 let stream = ollama.chatAgenticStream(
                     model: ollamaModel,
                     messages: convo,
-                    tools: maxIterations > 0 ? toolDescriptors : []
+                    tools: iteration < maxIterations ? toolDescriptors : []
                 )
                 for try await event in stream {
                     try Task.checkCancellation()
@@ -1234,9 +1307,11 @@ final class LibraryChatViewModel: ObservableObject {
                         call.id, call.name, call.argumentsJSON
                     )
                     let peekQuery = Self.previewQuery(for: call.argumentsJSON)
-                    toolStatus = call.name == "search_topic"
-                        ? "Looking up topic: \"\(peekQuery)\"…"
-                        : "Searching: \"\(peekQuery)\"…"
+                    toolStatus = switch call.name {
+                    case "search_topic": "Looking up topic: \"\(peekQuery)\"…"
+                    case "search_notes": "Looking through your notes…"
+                    default: "Searching: \"\(peekQuery)\"…"
+                    }
                     let resultText: String
                     do {
                         switch call.name {
@@ -1273,6 +1348,13 @@ final class LibraryChatViewModel: ObservableObject {
                             )
                             accumulatedHits.append(contentsOf: hits)
                             resultText = text
+                        case "search_notes":
+                            let (text, hits) = try await dispatchSearchNotes(
+                                inputJSON: triple.inputJSON, backend: backend,
+                                registry: registry, scope: scope, excluded: excluded
+                            )
+                            accumulatedHits.append(contentsOf: hits)
+                            resultText = text
                         default:
                             resultText = "Unknown tool: \(call.name)"
                         }
@@ -1286,6 +1368,9 @@ final class LibraryChatViewModel: ObservableObject {
                 }
 
                 iteration += 1
+                if iteration == maxIterations {
+                    convo.append(.user(LibraryChatTools.lastRound))
+                }
             }
         } catch is CancellationError {
             toolStatus = nil
@@ -1343,7 +1428,7 @@ final class LibraryChatViewModel: ObservableObject {
         guard let idx = messages.firstIndex(where: { $0.id == id }) else {
             return
         }
-        let raw = messages[idx].text
+        let raw = LibraryChatTools.finished(messages[idx].text)
         let cited = parseCitations(in: raw, allowedHits: allowedHits)
         messages[idx].text = cited.cleaned
         messages[idx].citations = cited.citations
@@ -1610,7 +1695,7 @@ final class LibraryChatViewModel: ObservableObject {
         for every named entity in a comparison question before \
         writing a single sentence of the answer.
 
-        TOOL USE — three tools are available; reach for the one that \
+        TOOL USE — these tools are available; reach for the one that \
         matches the question shape.
 
           • `search_library(query, top_k?)` runs the federated \
@@ -1632,6 +1717,8 @@ final class LibraryChatViewModel: ObservableObject {
             specific paragraph text from one of the surfaced books.
 
         \(LibraryChatTools.findTextGuidance)
+
+        \(LibraryChatTools.readsNotes ? LibraryChatTools.searchNotesGuidance : "")
 
         Each tool result extends the master Books-in-scope list \
         rather than restarting it, so a `[book:N]` index stays stable \

@@ -64,6 +64,7 @@ struct ChatSettingsView: View {
     /// with Apple-quality vectors instead of cloud-quality).
     @AppStorage(EmbeddingBackendChoice.userDefaultsKey)
     private var embeddingBackendRaw: String = EmbeddingBackendChoice.appleNL.rawValue
+    @AppStorage(LibraryChatTools.readsNotesKey) private var readsNotes = true
     @AppStorage("humanist.chat.allowModelMemory")
     private var allowModelMemory: Bool = false
     /// Buffer for the alias-dictionary text editor. Loaded on
@@ -276,6 +277,12 @@ struct ChatSettingsView: View {
         Section("Answers and search") {
             Toggle("Include model's general knowledge", isOn: $allowModelMemory)
             Text("When on, the model can optionally augment book-grounded answers with information from its own training data — useful for context the book itself doesn't provide (historical background, related works, biographical detail, definitions of terms). Responses split into two clearly-labeled sections: **From this book** with citations, then **From general knowledge** without citations. When off (default), answers are strictly book-grounded.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Toggle("Let library chat read my highlights and notes", isOn: $readsNotes)
+            Text("Library chat can then answer questions such as \u{201C}What have I marked about memory?\u{201D} With a cloud model, the marks it looks up are sent to that model.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
