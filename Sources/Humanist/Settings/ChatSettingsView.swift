@@ -151,6 +151,7 @@ struct ChatSettingsView: View {
             bookChatSection
             chatAppearanceSection
             chatRetrievalSection
+            AIAppConnectionSection()
         }
         .formStyle(.grouped)
         .padding(.vertical)

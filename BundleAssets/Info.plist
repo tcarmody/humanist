@@ -32,6 +32,17 @@
     <true/>
     <key>NSSupportsSuddenTermination</key>
     <true/>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>com.tcarmody.Humanist.book</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>humanist</string>
+            </array>
+        </dict>
+    </array>
     <key>CFBundleDocumentTypes</key>
     <array>
         <!-- Alternate: Finder lists Humanist under Open With, and an EPUB

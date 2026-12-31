@@ -34,17 +34,6 @@ struct SearchCommand: AsyncParsableCommand {
     @Flag(name: .long, help: "Search the index as it is, without updating it.")
     var noUpdate = false
 
-    private struct Catalog: Decodable {
-        struct Entry: Decodable {
-            let id: UUID
-            let epubURL: URL
-            let relativePath: String?
-            let title: String
-            let author: String?
-        }
-        let entries: [Entry]
-    }
-
     func validate() throws {
         // Updating drops books the catalog doesn't list, so another
         // catalog would empty the app's own index.
@@ -60,15 +49,13 @@ struct SearchCommand: AsyncParsableCommand {
                 "No library found. Pass --catalog to point at your library.json."
             )
         }
-        let entries = try JSONDecoder().decode(
-            Catalog.self, from: Data(contentsOf: catalogURL)
-        ).entries
+        let entries = try LibraryBook.all(inCatalog: catalogURL)
         let indexURL = index.map { URL(fileURLWithPath: $0) } ?? FullTextIndex.defaultURL
         let fullText = try FullTextIndex(url: indexURL)
 
         if !noUpdate {
             try await update(
-                fullText, entries: entries, catalogURL: catalogURL, indexURL: indexURL
+                fullText, entries: entries, indexURL: indexURL
             )
         }
 
@@ -97,23 +84,22 @@ struct SearchCommand: AsyncParsableCommand {
             for passage in try await fullText.passages(
                 matching: query, in: match.libraryID, limit: passages
             ) {
-                let place = entry.epubURL.pathExtension.lowercased() == "pdf" ? "p." : "ch."
+                let place = entry.isPDF ? "p." : "ch."
                 print("  \(place) \(passage.chapterIdx + 1): \(excerpt(passage.text, query: query))")
             }
         }
     }
 
     private func update(
-        _ fullText: FullTextIndex, entries: [Catalog.Entry],
-        catalogURL: URL, indexURL: URL
+        _ fullText: FullTextIndex, entries: [LibraryBook],
+        indexURL: URL
     ) async throws {
         let started = Date()
         var indexed = 0, passages = 0, unchanged = 0, absent = 0
         var failures: [String] = []
         for (position, entry) in entries.enumerated() {
             do {
-                let url = resolve(entry, catalogURL: catalogURL)
-                switch try await fullText.update(entry.id, epubURL: url) {
+                switch try await fullText.update(entry.id, epubURL: entry.epubURL) {
                 case .unchanged: unchanged += 1
                 case .notOnThisMac: absent += 1
                 case .indexed(let count):
@@ -142,16 +128,6 @@ struct SearchCommand: AsyncParsableCommand {
             \(bytes / 1_000_000) MB
             """)
         for failure in failures.prefix(10) { print("  failed: \(failure)") }
-    }
-
-    /// The stored path may be another Mac's. A shared catalog sits in
-    /// `<output folder>/.humanist/`, which `relativePath` hangs off.
-    private func resolve(_ entry: Catalog.Entry, catalogURL: URL) -> URL {
-        guard !FileManager.default.fileExists(atPath: entry.epubURL.path),
-              let relativePath = entry.relativePath else { return entry.epubURL }
-        return catalogURL
-            .deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent(relativePath)
     }
 
     /// The passage around its first match, matches in [brackets].

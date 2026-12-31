@@ -105,3 +105,12 @@ Settings → Chat → Appearance has three knobs that apply across all three cha
 - **Color scheme** — Match System / Light / Dark (forces the chat panes regardless of the surrounding window)
 
 Changes propagate without a window relaunch.
+
+## Use your library from Claude
+
+Claude's desktop app and Claude Code can look things up in your library and quote it. In Settings → Chat → *Claude and other AI apps*:
+
+- **Add to Claude…** opens Claude's desktop app, which shows the extension and asks before installing it.
+- **Copy Command for Claude Code** copies a command to paste into Terminal.
+
+Claude can then search by meaning, find exact words, list books and chapters, and read on from a passage. It can't change anything. The passages it finds are sent to Claude. Links that begin with `humanist://` open the book at the passage. If your books are indexed with Ollama, searching by meaning needs Ollama running; finding exact words doesn't.

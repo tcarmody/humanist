@@ -30,6 +30,7 @@ humanist-cli compare  <left> <right>      Diff two EPUBs at chapter/paragraph le
 humanist-cli compare-corpus --dir <dir>   Score OCR accuracy against reference texts
 humanist-cli validate <epub>              Run epubcheck and report issues
 humanist-cli search   <words>             Find words or phrases inside every book in the library
+humanist-cli mcp                          Serve the library to Claude and other AI apps
 ```
 
 `convert` is the default subcommand — `humanist-cli book.pdf` is the same as `humanist-cli convert book.pdf`.

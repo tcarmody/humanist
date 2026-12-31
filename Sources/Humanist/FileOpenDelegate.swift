@@ -1,7 +1,9 @@
 import AppKit
+import LibraryIndexing
 
 /// Receives the files macOS asks the app to open: a double-click or
-/// *Open With* in Finder, a drop on the Dock icon, or `open -a`.
+/// *Open With* in Finder, a drop on the Dock icon, `open -a`, or a link to a
+/// passage (`BookLink`).
 final class FileOpenDelegate: NSObject, NSApplicationDelegate {
     func application(_ application: NSApplication, open urls: [URL]) {
         FileOpenQueue.shared.receive(urls)
@@ -18,7 +20,7 @@ final class FileOpenQueue {
     private var open: ((URL) -> Void)?
 
     func receive(_ urls: [URL]) {
-        waiting += urls.filter(\.isFileURL)
+        waiting += urls.filter { $0.isFileURL || BookLink($0) != nil }
         flush()
     }
 

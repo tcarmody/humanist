@@ -353,7 +353,11 @@ private struct FileOpenCommands: Commands {
         // The menu bar is built at launch whichever windows open, so this
         // is where files opened from Finder get a way to open a window.
         let _ = FileOpenQueue.shared.connect { [openWindow] url in
-            OpenRouter.open(url, openWindow: openWindow)
+            if let link = BookLink(url) {
+                OpenRouter.open(link, openWindow: openWindow)
+            } else {
+                OpenRouter.open(url, openWindow: openWindow)
+            }
         }
         CommandGroup(replacing: .newItem) {
             OpenCommand()
@@ -543,6 +547,27 @@ enum OpenRouter {
             // (HTML / DOCX / RTF / MD / TXT / ODT / DOC) goes through
             // the unified source-viewer scene.
             openWindow(id: "source-viewer", value: url)
+        }
+    }
+
+    /// Follows a link to a passage. When the link started the app, the list
+    /// of books may still be on its way.
+    static func open(_ link: BookLink, openWindow: OpenWindowAction) {
+        Task {
+            for _ in 0..<50 where library == nil || library?.loadState == .waitingForCloud {
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+            guard let entry = library?.entries.first(where: { $0.id == link.bookID }) else {
+                let alert = NSAlert()
+                alert.messageText = "That Book Isn\u{2019}t in Your Library"
+                alert.informativeText = "It may have been removed since the link was made."
+                alert.runModal()
+                return
+            }
+            openInReader(
+                url: entry.epubURL, chapterIdx: link.chapterIdx,
+                paragraphIdx: link.paragraphIdx, openWindow: openWindow
+            )
         }
     }
 

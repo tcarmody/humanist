@@ -358,6 +358,57 @@ public actor FullTextIndex {
         return out
     }
 
+    // MARK: - Reading
+
+    /// A chapter's passages from `paragraph` on, in reading order.
+    public func passages(
+        of libraryID: UUID, chapter: Int, from paragraph: Int = 0, limit: Int
+    ) throws -> [Passage] {
+        guard let row = try bookRow(libraryID.uuidString) else { return [] }
+        var out: [Passage] = []
+        try db.run(
+            """
+            SELECT chapter, paragraph, anchor, text FROM passages
+            WHERE id BETWEEN ? AND ? AND chapter = ? AND paragraph >= ?
+            ORDER BY id LIMIT ?
+            """,
+            [.int(Self.firstRow(row)), .int(Self.lastRow(row)), .int(Int64(chapter)),
+             .int(Int64(paragraph)), .int(Int64(limit))]
+        ) {
+            out.append(Passage(
+                chapterIdx: Int($0.int(0)), paragraphIdx: Int($0.int(1)),
+                anchorID: $0.text(2), text: $0.text(3) ?? ""
+            ))
+        }
+        return out
+    }
+
+    public struct Chapter: Sendable, Equatable {
+        public let index: Int
+        public let passageCount: Int
+        /// The first passage, usually the heading.
+        public let opening: String
+    }
+
+    /// The parts of a book that have text. For a PDF, its pages.
+    public func chapters(of libraryID: UUID) throws -> [Chapter] {
+        guard let row = try bookRow(libraryID.uuidString) else { return [] }
+        var out: [Chapter] = []
+        // With min(), SQLite takes the other columns from the same row.
+        try db.run(
+            """
+            SELECT chapter, count(*), text, min(id) FROM passages
+            WHERE id BETWEEN ? AND ? GROUP BY chapter ORDER BY chapter
+            """,
+            [.int(Self.firstRow(row)), .int(Self.lastRow(row))]
+        ) {
+            out.append(Chapter(
+                index: Int($0.int(0)), passageCount: Int($0.int(1)), opening: $0.text(2) ?? ""
+            ))
+        }
+        return out
+    }
+
     // MARK: - Rows
 
     private static func firstRow(_ book: Int64) -> Int64 { book << positionBits }

@@ -1,5 +1,4 @@
 import Foundation
-import LibraryIndexing
 
 /// Chooses which of the passages that rank highest a chat gets to see. The
 /// ranking compares meaning only, so it can put the same paragraph from
@@ -9,10 +8,10 @@ extension LibraryEmbeddingIndex {
 
     /// Headings and lines of an index or a table of contents are short,
     /// name the subject, and say nothing about it.
-    static let scrapLength = BookEmbeddingIndex.scrapLength
+    public static let scrapLength = BookEmbeddingIndex.scrapLength
     /// How many times as many hits to look up as are needed, to have enough
     /// once repeats, lists of sources and scraps are out of the way.
-    static let spareHits = 8
+    public static let spareHits = 8
 
     /// The first `count` hits that say something, then lists of sources and
     /// then scraps if there are too few. A passage that repeats one already
@@ -20,7 +19,7 @@ extension LibraryEmbeddingIndex {
     ///
     /// A question about sources, such as "Which editions are in the
     /// bibliography?", keeps lists of sources in their places.
-    static func selection(of hits: [Hit], for question: String, count: Int) -> [Hit] {
+    public static func selection(of hits: [Hit], for question: String, count: Int) -> [Hit] {
         let wantsSources = asksForSources(question)
         var prose: [Hit] = [], lists: [Hit] = [], scraps: [Hit] = []
         for hit in hits {
@@ -55,10 +54,10 @@ extension LibraryEmbeddingIndex {
 
 /// The word sequences of a passage, to notice the same passage in another
 /// copy or edition, where spelling, notes or scanning errors differ a little.
-struct PassagePrint {
+public struct PassagePrint {
     private let runs: Set<[Substring]>
 
-    init(_ text: String) {
+    public init(_ text: String) {
         let folded = text.folding(
             options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil
         )
@@ -70,18 +69,18 @@ struct PassagePrint {
 
     /// Whether most of the shorter passage is in the longer one. A passage
     /// that is quoted within a much longer one isn't a repeat.
-    func repeats(_ other: PassagePrint) -> Bool {
+    public func repeats(_ other: PassagePrint) -> Bool {
         let (short, long) = runs.count < other.runs.count ? (runs, other.runs) : (other.runs, runs)
         guard short.count * 2 >= long.count else { return false }
         return Double(short.intersection(long).count) >= 0.7 * Double(short.count)
     }
 }
 
-enum PassageKind {
+public enum PassageKind {
     /// Whether a passage only names books and articles, as bibliographies,
     /// bare citations, "also by" pages and copyright pages do. A note that
     /// says something about its sources is not such a list.
-    static func isListOfSources(_ text: String) -> Bool {
+    public static func isListOfSources(_ text: String) -> Bool {
         if text.count < 3_000, matches(text, legal) || matches(text, alsoBy) { return true }
         // In a title "Is" is a capital, and in a sentence it rarely is. Text
         // all in capitals tells nothing either way.
