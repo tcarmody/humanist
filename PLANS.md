@@ -72,17 +72,39 @@ main search skips every PDF. The page reading this needs exists already.
 Size: large. The library held no PDFs on 2026-12-29, so do this only
 once there are PDFs worth searching.
 
-### F-Paper-Feeds — Follow research papers from RSS feeds
+### F-Paper-Feeds — Follow research papers from feeds
 
 Added 2026-12-31. Subscribe to a feed of research papers. Humanist then
 downloads each new paper, turns it into an EPUB and indexes it, so it can
 be read, searched and used in library chat like any book.
 
+**Start with Hugging Face's Daily Papers**
+([huggingface.co/papers](https://huggingface.co/papers)), Tim's pick on
+2026-12-31. It is a short daily list of AI papers chosen by people, with
+votes. Checked that day:
+
+- The page mentions no RSS feed, only an email. There is a documented
+  address for programs, `https://huggingface.co/api/daily_papers`, which
+  answered without an account. It takes a day, week or month and sorts by
+  date or by what's trending.
+- Each entry gives the arXiv number, title, authors, abstract and votes,
+  so nothing else is needed from Hugging Face. The paper itself comes
+  from arXiv.
+- One day's list (headed December 30) held 33 papers, with 0 to 71 votes.
+- Of the first 20, the arXiv pages of 17 could be read, and 16 of those
+  offered an HTML version. So HTML is the main route here and reading the
+  PDF is the exception.
+
+Papers can join the list up to 14 days after they appear on arXiv, and
+votes keep coming in. So look back over the past week at each check, not
+only at today.
+
 **What you'd see**
 
-- A Feeds section in the library's sidebar. Paste a feed's address, or
-  pick an arXiv subject.
-- Each feed has a filter (words, authors) and one of two modes: *Show me
+- A Feeds section in the library's sidebar, with Hugging Face Papers ready
+  to switch on. Later: paste any feed's address, or pick an arXiv subject.
+- Each feed has a filter (words, authors, and votes where the feed has
+  them) and one of two modes: *Show me
   the list*, where you pick the papers to add, or *Add automatically*.
 - Papers arrive in a collection per feed, with a count of new ones, and
   can be left out of library chat.
@@ -91,8 +113,8 @@ be read, searched and used in library chat like any book.
 
 **How it would work**
 
-1. *Check.* While the app is open, read each feed about once a day. RSS
-   and Atom are both needed. After a gap, say that papers may have been
+1. *Check.* While the app is open, read each feed about once a day.
+   Hugging Face's list is JSON; other feeds need RSS and Atom. After a gap, say that papers may have been
    missed: feeds hold only recent items (bioRxiv's, the latest 30).
 2. *Choose.* Skip papers seen before, by DOI or arXiv number. A new
    version of a paper is offered as an update and never replaces a copy
@@ -139,20 +161,24 @@ citations.
 
 **Stages**
 
-1. arXiv feeds, list mode, HTML or PDF, indexed on arrival. Medium.
-2. Automatic mode with filters and limits; other feeds; DOI lookup.
+1. Hugging Face Papers in list mode, sorted by votes, using arXiv's HTML
+   or else the PDF, indexed on arrival. Medium.
+2. Automatic mode with filters and limits, such as the day's five with the
+   most votes. Then RSS and Atom feeds, arXiv subjects and DOI lookup.
    Medium.
 3. Rank new papers by closeness to your books and highlights, using the
    vectors that Related Passages uses. Small, and possibly the best part.
 
-**Try first:** 20 papers from the feeds you'd follow. Count how many have
-an HTML version, and compare it with the converted PDF.
+**Try first:** turn five of these papers into EPUBs from their HTML, and
+compare formulas, tables and figures with the converted PDFs.
 
-**To decide:** which feeds to start with, and whether papers belong in
-the main library or in a separate section. I'd use a separate section,
+**To decide:** whether papers belong in the main library or in a separate
+section. I'd use a separate section,
 left out of library chat unless chosen.
 
-Sources: [arXiv feeds](https://info.arxiv.org/help/rss.html),
+Sources: [Hugging Face's guide to its papers
+address](https://github.com/huggingface/skills/blob/main/skills/huggingface-papers/SKILL.md),
+[arXiv feeds](https://info.arxiv.org/help/rss.html),
 [arXiv API terms](https://info.arxiv.org/help/api/tou.html),
 [arXiv bulk access](https://info.arxiv.org/help/bulk_data.html),
 [arXiv HTML papers](https://info.arxiv.org/about/accessible_HTML.html),
