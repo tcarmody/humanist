@@ -239,7 +239,7 @@ final class LibrarySearchModel {
     /// The number of the paragraph a mark is in, as chat citations count.
     /// Marks know theirs by an id instead, which an edit can change.
     func paragraph(of mark: Annotation, in id: UUID) async -> Int? {
-        guard let index = try? openIndex(), let passages = try? await index.passages(
+        guard let index = try? await openIndex(), let passages = try? await index.passages(
             of: id, chapter: mark.chapterIdx, limit: 10_000
         ) else { return nil }
         func packed(_ text: String) -> String { text.filter { !$0.isWhitespace } }
