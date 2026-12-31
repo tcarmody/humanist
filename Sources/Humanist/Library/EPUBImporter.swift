@@ -926,17 +926,17 @@ final class EPUBImporter: ObservableObject {
     /// The fallback is deliberately visible to the user — hiding
     /// imports under Application Support would make them hard to
     /// find when the user later wants to manage the files directly.
-    private static func booksLibraryDirectory() -> URL {
+    static func booksLibraryDirectory(
+        _ subfolder: String = ConversionOutputSubfolder.books
+    ) -> URL {
         if let root = ConversionOutputResolver.currentRoot() {
-            return root.appendingPathComponent(
-                ConversionOutputSubfolder.books, isDirectory: true
-            )
+            return root.appendingPathComponent(subfolder, isDirectory: true)
         }
         let documents = FileManager.default.urls(
             for: .documentDirectory, in: .userDomainMask
         ).first ?? FileManager.default.temporaryDirectory
         return documents
             .appendingPathComponent("Humanist Library", isDirectory: true)
-            .appendingPathComponent("Books", isDirectory: true)
+            .appendingPathComponent(subfolder, isDirectory: true)
     }
 }

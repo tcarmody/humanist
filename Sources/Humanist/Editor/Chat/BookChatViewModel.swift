@@ -693,6 +693,7 @@ final class BookChatViewModel: ObservableObject {
             let topK = self.maxRetrievedParagraphs
             let rrfK = self.rrfK
             let excluded = self.excludedLibraryBookURLs
+                .union(PaperShelf.shared.leftOutOfChat)
             // Alias dictionary contributes additional anchors via
             // a paragraph-text scan across the federated sources.
             // Heavy retrieval pushed off the main actor — see the
@@ -1949,6 +1950,7 @@ final class BookChatViewModel: ObservableObject {
         let topKDefault = self.maxRetrievedParagraphs
         let rrfK = self.rrfK
         let excluded = self.excludedLibraryBookURLs
+            .union(PaperShelf.shared.leftOutOfChat)
         let maxParaChars = self.maxParagraphChars
 
         let trimmed = trimChatHistory(
@@ -2321,6 +2323,7 @@ final class BookChatViewModel: ObservableObject {
         let topKDefault = self.maxRetrievedParagraphs
         let rrfK = self.rrfK
         let excluded = self.excludedLibraryBookURLs
+            .union(PaperShelf.shared.leftOutOfChat)
         let maxParaChars = self.maxParagraphChars
 
         let trimmed = trimChatHistory(

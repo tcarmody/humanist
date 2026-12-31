@@ -359,7 +359,7 @@ final class LibraryChatViewModel: ObservableObject {
             let topK = self.maxRetrievedParagraphs
             let rrfK = self.rrfK
             let scope = self.scopedURLs
-            let excluded = self.excludedBookURLs
+            let excluded = self.leftOutURLs
             let maxParaChars = self.maxParagraphChars
             // Heavy retrieval — brute-force cosine across every
             // paragraph in every source, plus entity + alias scans
@@ -577,6 +577,13 @@ final class LibraryChatViewModel: ObservableObject {
         excludedBookTitles[url] = title
     }
 
+    /// What a question leaves out: the excluded books and, when the whole
+    /// library is asked, papers.
+    var leftOutURLs: Set<URL> {
+        scopedURLs == nil
+            ? excludedBookURLs.union(PaperShelf.shared.leftOutOfChat) : excludedBookURLs
+    }
+
     /// Drop every exclusion. Surfaced as the "Clear" button next
     /// to the exclusion banner in the chat pane.
     func clearExclusions() {
@@ -607,7 +614,7 @@ final class LibraryChatViewModel: ObservableObject {
             streamTask = nil
         }
         let entries = library?.entries ?? []
-        let excluded = excludedBookURLs
+        let excluded = leftOutURLs
         let names = index.names(in: question)
 
         /// The best passages in these books, or in all.
@@ -781,7 +788,7 @@ final class LibraryChatViewModel: ObservableObject {
         let topKDefault = self.maxRetrievedParagraphs
         let rrfK = self.rrfK
         let scope = self.scopedURLs
-        let excluded = self.excludedBookURLs
+        let excluded = self.leftOutURLs
         let maxParaChars = self.maxParagraphChars
 
         let trimmed = trimChatHistory(
@@ -1226,7 +1233,7 @@ final class LibraryChatViewModel: ObservableObject {
         let topKDefault = self.maxRetrievedParagraphs
         let rrfK = self.rrfK
         let scope = self.scopedURLs
-        let excluded = self.excludedBookURLs
+        let excluded = self.leftOutURLs
         let maxParaChars = self.maxParagraphChars
 
         var accumulatedHits: [LibraryEmbeddingIndex.Hit] = initialHits

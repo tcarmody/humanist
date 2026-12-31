@@ -123,7 +123,8 @@ names both; being on both is a good sign it's worth reading.
 **What you'd see**
 
 - A Feeds section in the library's sidebar, with Hugging Face Papers and
-  DAIR.AI's weekly list ready to switch on. Later: paste any feed's address, or pick an arXiv subject.
+  DAIR.AI's weekly list ready to switch on. Later: paste any feed's
+  address, or pick an arXiv subject.
 - Each feed has a filter (words, authors, and votes where the feed has
   them) and one of two modes: *Show me the list*, where you pick the
   papers to add, or *Add automatically*.
@@ -183,20 +184,18 @@ citations.
 
 **Stages**
 
-1. Hugging Face Papers and DAIR.AI's weekly list in list mode, using
-   arXiv's HTML or else the PDF, indexed on arrival. Medium.
-2. Automatic mode with filters and limits, such as all of
-   DAIR.AI's ten a week, or Hugging Face's five with the most votes. Then RSS and Atom feeds, arXiv subjects and DOI lookup.
-   Medium.
+1. ✅ Built 2026-12-31. Hugging Face Papers and DAIR.AI's weekly list in
+   list mode, using arXiv's HTML or else the PDF, indexed on arrival.
+   Papers have their own section and are left out of library chat unless
+   included. Differences from the plan above: the lists are in a window
+   of their own (*Find Papers*), and a paper without HTML is kept as a
+   PDF, not converted, because conversion loses formulas. *Convert to
+   EPUB* still works on it.
+2. Automatic mode with filters and limits, such as all of DAIR.AI's ten
+   a week, or Hugging Face's five with the most votes. Then RSS and Atom
+   feeds, arXiv subjects and DOI lookup. Medium.
 3. Rank new papers by closeness to your books and highlights, using the
    vectors that Related Passages uses. Small, and possibly the best part.
-
-**Try first:** turn five of these papers into EPUBs from their HTML, and
-compare formulas, tables and figures with the converted PDFs.
-
-**To decide:** whether papers belong in the main library or in a separate
-section. I'd use a separate section, left out of library chat unless
-chosen.
 
 Sources: [Hugging Face's guide to its papers
 address](https://github.com/huggingface/skills/blob/main/skills/huggingface-papers/SKILL.md),

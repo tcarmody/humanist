@@ -6,8 +6,8 @@ import Foundation
 ///   every version of Humanist reads.
 /// - `MarkHistory/<key>.json`: the same marks with their `MarkHistory`.
 /// - `ReadingPositions/<key>.json`
-/// - `ReadingStatus/<book>.json` and `SmartCollections/<id>.json`: see
-///   `SharedRecord`.
+/// - `ReadingStatus/<book>.json`, `SmartCollections/<id>.json` and
+///   `Papers/<book>.json`: see `SharedRecord`.
 ///
 /// A file that can't be read is never written over, and one that is
 /// damaged is moved aside, not replaced.
@@ -44,6 +44,7 @@ final class ReadingStore: Sendable {
         case positions = "ReadingPositions"
         case statuses = "ReadingStatus"
         case smartCollections = "SmartCollections"
+        case papers = "Papers"
     }
 
     func fileURL(_ folder: Folder, _ key: String) -> URL {
@@ -55,7 +56,7 @@ final class ReadingStore: Sendable {
     }
 
     /// Everything that has a file: books with a mark or a position, books
-    /// with a status, and smart collections.
+    /// with a status, smart collections and papers.
     func keys() -> Set<String> { keys(in: Folder.allCases) }
 
     /// Every book that has, or had, a mark.
@@ -218,7 +219,7 @@ final class ReadingStore: Sendable {
         }
     }
 
-    // MARK: - Statuses and smart collections
+    // MARK: - Statuses, smart collections and papers
 
     func records<T: SharedRecord>(_ type: T.Type) -> [T] {
         keys(in: [T.folder]).compactMap { record(type, for: $0) }

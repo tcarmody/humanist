@@ -45,6 +45,7 @@ struct HumanistApp: App {
         OpenRouter.library = lib
         ReadingSync.shared.start()
         LibraryShelves.shared.follow(lib)
+        PaperShelf.shared.follow(lib)
 
         // Reap in-flight conversion claims that out-lived their Mac
         // (force-quit, crash, OS reboot, power loss). The release
@@ -225,6 +226,14 @@ struct HumanistApp: App {
                 .humanistChrome()
         }
         .defaultSize(width: 760, height: 640)
+        .commandsRemoved()
+
+        Window(PapersWindowView.title, id: PapersWindowView.windowID) {
+            PapersWindowView()
+                .environmentObject(library)
+                .humanistChrome()
+        }
+        .defaultSize(width: 860, height: 720)
         .commandsRemoved()
 
         Window(WritingWindowView.title, id: WritingWindowView.windowID) {
@@ -899,6 +908,7 @@ struct ShowWindowCommands: Commands {
             ShowQueueButton()
             ShowReaderButton()
             ShowNotesButton()
+            FindPapersButton()
             ShowWritingButton()
             Divider()
         }
@@ -1025,6 +1035,16 @@ private struct ShowNotesButton: View {
             NSApp.activate(ignoringOtherApps: true)
         }
         .keyboardShortcut("6", modifiers: .command)
+    }
+}
+
+private struct FindPapersButton: View {
+    @Environment(\.openWindow) private var openWindow
+    var body: some View {
+        Button(PapersWindowView.title) {
+            openWindow(id: PapersWindowView.windowID)
+            NSApp.activate(ignoringOtherApps: true)
+        }
     }
 }
 
