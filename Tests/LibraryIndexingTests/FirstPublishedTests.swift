@@ -68,6 +68,28 @@ final class FirstPublishedTests: XCTestCase {
         ), 1986)
     }
 
+    func test_aNoteOnTheAuthorAndTheCopyrightActAreNotTheBooks() {
+        XCTAssertEqual(year(
+            "<p>His first published novel came out in 1988.</p>", "<p>©1994 TSR, Inc.</p>"
+        ), 1994)
+        XCTAssertEqual(year(
+            "<p>Logos are trademarks of Wizards. ©2007 Wizards.</p>", "<p>©2002 Wizards</p>"
+        ), 2002)
+        XCTAssertEqual(year("""
+            <p>Copyright © Ann Smith 2010. Identified as the author in accordance with
+            the Copyright, Designs and Patents Act 1988.</p><p>All rights reserved</p>
+            """), 2010)
+    }
+
+    func test_theBooksOwnCopyrightAfterTheThanks() {
+        XCTAssertEqual(year("""
+            <p>Grateful acknowledgment is made for permission to reprint:</p>
+            <p>“A Dream” from Poems by Ann Smith. Copyright © 1943 by Ann Smith. Reprinted by permission.</p>
+            <p>Copyright © 1973 by Robert Bly</p>
+            <p>CARE. Copyright © 1992 by Ann Smith. All rights reserved</p>
+            """, authors: ["Smith"]), 1992)
+    }
+
     func test_otherPagesHaveNoYear() {
         XCTAssertNil(year("<p>First Baptist Church of Providence in 1638</p>"))
         XCTAssertNil(year("<p>First Deposition (12 April 1633)</p>"))

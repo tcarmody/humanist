@@ -125,11 +125,17 @@ public enum FirstPublished {
             var years: [Int] = []
             var hasCopyright = false
             var isAboutOthers = false
-            for line in lines where !isAboutOthers {
+            for line in lines {
                 if has(FirstPublished.gutenberg, line) { continue }
+                let namesAuthor = authors.contains {
+                    $0.count > 2 && line.localizedCaseInsensitiveContains($0)
+                }
+                // The book's own copyright may still come after the thanks.
+                if isAboutOthers, !years.isEmpty || !namesAuthor
+                    || has(FirstPublished.reprinted, line) { continue }
                 // What follows these words is about the works of others.
                 let thanks = start(of: FirstPublished.thanks, in: line)
-                isAboutOthers = thanks != nil
+                isAboutOthers = isAboutOthers || thanks != nil
                 let line = String(line[..<(thanks ?? start(of: FirstPublished.otherWorks, in: line)
                     ?? line.endIndex)])
                 years += FirstPublished.matches(of: FirstPublished.firstPublished, in: line)
@@ -140,9 +146,7 @@ public enum FirstPublished {
                 // The first is the book's. Later ones may be for a poem or
                 // a picture in it.
                 if !hasCopyright || has(FirstPublished.originalPublisher, line)
-                    || authors.contains(where: {
-                        $0.count > 2 && line.localizedCaseInsensitiveContains($0)
-                    }) {
+                    || namesAuthor {
                     years += own
                 }
                 hasCopyright = true
@@ -177,22 +181,23 @@ public enum FirstPublished {
         #"\bISBN\b"#,
         #"\blibrary of congress\b|\bcatalogu?ing.in.publication\b|\bcatalogue record\b"#,
         #"\bprinted (?:and bound )?in\b"#,
+        #"(?:^|\n)\s*(?:©|\(c\)|copyright\b).{0,60}?(?:1[89]|20)\d\d\b"#,
     ]
 
     private static func pattern(_ text: String) -> NSRegularExpression {
         try! NSRegularExpression(pattern: text, options: .caseInsensitive)
     }
 
-    /// A year, but not one of a life ("1882-1941"), a decade or part of a
-    /// number.
+    /// A year, but not one of a life ("1882-1941"), a decade, a copyright
+    /// act or part of a number.
     private static let anyYear = try! NSRegularExpression(
-        pattern: #"(?<![\dA-BD-Zabd-z\-–—./])(?:1[4-9]|20)\d\d(?!\d|\.\d|['’]?s\b|\s?[\-–—]\s?(?:\d|\)|\.|,|$))"#
+        pattern: #"(?<![\dA-BD-Zabd-z\-–—./])(?<!\bAct )(?<!\bAct of )(?:1[4-9]|20)\d\d(?!\d|\.\d|['’]?s\b|\s?[\-–—]\s?(?:\d|\)|\.|,|$))"#
     )
 
     /// "First published in Great Britain in 1962", "First Vintage Books
-    /// edition, 1990".
+    /// edition, 1990", but not "his first published novel".
     private static let firstPublished = pattern(
-        #"\b(?:(?:first|originally|original)\b(?:\s+\S+){0,5}?\s+(?:published|publication|edition|printing|printed|issued)\b|erstmals\b|erstausgabe\b|originalausgabe\b|première édition\b|publié\b).{0,120}"#
+        #"\b(?:(?:first|originally|original)\b(?:\s+\S+){0,5}?\s+(?:published|publication|edition|printing|printed|issued)\b(?! (?:novel|book|work|story|poem|article|essay)s?\b)|erstmals\b|erstausgabe\b|originalausgabe\b|première édition\b|publié\b).{0,120}"#
     )
 
     /// "© 1975, 1995 by".
@@ -203,6 +208,8 @@ public enum FirstPublished {
 
     /// After these come the permissions for what is quoted.
     private static let thanks = pattern(#"\bgrateful(?:ly)?\b"#)
+
+    private static let reprinted = pattern(#"\breprint|\bused by permission\b"#)
 
     private static let otherWorks = pattern(
         #"\b(?:excerpts?|extracts?|texts?|selections?|quotations?|lines) from\b(?! this\b)|\bappeared (?:in|as)\b"#
