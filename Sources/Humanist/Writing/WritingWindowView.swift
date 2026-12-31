@@ -7,7 +7,7 @@ struct WritingWindowView: View {
     static let windowID = "writing"
     static let title = "Writing"
 
-    @State private var desk = WritingDesk.shared
+    private let desk: WritingDesk
     @SceneStorage("writing.project") private var storedProject = ""
     @State private var selected: UUID?
     @State private var collapsed: Set<UUID> = []
@@ -20,6 +20,11 @@ struct WritingWindowView: View {
     @Environment(\.undoManager) private var undo
 
     private var project: WritingProject? { desk.project(desk.openID) }
+
+    init(desk: WritingDesk = .shared, selected: UUID? = nil) {
+        self.desk = desk
+        _selected = State(initialValue: selected)
+    }
 
     var body: some View {
         NavigationSplitView {
@@ -37,9 +42,11 @@ struct WritingWindowView: View {
         .toolbar { toolbar }
         .onAppear { desk.open(desk.openID ?? UUID(uuidString: storedProject)) }
         .sheet(item: $importing) { file in
-            ImportDraftSheet(file: file, project: project, section: selected) { open($0) }
+            ImportDraftSheet(desk: desk, file: file, project: project, section: selected) {
+                open($0)
+            }
         }
-        .sheet(item: $exporting) { ExportDraftSheet(request: $0) }
+        .sheet(item: $exporting) { ExportDraftSheet(desk: desk, request: $0) }
         .alert(
             "Something Went Wrong", isPresented: Binding(
                 get: { desk.failure != nil }, set: { if !$0 { desk.failure = nil } }

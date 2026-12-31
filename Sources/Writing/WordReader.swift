@@ -47,7 +47,10 @@ public struct WordReader {
     private var leftOut = LeftOut()
 
     public static func read(_ url: URL) throws -> Draft {
-        guard let archive = try? Archive(url: url, accessMode: .read) else {
+        let archive: Archive
+        do {
+            archive = try Archive(url: url, accessMode: .read)
+        } catch {
             throw Failure.notWord
         }
         return try read { path in

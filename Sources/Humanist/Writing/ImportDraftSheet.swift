@@ -22,6 +22,7 @@ struct DraftFile: Identifiable {
 
 /// Decides how a Word file becomes an outline.
 struct ImportDraftSheet: View {
+    let desk: WritingDesk
     let file: DraftFile
     let project: WritingProject?
     let section: UUID?
@@ -30,7 +31,6 @@ struct ImportDraftSheet: View {
 
     private enum Destination: Hashable { case newProject, project, section }
 
-    private let desk = WritingDesk.shared
     @State private var destination: Destination
     /// Nil for the whole file.
     @State private var part: UUID?
@@ -42,9 +42,10 @@ struct ImportDraftSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     init(
-        file: DraftFile, project: WritingProject?, section: UUID?,
+        desk: WritingDesk, file: DraftFile, project: WritingProject?, section: UUID?,
         onDone: @escaping (UUID) -> Void
     ) {
+        self.desk = desk
         self.file = file
         self.project = project
         self.section = section

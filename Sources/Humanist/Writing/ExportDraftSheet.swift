@@ -10,14 +10,15 @@ struct ExportDraftSheet: View {
         let section: UUID?
     }
 
+    let desk: WritingDesk
     let request: Request
-    private let desk = WritingDesk.shared
     @State private var wholeProject: Bool
     @State private var unwritten = WritingProject.Unwritten.titleAndSynopsis
     @State private var failure: String?
     @Environment(\.dismiss) private var dismiss
 
-    init(request: Request) {
+    init(desk: WritingDesk, request: Request) {
+        self.desk = desk
         self.request = request
         _wholeProject = State(initialValue: request.section == nil)
     }
