@@ -936,10 +936,13 @@ final class LibraryChatViewModel: ObservableObject {
                         isError: isError
                     ))
                 }
+                iteration += 1
+                if iteration == maxIterations {
+                    resultBlocks.append(.text(LibraryChatTools.lastRound, cacheControl: nil))
+                }
                 apiMessages.append(Message(
                     role: .user, content: .blocks(resultBlocks)
                 ))
-                iteration += 1
             }
         } catch is CancellationError {
             toolStatus = nil
@@ -1165,7 +1168,7 @@ final class LibraryChatViewModel: ObservableObject {
         guard let idx = messages.firstIndex(where: { $0.id == id }) else {
             return
         }
-        let raw = messages[idx].text
+        let raw = LibraryChatTools.finished(messages[idx].text)
         let bookByIndex = registry.bookByIndex
         var chapterValid: Set<String> = []
         var paraValid: Set<String> = []
@@ -1266,7 +1269,7 @@ final class LibraryChatViewModel: ObservableObject {
                 let stream = ollama.chatAgenticStream(
                     model: ollamaModel,
                     messages: convo,
-                    tools: maxIterations > 0 ? toolDescriptors : []
+                    tools: iteration < maxIterations ? toolDescriptors : []
                 )
                 for try await event in stream {
                     try Task.checkCancellation()
@@ -1365,6 +1368,9 @@ final class LibraryChatViewModel: ObservableObject {
                 }
 
                 iteration += 1
+                if iteration == maxIterations {
+                    convo.append(.user(LibraryChatTools.lastRound))
+                }
             }
         } catch is CancellationError {
             toolStatus = nil
@@ -1422,7 +1428,7 @@ final class LibraryChatViewModel: ObservableObject {
         guard let idx = messages.firstIndex(where: { $0.id == id }) else {
             return
         }
-        let raw = messages[idx].text
+        let raw = LibraryChatTools.finished(messages[idx].text)
         let cited = parseCitations(in: raw, allowedHits: allowedHits)
         messages[idx].text = cited.cleaned
         messages[idx].citations = cited.citations

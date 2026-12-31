@@ -182,6 +182,9 @@ extension LibraryChatTools {
             \(names.joined(separator: "\n"))
 
             \(lines.joined(separator: "\n"))
+
+            Whenever you mention one of these, put its label after it exactly as \
+            given, such as \(lines[0].prefix { $0 != "]" })]. The user sees a link.
             """, hits)
     }
 
