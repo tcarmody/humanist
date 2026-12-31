@@ -30,7 +30,7 @@ All annotations are keyed by the EPUB's content hash and stored at `Application 
 - **Highlights** (⌃⌘H) — in yellow, green, blue, pink or purple. The *Highlight Color* menu in the toolbar sets the color for new ones, in both readers. Restored on chapter reload via persisted text + char-offsets (text match first, offsets second — minor edits to the book don't strand the highlight).
 - **Passages** — a highlight with a note attached. Underlined accent. Persists the note alongside.
 - **Annotations sidebar** — per-chapter rows with kind icon, preview text, jump-to action. Right-click any row to add or edit its note, change its color, or delete it.
-- **Right-click on selected text** — the WKWebView context menu adds *Highlight / Highlight Color / Add Note… / Copy with Citation* above the system items. *Add Note…* creates the highlight + opens the editor in one gesture.
+- **Right-click on selected text** — the WKWebView context menu adds *Highlight / Highlight Color / Add Note… / Copy with Citation / Find Related Passages* above the system items. *Add Note…* creates the highlight + opens the editor in one gesture.
 - **Right-click on a highlight** — change its color, edit its note, or remove it.
 
 ## Links and notes
@@ -46,6 +46,14 @@ All annotations are keyed by the EPUB's content hash and stored at `Application 
 - **⌘G** and **⇧⌘G** go to the next and previous match, across chapters.
 - Capitals, accents and curly quotes don't matter.
 - **Esc** closes the find bar. *Back* returns to where you started.
+
+## Related passages
+
+Select a paragraph and press ⌥⌘R, or right-click it and choose *Find Related Passages*. A list on the right shows where your other books discuss the same thing, closest first and at most two passages a book. Click one to open that book there. ⌥⌘R with nothing selected shows or hides the list.
+
+- Books are compared by meaning, with the index that library chat uses. Build it in the Library window first. No chat model is called.
+- Other copies of the book you are reading, and passages with the same words, are left out.
+- If you indexed your books with Ollama, Ollama must be running.
 
 ## Copy with citation
 

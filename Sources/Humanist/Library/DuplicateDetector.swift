@@ -375,7 +375,7 @@ enum DuplicateDetector {
     /// strips diacritics, drops leading year-like prefixes
     /// (`"1972 Anti-Oedipus"` → `"anti-oedipus"`), strips
     /// punctuation, collapses whitespace.
-    static func normalizeTitle(_ s: String) -> String {
+    nonisolated static func normalizeTitle(_ s: String) -> String {
         var t = (s.applyingTransform(.stripDiacritics, reverse: false) ?? s).lowercased()
         // Drop leading 4-digit year + delimiter.
         if let m = t.range(of: "^\\d{4}\\s*[-–—:]?\\s*",
@@ -392,7 +392,7 @@ enum DuplicateDetector {
             .joined(separator: " ")
     }
 
-    static func normalizeAuthor(_ s: String) -> String {
+    nonisolated static func normalizeAuthor(_ s: String) -> String {
         // Slightly more aggressive than title — strip leading
         // initials, drop comma-separated last-name-first
         // reordering. "Lacan, Jacques" and "Jacques Lacan" should
