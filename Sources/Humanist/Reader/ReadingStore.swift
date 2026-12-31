@@ -6,6 +6,8 @@ import Foundation
 ///   every version of Humanist reads.
 /// - `MarkHistory/<key>.json`: the same marks with their `MarkHistory`.
 /// - `ReadingPositions/<key>.json`
+/// - `ReadingStatus/<book>.json` and `SmartCollections/<id>.json`: see
+///   `SharedRecord`.
 ///
 /// A file that can't be read is never written over, and one that is
 /// damaged is moved aside, not replaced.
@@ -40,6 +42,8 @@ final class ReadingStore: Sendable {
         case marks = "Annotations"
         case history = "MarkHistory"
         case positions = "ReadingPositions"
+        case statuses = "ReadingStatus"
+        case smartCollections = "SmartCollections"
     }
 
     func fileURL(_ folder: Folder, _ key: String) -> URL {
@@ -50,11 +54,14 @@ final class ReadingStore: Sendable {
         return url.appendingPathComponent(key).appendingPathExtension("json")
     }
 
-    /// Every book with a mark or a position.
+    /// Everything that has a file: books with a mark or a position, books
+    /// with a status, and smart collections.
     func keys() -> Set<String> { keys(in: Folder.allCases) }
 
     /// Every book that has, or had, a mark.
     func keysWithMarks() -> Set<String> { keys(in: [.marks, .history]) }
+
+    func keysWithPositions() -> Set<String> { keys(in: [.positions]) }
 
     private func keys(in folders: [Folder]) -> Set<String> {
         Set(folders.flatMap { folder in
@@ -211,6 +218,62 @@ final class ReadingStore: Sendable {
         }
     }
 
+    // MARK: - Statuses and smart collections
+
+    func records<T: SharedRecord>(_ type: T.Type) -> [T] {
+        keys(in: [T.folder]).compactMap { record(type, for: $0) }
+    }
+
+    func record<T: SharedRecord>(_ type: T.Type, for key: String) -> T? {
+        lock.withLock { stored(type, key) }
+    }
+
+    /// Record the user's choice. Returns false if it couldn't be saved.
+    @discardableResult
+    func save<T: SharedRecord>(_ record: T) -> Bool {
+        lock.withLock {
+            var record = record
+            if let stored = stored(T.self, record.key) {
+                record.updatedAt = max(
+                    record.updatedAt, stored.updatedAt.addingTimeInterval(1)
+                )
+            }
+            return write(record)
+        }
+    }
+
+    /// Take in another copy. The latest one wins. Returns whether it was
+    /// the other one.
+    @discardableResult
+    func merge<T: SharedRecord>(_ other: T) -> Bool {
+        lock.withLock {
+            if let stored = stored(T.self, other.key), !other.isLater(than: stored) {
+                return false
+            }
+            return write(other)
+        }
+    }
+
+    private func stored<T: SharedRecord>(_ type: T.Type, _ key: String) -> T? {
+        guard case .value(let record) = ReadingFile.read(
+            type, at: fileURL(T.folder, key)
+        ) else { return nil }
+        return record
+    }
+
+    private func write<T: SharedRecord>(_ record: T) -> Bool {
+        do {
+            try ReadingFile.write(record, to: fileURL(T.folder, record.key))
+            return true
+        } catch {
+            NSLog(
+                "Humanist: %@ not saved for %@: %@", T.folder.rawValue,
+                record.key, error.localizedDescription
+            )
+            return false
+        }
+    }
+
     // MARK: - Books that changed key
 
     /// Take in what was stored under a book's earlier key. The earlier
@@ -223,6 +286,29 @@ final class ReadingStore: Sendable {
         if let old = position(for: oldKey) {
             mergePosition(old, for: key)
         }
+    }
+}
+
+/// Something the user chose that is the same on all their Macs. The latest
+/// choice wins as a whole.
+protocol SharedRecord: Codable, Equatable, Sendable {
+    static var folder: ReadingStore.Folder { get }
+    var key: String { get }
+    var updatedAt: Date { get set }
+}
+
+extension SharedRecord {
+    /// Two Macs always agree on which of two records is later.
+    func isLater(than other: Self) -> Bool {
+        let a = updatedAt.wholeSeconds, b = other.updatedAt.wholeSeconds
+        return a == b ? contents.lexicographicallyPrecedes(other.contents) : a > b
+    }
+
+    private var contents: Data {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = .sortedKeys
+        return (try? encoder.encode(self)) ?? Data()
     }
 }
 

@@ -257,6 +257,7 @@ struct PDFViewerView: View {
             .keyboardShortcut("h", modifiers: [.command, .control])
             .disabled(!model.isReady)
             HighlightColorMenu(selection: $highlightColor)
+            ReadingStatusMenu(url: model.url)
             Button { model.toggleBookmark() } label: {
                 Label(
                     model.isPageBookmarked ? "Remove Bookmark" : "Bookmark Page",

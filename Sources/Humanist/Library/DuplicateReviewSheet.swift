@@ -140,6 +140,16 @@ final class DuplicateReviewModel: ObservableObject {
                 ))
             }
         }
+        // The copy that stays was read if any of them was.
+        let shelves = LibraryShelves.shared
+        for (canonical, copies) in Dictionary(grouping: actions, by: \.canonicalID) {
+            let own = shelves.status(of: canonical)
+            let all = [own] + copies.map { shelves.status(of: $0.entryID) }
+            // The cases go from not started to finished.
+            if let furthest = ReadingStatus.allCases.last(where: all.contains), furthest != own {
+                shelves.setStatus(furthest, for: [canonical])
+            }
+        }
         phase = .applying(completed: 0, total: actions.count)
 
         library.beginBulkUpdate()

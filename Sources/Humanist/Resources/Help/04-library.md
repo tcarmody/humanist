@@ -44,6 +44,22 @@ Durable named groupings ("Foucault corpus", "for the chapter on biopolitics"). S
 
 One click in the sidebar header refreshes from existing metadata. The Classify button (`wand.and.stars`) runs the genre classifier on books without a genre stamp.
 
+## Reading status
+
+Every book is *Not Started*, *Want to Read*, *Reading* or *Finished*. Right-click one or more books → **Reading Status**, or use the button in the reader's toolbar. The sidebar lists the books you are reading, want to read and have finished.
+
+Humanist moves a book to *Reading* by itself when you read on in it. A finished book stays finished, so looking something up in it changes nothing.
+
+## Smart collections
+
+A smart collection fills itself with every book that meets its conditions, such as *Reading status is Not Started*, *Genre is Philosophy* and *First published before 1950*. Choose **+ → New Smart Collection…** at the top of the sidebar. Right-click a smart collection to edit it, delete it, or chat with its books. Deleting it never touches the books.
+
+- **Conditions** can be about reading status, genre, the year of first publication, author, title, language, kind (print, digital, PDF…) and when a book was added. A book has to meet all of them, or any, as you choose.
+- **The year** comes from each book's copyright page, and otherwise from the date in the EPUB, which is often that of the e-book. An old work whose edition only names its own date therefore counts as new. The first smart collection about years reads every book once, which takes a while.
+- **Genres** have to be there first: the wand button above the collections adds them.
+
+Reading statuses and smart collections are shared between Macs, as marks are.
+
 ## Bulk operations
 
 - **Bulk find/replace** — across selected books, via `BulkEditor` over the EPUBs' XHTML resources.
@@ -58,7 +74,7 @@ Re-runs the OCR pipeline with the launcher's current toggles and overwrites the 
 
 ## Reading column
 
-Alongside title / language / added / last-opened, every row carries a Reading-progress cell sourced from the reader's per-book `ReadingPositionStore`: *Not started* / *Started* / *Ch. N · 2 d ago*. Updates in real time as the reader scrolls.
+Alongside title / language / added / last-opened, every row carries a Reading-progress cell sourced from the reader's per-book `ReadingPositionStore`: *Not started* / *Started* / *Ch. N · 2 d ago*, or *Want to Read* and *Finished* if that is its status. Updates in real time as the reader scrolls.
 
 ## Notes and highlights
 

@@ -665,6 +665,8 @@ struct ReaderView: View {
             .help("Export highlights, notes, and bookmarks as Markdown")
             .disabled(vm.annotations.isEmpty)
 
+            ReadingStatusMenu(url: vm.epubURL)
+
             Button {
                 vm.isPaginated.toggle()
             } label: {

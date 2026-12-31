@@ -39,7 +39,10 @@ public enum EPUBTextReader {
         return try data(at: package.opfPathRelativeToRoot, in: archive)
     }
 
-    public static func contents(epubURL: URL) throws -> Contents {
+    /// Chapters over `limit` bytes are left out, with no `xhtml`.
+    public static func contents(
+        epubURL: URL, chaptersUpTo limit: Int = .max
+    ) throws -> Contents {
         let archive = try Archive(url: epubURL, accessMode: .read)
         // The archive looks through its whole list for each path, which takes
         // many seconds in a book of thousands of files.
@@ -59,7 +62,10 @@ public enum EPUBTextReader {
                 URL(fileURLWithPath: "/" + joined).standardizedFileURL.path.dropFirst()
             )
         }
-        func text(at path: String) -> String? {
+        func text(at path: String, upTo limit: Int = .max) -> String? {
+            if limit < .max, let entry = entries[path], entry.uncompressedSize > limit {
+                return nil
+            }
             guard let bytes = try? data(at: path) else { return nil }
             return String(data: bytes, encoding: .utf8)
                 ?? String(data: bytes, encoding: .utf16)
@@ -70,7 +76,7 @@ public enum EPUBTextReader {
                 guard let item = package.manifestById[id] else { return ("", nil) }
                 let path = path(of: item)
                 let isText = item.mediaType.lowercased().contains("html")
-                return (path, isText ? text(at: path) : nil)
+                return (path, isText ? text(at: path, upTo: limit) : nil)
             },
             navigation: package.manifestById.values.filter {
                 $0.mediaType == "application/x-dtbncx+xml"
