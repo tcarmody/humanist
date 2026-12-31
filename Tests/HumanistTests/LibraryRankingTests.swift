@@ -131,6 +131,15 @@ final class LibraryRankingTests: XCTestCase {
             "Copyright © 1970 by Hannah Arendt. All rights reserved. Printed in the United States.",
             "Also by Hannah Arendt: The Origins of Totalitarianism, Between Past and Future",
             "The Origins of Totalitarianism Eichmann in Jerusalem Between Past and Future Men in Dark Times Crises of the Republic",
+            "McLuhan, M. 1967. The Medium Is the Message. New York: Bantam.",
+            "Lee, Dwight E., ed. The Outbreak of the First World War: Causes and Responsibilities. Lexington, Mass., 1970, 1975.",
+            "9. Walter Benjamin, ‘The Work of Art in an Age of Mechanical Reproduction’ in Illuminations (London, 1968).",
+            "William James, “The Continuity of Experience,” in The Writings of William James, 296.",
+            "1. The Decline and Fall of the Roman Empire, vol. 1, chap. 4.",
+            "13. On the concept of the aura, see Miriam Bratu Hansen, \"Benjamin's Aura,\"",
+            "Hannah Arendt: the last interview and other conversations / Hannah Arendt.",
+            "THE WILL TO BELIEVE AND HUMAN IMMORTALITY, William James. (0-486-20291-7)",
+            "*** END OF THIS PROJECT GUTENBERG EBOOK THE DECLINE AND FALL OF THE ROMAN EMPIRE ***",
         ] {
             XCTAssertTrue(PassageKind.isListOfSources(text), text)
         }
@@ -143,6 +152,10 @@ final class LibraryRankingTests: XCTestCase {
             "See Quentin Skinner, Liberty before Liberalism (Cambridge: Cambridge University Press, 1998), who argues that this view was already common, and that it is mistaken to trace it to Hobbes.",
             "Darwin, Charles, was the fifth child of a wealthy doctor; he had been sent to Edinburgh in 1825.",
             "Among the guests were Virginia Woolf, Leonard Woolf, Clive Bell, Lytton Strachey and Maynard Keynes, who had arrived late.",
+            "28. Similarly, Walter Benjamin describes the aura of the work of art as a “unique phenomenon of distance,” in “The Work of Art in the Age of Mechanical Reproduction,” Illuminations (New York: Schocken, 1969), 222.",
+            "THE MEMORY OF THESE SERVICES WAS SOON LOST, AND THE SENATE FORGOT THAT IT HAD ONCE FEARED THE LEGIONS OF THE NORTH.",
+            "Paris, July 1789. Crowds gathered in the gardens of the palace, and by evening the first barricades stood near the river.",
+            "“Shall I compare thee to a summer's day? / Thou art more lovely and more temperate.” The comparison fails at once.",
         ] {
             XCTAssertFalse(PassageKind.isListOfSources(text), text)
         }

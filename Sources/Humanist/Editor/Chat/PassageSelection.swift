@@ -78,25 +78,34 @@ struct PassagePrint {
 }
 
 enum PassageKind {
-    /// Whether a passage only lists books and articles, as bibliographies,
-    /// "also by" pages and copyright pages do. A note that discusses its
-    /// sources is not such a list.
+    /// Whether a passage only names books and articles, as bibliographies,
+    /// bare citations, "also by" pages and copyright pages do. A note that
+    /// says something about its sources is not such a list.
     static func isListOfSources(_ text: String) -> Bool {
-        if matches(text, legal) { return true }
-        if matches(text, alsoBy) { return true }
-        let words = text.split { !$0.isLetter && $0 != "'" && $0 != "’" }
+        if text.count < 3_000, matches(text, legal) || matches(text, alsoBy) { return true }
+        // In a title "Is" is a capital, and in a sentence it rarely is. Text
+        // all in capitals tells nothing either way.
+        let hasCase = text.contains(where: \.isLowercase)
+        let words = (hasCase ? text : text.lowercased())
+            .split { !$0.isLetter && $0 != "'" && $0 != "’" }
         guard words.count >= 5 else { return false }
-        let telling = words.filter { sentenceWords.contains($0.lowercased()) }.count
-        guard Double(telling) < 0.06 * Double(words.count) else { return false }
+        let telling = words.filter { sentenceWords.contains(String($0)) }.count
+        guard Double(telling) < 0.06 * Double(words.count),
+              !words.contains(where: { reportingWords.contains(String($0)) })
+        else { return false }
 
-        if matches(text, year) {
-            if matches(text, imprint) { return true }
-            if matches(text, authorFirst), matches(text, sourceWord) { return true }
+        if matches(text, year), matches(text, imprint)
+            || matches(text, authorFirst) && matches(text, sourceWord) { return true }
+        let long = words.filter { $0.count >= 4 }
+        let capitals = Double(long.filter { $0.first?.isUppercase ?? false }.count)
+            / Double(max(long.count, 1))
+        if text.count < 300 {
+            if matches(text, catalogLine) || matches(text, seeNote) { return true }
+            if capitals >= 0.5, matches(text, locator) { return true }
+            if capitals >= 0.8, long.count >= 4, matches(text, numbered) { return true }
         }
         // Titles one after another, without dates.
-        let long = words.filter { $0.count >= 4 }
-        let capital = long.filter { $0.first?.isUppercase ?? false }.count
-        return long.count >= 8 && Double(capital) >= 0.8 * Double(long.count)
+        return long.count >= 8 && capitals >= 0.8
     }
 
     private static func matches(_ text: String, _ pattern: NSRegularExpression) -> Bool {
@@ -111,7 +120,8 @@ enum PassageKind {
     }
 
     private static let legal = regex(
-        #"\ball rights reserved\b|\bcataloging.in.publication\b|\bISBN(-1[03])?:?\s*[\d-]{9,}"#,
+        #"\ball rights reserved\b|\bcataloging.in.publication\b|\bISBN(-1[03])?:?\s*[\d-]{9,}"#
+            + #"|\b\d-\d{2,7}-\d{2,7}-[\dX]\b|\bp\. ?cm\b|\bend of (the|this) project gutenberg\b"#,
         .caseInsensitive
     )
     private static let alsoBy = regex(
@@ -119,25 +129,44 @@ enum PassageKind {
         .caseInsensitive
     )
     private static let year = regex(#"\b(1[4-9]|20)\d\d[a-z]?\b"#)
-    /// "New York: Harcourt, 1951" and "(Cambridge University Press, 1998)".
+    /// "New York: Harcourt, 1951", "(Cambridge University Press, 1998)" and
+    /// "(London, 1968)".
     private static let imprint = regex(
         #"\p{Lu}[\p{L}. ]+(, [\p{L}. ]+)?: ?\p{Lu}[^:;()]{1,60}, ?\[?(1[4-9]|20)\d\d"#
             + #"|\b(Press|Verlag|Publishers?|Books|Éditions|Editions), ?(1[4-9]|20)\d\d"#
+            + #"|\(\p{Lu}[^()]{1,60}, ?(1[4-9]|20)\d\d\)"#
     )
     /// "Arendt, Hannah." or the dash that stands for the same author again.
     private static let authorFirst = regex(
         #"^\W*(\d+\W+)?(\p{Lu}[\p{L}'’-]+( \p{Lu}[\p{L}'’-]+)?, ?\p{Lu}[\p{L}.]*|[—–_-]{2,}|—[.,])"#
     )
     private static let sourceWord = regex(
-        #"\b(eds?|trans|vols?|no|pp?|rev|repr|Press|Journal|Review|Quarterly|Verlag|Books|University|doi|https?)\b|[“"‘].+[”"’]|\d+[–-]\d+|\d{4}[a-z]?\)?\.?\s*$"#
+        #"\b(eds?|trans|vols?|no|pp?|rev|repr|Press|Journal|Review|Quarterly|Verlag|Books|University|doi|https?)\b|[“"‘].+[”"’]|\d+[–-]\d+|\d{4}[a-z]?\)?\.?\s*$|[.,)] ?[\[(]?\d{4}[a-z]?[\])]*[.,]"#
     )
+    /// "The last interview / Hannah Arendt." and "I. Title."
+    private static let catalogLine = regex(
+        #" / \p{Lu}[\p{L}.]+ (\p{L}[\p{L}.]* ){0,3}\p{Lu}\p{L}+\s*([.;]|$)|\bI\. Title\b"#
+    )
+    /// "13. On the concept of the aura, see Miriam Bratu Hansen."
+    private static let seeNote = regex(#"^\W*(\d[\d,]*\W.*\b[Ss]ee|See)\b"#)
+    /// "vol. 1, chap. 4", "p. 118" or a page number at the end.
+    private static let locator = regex(
+        #"\b(pp?|n|vol|chap|ch)\. ?\d|, \d+([–-]\d+)?\.?\s*$"#
+    )
+    private static let numbered = regex(#"^\W*\d+\W"#)
     /// Words that carry a sentence and are rare in titles.
     private static let sentenceWords: Set<String> = [
         "is", "are", "was", "were", "be", "been", "has", "have", "had", "that", "which",
-        "who", "he", "she", "it", "they", "we", "i", "you", "his", "her", "their", "this",
+        "who", "he", "she", "it", "they", "we", "I", "i", "you", "his", "her", "their", "this",
         "these", "not", "but", "would", "could", "can", "may", "will", "does", "did",
-        "said", "says", "argues", "because", "when", "if", "so", "there",
+        "said", "because", "when", "if", "so", "there", "him", "them", "thus",
         "est", "sont", "était", "qui", "que", "il", "elle", "ne", "pas",
-        "ist", "sind", "war", "nicht", "dass", "daß", "sich", "er", "sie", "es",
+        "ist", "sind", "wird", "wurde", "hat", "nicht", "dass", "daß", "sich",
+    ]
+    /// One of these is enough: the note reports what a source says.
+    private static let reportingWords: Set<String> = [
+        "argues", "argued", "becomes", "believes", "calls", "claims", "defines",
+        "describes", "described", "explains", "insists", "observes", "remarks", "says",
+        "shows", "suggests", "suggested", "writes", "wrote",
     ]
 }
