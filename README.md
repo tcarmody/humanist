@@ -206,6 +206,7 @@ Each editor's chat pane and the dedicated library chat window share one engine. 
 - **Pop out to window** — `macwindow.badge.plus` opens the chat in the dedicated `book-chat` / `library-chat` window scene (smoother on long transcripts; the embedded pane stays put)
 - **Export transcript** — `square.and.arrow.up` writes the conversation as Markdown with resolved citations to the clipboard
 - **Clear transcript** — trash icon wipes the persisted transcript for this surface
+- **Your own notes** — ask "What have I marked about memory?" and library chat looks through your highlights and notes (Settings → Chat turns this off)
 - **Ask each book separately** — the split-square button gives one answer per book in place of a blend, for the books selected or the eight closest
 - **Per-book exclusion** — right-click any citation chip to remove that book from the rest of the conversation
 - **Retrieval debug surface** — toggle to show why each paragraph was picked (BM25 rank, embedding rank, hierarchy / entity matches)

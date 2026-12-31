@@ -28,6 +28,12 @@ The split-square button at the top of library chat gives one answer per book in 
 - With a model on your Mac, allow about half a minute per book. Every book is a separate request, so with a cloud model a question costs about as many small requests as there are books.
 - An earlier question is passed along, so a follow-up works; earlier answers aren't.
 
+## Ask about your own notes
+
+Library chat can look through your highlights and the notes you wrote on them. Ask "What have I marked about memory?" or "What did I note in the books on ritual?". Marks are found by meaning, not only by their words, and each comes with a citation that opens the passage.
+
+With a cloud model, the marks it looks up are sent to that model, as passages from your books are. To keep them out, turn off *Let library chat read my highlights and notes* in Settings → Chat.
+
 ## Citations
 
 Every reply with retrieval has clickable citation chips. Clicking a chip:
