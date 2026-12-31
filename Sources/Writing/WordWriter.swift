@@ -77,7 +77,7 @@ public enum WordWriter {
             } else {
                 isInNumberedList = false
             }
-            text += switch block.kind {
+            let added = switch block.kind {
             case .paragraph: paragraph(nil, block.spans)
             case .heading(let level): paragraph("Heading\(min(max(level, 1), 6))", block.spans)
             case .quotation: paragraph("Quote", block.spans)
@@ -87,6 +87,7 @@ public enum WordWriter {
                     <w:numId w:val="\(isNumbered ? numberedLists + 1 : 1)"/></w:numPr>
                     """)
             }
+            text += added
         }
 
         mutating func paragraph(

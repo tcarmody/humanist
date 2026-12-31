@@ -6,9 +6,9 @@ final class ReferencesTests: XCTestCase {
     func test_readingAList() {
         let list = References.read([
             DraftBlock(.heading(1), "Bibliography 2020"),
-            DraftBlock("Books I have used most, by topic."),
-            DraftBlock("Ong, Walter J. Orality and Literacy. London: Methuen, 1982."),
-            DraftBlock("———. The Presence of the Word. New Haven: Yale University Press, 1967."),
+            DraftBlock(.paragraph, "Books I have used most, by topic."),
+            DraftBlock(.paragraph, "Ong, Walter J. Orality and Literacy. London: Methuen, 1982."),
+            DraftBlock(.paragraph, "———. The Presence of the Word. New Haven: Yale University Press, 1967."),
         ])
         XCTAssertEqual(list.count, 2)
         XCTAssertTrue(list[1].hasPrefix("Ong, Walter J."))
