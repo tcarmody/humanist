@@ -1,3 +1,4 @@
+import LibraryIndexing
 import SwiftUI
 import Pipeline  // BookGenre
 
@@ -23,14 +24,23 @@ struct MetadataEditorSheet: View {
     let initialLanguages: [String]
     let initialConversionType: BookConversionType?
     let initialGenre: BookGenre?
-    let epubFilename: String
+    let epubURL: URL
+    private var epubFilename: String { epubURL.lastPathComponent }
+    private var isPDF: Bool { epubURL.pathExtension.lowercased() == "pdf" }
+
+    /// Kept in the EPUB, not in the catalog.
+    struct Publication: Sendable, Equatable {
+        var publisher = ""
+        var year = ""
+    }
 
     let onSave: (
         _ title: String,
         _ author: String?,
         _ languages: [String],
         _ conversionType: BookConversionType?,
-        _ genre: BookGenre?
+        _ genre: BookGenre?,
+        _ publication: Publication?
     ) -> Void
     let onCancel: () -> Void
 
@@ -39,6 +49,8 @@ struct MetadataEditorSheet: View {
     @State private var languagesText: String = ""
     @State private var conversionType: BookConversionType? = nil
     @State private var genre: BookGenre? = nil
+    /// Nil until it has been read from the book.
+    @State private var publication: Publication?
     /// Online-lookup sheet trigger. Driven from the "Look up
     /// online…" button in the header — opens a child sheet that
     /// searches Open Library and, on user pick, calls back into
@@ -60,6 +72,10 @@ struct MetadataEditorSheet: View {
         }
         .frame(width: 460)
         .onAppear(perform: hydrate)
+        .task {
+            guard !isPDF, let known = await Self.publication(of: epubURL) else { return }
+            publication = known
+        }
         .sheet(isPresented: $showOnlineLookup) {
             MetadataLookupSheet(
                 initialTitle: title,
@@ -106,6 +122,15 @@ struct MetadataEditorSheet: View {
                 .textFieldStyle(.roundedBorder)
             TextField("Author", text: $author, prompt: Text("Unknown"))
                 .textFieldStyle(.roundedBorder)
+            if !isPDF {
+                TextField("Publisher", text: field(\.publisher), prompt: Text("Unknown"))
+                    .textFieldStyle(.roundedBorder)
+                    .disabled(publication == nil)
+                TextField("Year", text: field(\.year), prompt: Text("Unknown"))
+                    .textFieldStyle(.roundedBorder)
+                    .disabled(publication == nil)
+                    .help("The year of this edition, used in citations")
+            }
             TextField(
                 "Languages",
                 text: $languagesText,
@@ -113,7 +138,7 @@ struct MetadataEditorSheet: View {
             )
             .textFieldStyle(.roundedBorder)
             // The types say how an EPUB was made.
-            if !epubFilename.lowercased().hasSuffix(".pdf") {
+            if !isPDF {
                 Picker("Type", selection: $conversionType) {
                     Text("—").tag(BookConversionType?.none)
                     ForEach(BookConversionType.allCases, id: \.self) { value in
@@ -144,6 +169,17 @@ struct MetadataEditorSheet: View {
         .padding(.vertical, 12)
     }
 
+    private func field(_ part: WritableKeyPath<Publication, String>) -> Binding<String> {
+        Binding { publication?[keyPath: part] ?? "" } set: { publication?[keyPath: part] = $0 }
+    }
+
+    @concurrent
+    private nonisolated static func publication(of url: URL) async -> Publication? {
+        CitableBook.reference(epubURL: url).map {
+            Publication(publisher: $0.publisher ?? "", year: $0.year ?? "")
+        }
+    }
+
     private func hydrate() {
         title = initialTitle
         author = initialAuthor ?? ""
@@ -171,6 +207,10 @@ struct MetadataEditorSheet: View {
     private func applyCandidate(_ candidate: MetadataCandidate) {
         title = candidate.title
         author = candidate.author ?? ""
+        if publication != nil {
+            if let publisher = candidate.publisher { publication?.publisher = publisher }
+            if let year = candidate.year { publication?.year = year }
+        }
         if let lang = candidate.language, !lang.isEmpty {
             let existing = languagesText
                 .split(separator: ",", omittingEmptySubsequences: true)
@@ -201,7 +241,8 @@ struct MetadataEditorSheet: View {
             trimmedAuthor.isEmpty ? nil : trimmedAuthor,
             parsedLanguages,
             conversionType,
-            genre
+            genre,
+            publication
         )
     }
 }
@@ -217,5 +258,5 @@ struct MetadataEditContext: Identifiable {
     let languages: [String]
     let conversionType: BookConversionType?
     let genre: BookGenre?
-    let epubFilename: String
+    let epubURL: URL
 }

@@ -225,6 +225,19 @@ public actor LibraryMCPServer {
                 ],
                 required: ["book", "chapter"]
             ),
+            tool(
+                "cite_passage", "Cite a passage",
+                """
+                Give the citation for a passage, or for a whole book, in Chicago, MLA and APA \
+                style, with the page of the printed book if the EPUB has it.
+                """,
+                [
+                    "book": book,
+                    "chapter": number("The chapter. Leave out to cite the whole book."),
+                    "paragraph": number("The paragraph."),
+                ],
+                required: ["book"]
+            ),
         ]
     }
 }

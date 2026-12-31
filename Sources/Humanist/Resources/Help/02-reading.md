@@ -57,13 +57,14 @@ Select a paragraph and press ⌥⌘R, or right-click it and choose *Find Related
 
 ## Copy with citation
 
-⇧⌘C captures the current selection plus the nearest paragraph anchor + chapter and writes the clipboard as quoted text with a citation suffix:
+Select a passage and press ⇧⌘C, or right-click it and choose *Copy with Citation*. The passage is copied with its source:
 
-```
-"Quoted passage here." — Chapter Title, ¶42
-```
+> “Visibility is a trap.”
+> Michel Foucault, *Discipline and Punish*, trans. Alan Sheridan (Vintage, 1995), 200.
 
-Paragraph-level granularity, not just chapter. Right-click on selected text exposes the same action.
+- Choose Chicago, MLA or APA in Settings → Appearance → *Citations*. Citations copied from chat, chat transcripts and exported marks use the same style.
+- **Page numbers** are those of the printed book, when the EPUB marks them. Without them the chapter is named instead. In a book Humanist converted from a PDF the page is given as *PDF p. 35*, because the number printed on the page can be different.
+- The author, translator, publisher and year come from the EPUB. Some EPUBs give the year of the e-book, not of the printed edition, so check it before you publish. To correct it, right-click the book in the Library and choose *Edit Metadata…*.
 
 ## Position persistence
 

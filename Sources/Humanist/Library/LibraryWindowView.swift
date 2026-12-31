@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import UniformTypeIdentifiers
 import Document
 import EPUB  // EPUBBook + EPUBBookSaver + OPFReader.Metadata for the metadata dual-write
 import LibraryIndexing  // BookConceptStore for the Phase-2 concept-extract action
@@ -946,8 +947,8 @@ struct LibraryWindowView: View {
                 initialLanguages: ctx.languages,
                 initialConversionType: ctx.conversionType,
                 initialGenre: ctx.genre,
-                epubFilename: ctx.epubFilename,
-                onSave: { title, author, languages, type, genre in
+                epubURL: ctx.epubURL,
+                onSave: { title, author, languages, type, genre, publication in
                     let entryID = ctx.id
                     let epubURL = library.entries
                         .first(where: { $0.id == entryID })?.epubURL
@@ -990,7 +991,8 @@ struct LibraryWindowView: View {
                                     epubURL: epubURL,
                                     title: title,
                                     author: author,
-                                    languages: languages
+                                    languages: languages,
+                                    publication: publication
                                 )
                             } catch {
                                 await MainActor.run {
@@ -1027,7 +1029,8 @@ struct LibraryWindowView: View {
         epubURL: URL,
         title: String,
         author: String?,
-        languages: [String]
+        languages: [String],
+        publication: MetadataEditorSheet.Publication?
     ) throws {
         let book = try EPUBBook.open(epubURL: epubURL)
         let existing = book.metadata
@@ -1037,9 +1040,12 @@ struct LibraryWindowView: View {
             title: cleanedTitle.isEmpty ? existing.title : cleanedTitle,
             author: author,
             language: languages.first ?? existing.language,
-            year: existing.year,
-            publisher: existing.publisher,
-            isbn: existing.isbn
+            year: publication.map { $0.year.trimmingCharacters(in: .whitespaces) }
+                ?? existing.year,
+            publisher: publication.map { $0.publisher.trimmingCharacters(in: .whitespaces) }
+                ?? existing.publisher,
+            isbn: existing.isbn,
+            source: existing.source
         )
         try EPUBBookSaver().save(book)
         try EPUBRepacker().repack(
@@ -1621,6 +1627,24 @@ struct LibraryWindowView: View {
         let entries = library.entries
         showBrokenLinkReview = true
         brokenLinkReviewModel.startScan(entries: entries)
+    }
+
+    /// Writes a file that Zotero and other reference managers import.
+    private func exportReferences(_ entries: [LibraryEntry], as kind: ReferenceFile) {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: kind.fileExtension) ?? .plainText]
+        panel.nameFieldStringValue =
+            "\(entries.count == 1 ? "Citation" : "Citations").\(kind.fileExtension)"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        Task {
+            do {
+                try kind.text(for: await LibraryReferences.load(entries))
+                    .write(to: url, atomically: true, encoding: .utf8)
+                NSWorkspace.shared.activateFileViewerSelecting([url])
+            } catch {
+                NSAlert(error: error).runModal()
+            }
+        }
     }
 
     /// R-Library-Export. Validates the selection, picks a destination
@@ -2784,7 +2808,7 @@ struct LibraryWindowView: View {
                 languages: entry.languages,
                 conversionType: entry.conversionType,
                 genre: entry.genre,
-                epubFilename: entry.epubURL.lastPathComponent
+                epubURL: entry.epubURL
             )
         }
         if entry.isPDF {
@@ -2818,6 +2842,17 @@ struct LibraryWindowView: View {
             : "Export…"
         Button(exportLabel) {
             startExport(targets: exportRowTargets)
+        }
+        Menu(exportRowTargets.count > 1 ? "Cite \(exportRowTargets.count) Books" : "Cite") {
+            Button("Copy \(CitationStyle.current.name) Citation") {
+                Task {
+                    CitationClipboard.copy(await LibraryReferences.load(exportRowTargets)
+                        .map { CitationStyle.current.cite($0) })
+                }
+            }
+            Divider()
+            Button("Export for Zotero (RIS)…") { exportReferences(exportRowTargets, as: .ris) }
+            Button("Export BibTeX…") { exportReferences(exportRowTargets, as: .bibTeX) }
         }
         Divider()
         let removeTargets = removalTargets(for: entry)

@@ -59,6 +59,7 @@ public actor LibraryTools {
         case "list_books": try listBooks(arguments)
         case "list_chapters": try await listChapters(arguments)
         case "read_passages": try await readPassages(arguments)
+        case "cite_passage": try citePassage(arguments)
         default: nil
         }
     }
@@ -214,6 +215,23 @@ public actor LibraryTools {
         return render(found.prefix(limit).map {
             (book, $0.chapterIdx, $0.paragraphIdx, $0.text)
         }) + "\n\n" + next
+    }
+
+    private func citePassage(_ arguments: Arguments) throws -> String {
+        let book = try self.book(text(arguments.book, "book"))
+        let file = book.isPDF ? nil : try? CitableBook(epubURL: book.epubURL)
+        let reference = file?.reference?.corrected(title: book.title, author: book.author)
+            ?? BookReference(title: book.title, author: book.author)
+        var place: CitationPlace?
+        if let chapter = arguments.chapter {
+            place = book.isPDF ? .other("p. \(chapter + 1)")
+                : file?.place(chapter: chapter, paragraph: max(arguments.paragraph ?? 0, 0))
+        }
+        let missing = arguments.chapter != nil && place == nil
+            ? "\n\nThis book doesn't say on which printed page the passage is." : ""
+        return CitationStyle.allCases.map {
+            "\($0.name): \($0.cite(reference, at: place).markdown)"
+        }.joined(separator: "\n") + missing
     }
 
     // MARK: - Library

@@ -176,7 +176,7 @@ Opening an `.epub` (Library double-click, File → Open, drag-drop, Recents) rou
 
 **Copy with Citation** (⇧⌘C):
 
-- Captures the current selection plus the nearest paragraph anchor + chapter and writes the clipboard as quoted text with a citation suffix (`"…" — Chapter Title, ¶N` style). Paragraph-level granularity, not just chapter.
+- Copies the selection with its source in Chicago, MLA or APA style: author, title, translator, publisher, year, and the page of the printed book where the EPUB marks its pages (otherwise the chapter). *Cite* in the Library exports books for Zotero (RIS) or as BibTeX.
 
 **Chat sidebar — current book only:**
 

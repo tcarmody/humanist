@@ -18,20 +18,25 @@ enum AnnotationMarkdownExporter {
     ///     order as given — it does not re-sort.
     ///   - chapterTitles: spineIndex → chapter title. Missing entries
     ///     fall back to `Chapter {n+1}`.
+    ///   - citations: How to cite the book, in place of the byline, and
+    ///     the pages the marks are on.
     static func markdown(
         bookTitle: String,
         author: String?,
         annotations: [Annotation],
-        chapterTitles: [Int: String]
+        chapterTitles: [Int: String],
+        citations: MarkCitations = MarkCitations()
     ) -> String {
         var out = "# \(trimmed(bookTitle).isEmpty ? "Untitled" : trimmed(bookTitle))\n"
-        if let author = author.map(trimmed), !author.isEmpty {
+        if let book = citations.book {
+            out += "\(book)\n"
+        } else if let author = author.map(trimmed), !author.isEmpty {
             out += "*by \(author)*\n"
         }
 
         var lastChapter: Int?
         for annot in annotations {
-            let body = entryMarkdown(annot)
+            let body = entryMarkdown(annot, on: citations.places[annot.id])
             // Skip entries with nothing to show (e.g. a highlight whose
             // text never wrapped and carries no note).
             guard !body.isEmpty else { continue }
@@ -64,13 +69,13 @@ enum AnnotationMarkdownExporter {
 
     /// Markdown for a single annotation, or "" when there's nothing
     /// worth emitting.
-    private static func entryMarkdown(_ annot: Annotation) -> String {
+    private static func entryMarkdown(_ annot: Annotation, on page: String?) -> String {
         switch annot.kind {
         case .bookmark:
             return "🔖 Bookmark"
         case .highlight, .passage:
             var parts: [String] = []
-            if let text = annot.passageText { parts.append("> \(text)") }
+            if let text = annot.passageText { parts.append("> \(text)" + (page.map { " (\($0))" } ?? "")) }
             if let note = annot.note.map(trimmed), !note.isEmpty {
                 parts.append("**Note:** \(note)")
             }

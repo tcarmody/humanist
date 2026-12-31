@@ -1,4 +1,5 @@
 import Foundation
+import LibraryIndexing
 import Observation
 
 /// Every mark in every book, for the Notes and Highlights window.
@@ -172,14 +173,29 @@ final class NotesModel {
 
     // MARK: - Export
 
-    static func markdown(_ books: [Book]) -> String {
+    /// With the pages the marks are on, where the books give them.
+    static func citedMarkdown(_ books: [Book]) async -> String {
+        var citations: [Book.ID: MarkCitations] = [:]
+        for book in books {
+            guard let url = book.url else { continue }
+            citations[book.id] = await MarkCitations.load(
+                book.marks, in: url, title: book.title, author: book.author, style: .current
+            )
+        }
+        return markdown(books, citations: citations)
+    }
+
+    static func markdown(
+        _ books: [Book], citations: [Book.ID: MarkCitations] = [:]
+    ) -> String {
         books.map { book in
             AnnotationMarkdownExporter.markdown(
                 bookTitle: book.title, author: book.author, annotations: book.marks,
                 chapterTitles: book.isPDF ? Dictionary(
                     book.marks.map { ($0.chapterIdx, "Page \($0.chapterIdx + 1)") },
                     uniquingKeysWith: { first, _ in first }
-                ) : [:]
+                ) : [:],
+                citations: citations[book.id] ?? MarkCitations()
             )
         }.joined(separator: "\n")
     }

@@ -236,30 +236,16 @@ struct LibraryChatPaneView: View {
     /// into Obsidian / their writing tool — direct hand-off from
     /// chat session to research note.
     private func exportTranscript() {
-        let markdown = ChatCitationFormatter.transcript(
-            messages: vm.messages,
-            library: vm.library,
-            title: "Library chat transcript"
+        CitationClipboard.copyTranscript(
+            vm.messages, library: vm.library, title: "Library chat transcript"
         )
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        pasteboard.setString(markdown, forType: .string)
     }
 
     /// Copy a single citation as a formatted reference string.
     /// Looks up the catalog entry via `vm.library` so author /
     /// title resolve to whatever the catalog currently holds.
     private func copyCitation(_ citation: BookChatCitation) {
-        let entry = vm.library?.entries.first {
-            $0.epubURL.canonicalForFile
-                == citation.bookEpubURL?.canonicalForFile
-        }
-        let line = ChatCitationFormatter.format(
-            citation: citation, entry: entry
-        )
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        pasteboard.setString(line, forType: .string)
+        CitationClipboard.copy(citation, library: vm.library)
     }
 
     /// Copy the message's full citation list as a numbered
@@ -267,12 +253,7 @@ struct LibraryChatPaneView: View {
     private func copyBibliography(
         _ citations: [BookChatCitation]
     ) {
-        let markdown = ChatCitationFormatter.bibliography(
-            citations: citations, library: vm.library
-        )
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        pasteboard.setString(markdown, forType: .string)
+        CitationClipboard.copyBibliography(citations, library: vm.library)
     }
 
     private func libraryReadySummary(

@@ -1,3 +1,4 @@
+import LibraryIndexing
 import SwiftUI
 
 /// Settings → Appearance. Lets the user pick among the bundled
@@ -6,12 +7,18 @@ import SwiftUI
 /// re-renders on the change.
 struct AppearanceSettingsView: View {
     @ObservedObject private var store = HumanistThemeStore.shared
+    @AppStorage(CitationStyle.userDefaultsKey) private var citationStyle = CitationStyle.chicago
 
     var body: some View {
         Form {
             Section("Theme") {
                 ForEach(HumanistThemeID.allCases) { theme in
                     ThemeRow(theme: theme, selection: $store.themeID)
+                }
+            }
+            Section("Citations") {
+                Picker("Style", selection: $citationStyle) {
+                    ForEach(CitationStyle.allCases) { Text($0.name).tag($0) }
                 }
             }
         }

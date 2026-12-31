@@ -172,7 +172,9 @@ struct NotesWindowView: View {
             .help("Show highlights in one color")
             Menu {
                 Button("Save to File…") { save(shown) }
-                Button("Copy to Clipboard") { copy(NotesModel.markdown(shown)) }
+                Button("Copy to Clipboard") {
+                    Task { copy(await NotesModel.citedMarkdown(shown)) }
+                }
             } label: {
                 Label("Export", systemImage: "square.and.arrow.up")
             }
@@ -207,11 +209,13 @@ struct NotesWindowView: View {
         panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
         panel.nameFieldStringValue = "\(Self.title).md"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            try NotesModel.markdown(books)
-                .write(to: url, atomically: true, encoding: .utf8)
-        } catch {
-            exportError = error.localizedDescription
+        Task {
+            do {
+                try await NotesModel.citedMarkdown(books)
+                    .write(to: url, atomically: true, encoding: .utf8)
+            } catch {
+                exportError = error.localizedDescription
+            }
         }
     }
 
