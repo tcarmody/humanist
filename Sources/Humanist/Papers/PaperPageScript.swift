@@ -150,6 +150,11 @@ enum PaperPageScript {
             });
           });
           ['class', 'id', 'style'].forEach(function(name) { math.removeAttribute(name); });
+          all('mo', math).forEach(function(el) {
+            if (squeezed(el.textContent) !== '%') { return; }
+            el.setAttribute('lspace', '0');
+            el.setAttribute('rspace', '0');
+          });
           // Half a formula, as in "8×" or "≤ 5", isn't spaced like a whole one.
           if (math.getAttribute('display') === 'block') { return; }
           var row = math;
@@ -314,13 +319,23 @@ enum PaperPageScript {
           // The boxes were measured for these letters.
           all('.ltx_font_sansserif', label).forEach(function(el) {
             el.setAttribute('style', (el.getAttribute('style') || '')
-              + ';font-family:Helvetica,Arial,sans-serif');
+              + ';font-family:Helvetica,Arial,sans-serif;font-size:0.94em');
           });
           var isOneLine = !label.querySelector('.ltx_p,br,p,table');
           all('.ltx_p', label).forEach(function(el) {
             if (squeezed(el.textContent) || el.querySelector('math,img')) {
-              rename(el, 'div', el.className);
+              var line = rename(el, 'div', el.className);
+              if (has(line, 'ltx_align_left')) { line.setAttribute('style', 'text-align:left'); }
             } else { el.remove(); }
+          });
+          // An algorithm in a box is a list, its numbers beside its lines.
+          all('span.ltx_item', label).forEach(function(el) {
+            var item = rename(el, 'div', el.className);
+            item.setAttribute('style', 'display:flex;gap:0.6em;text-align:left');
+            var tag = Array.from(item.children).find(function(child) {
+              return has(child, 'ltx_tag');
+            });
+            if (tag) { tag.setAttribute('style', 'flex:none;min-width:1.2em'); }
           });
           label.setAttribute('style', (label.getAttribute('style') || '')
             + ';line-height:1.2;text-indent:0;color:#000'
@@ -336,7 +351,9 @@ enum PaperPageScript {
         each('.ltx_noindent', function(el) {
           var first = el.matches('p') ? el : el.querySelector('p');
           if (first && !first.className.includes('middle')) { first.className = 'flush'; }
-          else if (!first && !el.querySelector(blocks)) { rename(el, 'p', 'flush'); }
+          else if (!first && all(blocks, el).every(function(block) {
+            return block.closest('svg');
+          })) { rename(el, 'p', 'flush'); }
         });
 
         // Letters.
@@ -463,7 +480,11 @@ enum PaperPageScript {
               el.remove();
               return false;
             }).forEach(function(el, index, contacts) {
-              if (index) { el.prepend('; '); }
+              if (index) {
+                var gap = el.previousSibling;
+                if (gap && gap.nodeType === 3 && !gap.data.trim()) { gap.remove(); }
+                el.prepend('; ');
+              }
               var end = el.lastChild;
               if (index < contacts.length - 1 && end.nodeType === 3) {
                 end.data = end.data.trimEnd();
@@ -514,14 +535,13 @@ enum PaperPageScript {
           || /\[-?[\d.]+(em|ex|pt|mm|cm)\]/.test(titleElement.textContent))) {
         titleElement.textContent = options.title;
       }
-      if (titleElement) { titleElement.parentElement.prepend(titleElement); }
       var bodies = chapters.map(function(chapter, index) {
         var body = make('div', '', chapter.nodes);
         if (index === 0) {
           // A paper with no title of its own on the page still gets one.
           if (!titleElement) {
             body.prepend(make('h1', '', [options.title || 'Paper']));
-          }
+          } else { body.prepend(titleElement); }
           if (options.source) {
             var line = make('p', 'source', [options.source + ' ']);
             var link = make('a', '', [options.link]);

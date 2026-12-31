@@ -44,9 +44,11 @@ final class PaperAdderTests: XCTestCase {
     private nonisolated static let page = #"""
     <!DOCTYPE html><html lang="en"><head><title>x</title>
     <base href="/html/2612.00001v1/"></head><body><nav>Menu</nav>
-    <article class="ltx_document">
+    <article class="ltx_document"><p class="ltx_p">Scrap.</p>
     <h1 class="ltx_title ltx_title_document">On <math><semantics><mi>x</mi><annotation encoding="application/x-tex">x</annotation></semantics></math></h1>
-    <div class="ltx_authors"><span class="ltx_creator ltx_role_author"><span class="ltx_personname">Ann Author<br class="ltx_break">University</span><span class="ltx_author_notes"><span class="ltx_contact"><span class="ltx_contact_name">Affiliation: </span>[ </span><span class="ltx_contact"><span class="ltx_contact_name">Affiliation: </span>Here </span><span class="ltx_contact"><span class="ltx_contact_name">Affiliation: </span>There</span></span></span></div>
+    <div class="ltx_authors"><span class="ltx_creator ltx_role_author"><span class="ltx_personname">Ann Author<br class="ltx_break">University</span><span class="ltx_author_notes"><span class="ltx_contact"><span class="ltx_contact_name">Affiliation: </span>[ </span><span class="ltx_contact"><span class="ltx_contact_name">Affiliation: </span>Here
+    </span>
+    <span class="ltx_contact"><span class="ltx_contact_name">Affiliation: </span>There</span></span></span></div>
     <div class="ltx_abstract"><h6 class="ltx_title ltx_title_abstract">Abstract</h6><p class="ltx_p">What it says.</p></div>
     <section id="S1" class="ltx_section"><h2 class="ltx_title ltx_title_section"><span class="ltx_tag ltx_tag_section">1 </span>Introduction</h2>
     <div id="S1.p1" class="ltx_para"><p id="S1.p1.1" class="ltx_p">Text<span id="footnote1" class="ltx_note ltx_role_footnote"><sup class="ltx_note_mark">1</sup><span class="ltx_note_outer"><span class="ltx_note_content"><sup class="ltx_note_mark">1</sup><span class="ltx_tag ltx_tag_note">1</span>A <span class="ltx_text ltx_font_bold">note</span>.</span></span></span> after <cite class="ltx_cite">[<a href="#bib.bib1" class="ltx_ref">7</a>]</cite>, <a href="https://arxiv.org/html/2612.00001v1#S2.F1" class="ltx_ref">1</a> &amp; more.<span class="ltx_ERROR undefined">\oops</span></p></div>
@@ -65,7 +67,7 @@ final class PaperAdderTests: XCTestCase {
           
         Input <math><mi>y</mi></math>
         end</div></div>
-    <div class="ltx_para ltx_noindent"><p class="ltx_p">Flush.</p></div><p class="ltx_p"><span class="ltx_text ltx_font_bold">Must.<span class="ltx_text ltx_font_medium"> May.</span></span> <span class="ltx_inline-block">Label</span><span class="ltx_text">Name</span></p>
+    <div class="ltx_para ltx_noindent"><p class="ltx_p">Flush.</p></div><div class="ltx_para ltx_noindent"><span class="ltx_inline-block"><svg width="7" height="7"><foreignObject width="5" height="5"><span class="ltx_item"><span class="ltx_tag ltx_tag_item">2</span> <span class="ltx_para"><span class="ltx_p">Step <math><mrow><mo>(</mo><mrow><mn>4</mn><mo>%</mo></mrow><mo>)</mo></mrow></math></span></span></span></foreignObject></svg></span></div><p class="ltx_p"><span class="ltx_text ltx_font_bold">Must.<span class="ltx_text ltx_font_medium"> May.</span></span> <span class="ltx_inline-block">Label</span><span class="ltx_text">Name</span></p>
     <figure class="ltx_figure"><object data="logo.svg" width="36.4" height="12"></object><figcaption><span class="ltx_tag">Figure 2: </span>One</figcaption><img src="x1.png"><figcaption><span class="ltx_tag">Figure 3: </span>Two</figcaption></figure>
     <svg class="ltx_picture" width="9" height="9"><foreignObject width="5" height="5"><span class="ltx_text ltx_font_sansserif">One line</span></foreignObject><foreignObject width="5" height="5"><span class="ltx_p"></span><span class="ltx_p"><span class="ltx_text ltx_font_bold">In a box</span></span></foreignObject></svg></section>
     <section id="bib" class="ltx_bibliography"><h2 class="ltx_title ltx_title_bibliography">References</h2><ul class="ltx_biblist"><li id="bib.bib1" class="ltx_bibitem"><span class="ltx_tag ltx_tag_bibitem">[7]</span><span class="ltx_bibblock">C. Third. A book.</span></li></ul></section>
@@ -142,6 +144,9 @@ final class PaperAdderTests: XCTestCase {
         }
         XCTAssertTrue(chapters[0].contains("Ann Author<br />University"), chapters[0])
         XCTAssertTrue(chapters[0].contains("What it says."))
+        let start = try XCTUnwrap(chapters[0].range(of: "<h1"))
+        XCTAssertFalse(chapters[0][..<start.lowerBound].contains("Scrap."))
+        XCTAssertTrue(chapters[0].contains("Scrap."))
         XCTAssertTrue(chapters[1].contains(
             ##"<a href="#fn-1" epub:type="noteref" role="doc-noteref">1</a> after [<a "##
         ), chapters[1])
@@ -164,6 +169,9 @@ final class PaperAdderTests: XCTestCase {
         XCTAssertTrue(chapters[2].contains("<span><b>In a box</b></span></div></foreignObject>"), chapters[2])
         XCTAssertFalse(chapters[2].contains("<br"))
         XCTAssertTrue(chapters[2].contains("white-space:nowrap"))
+        XCTAssertTrue(chapters[2].contains(##"class="flush"><svg "##), chapters[2])
+        XCTAssertTrue(chapters[2].contains(##"<mo lspace="0" rspace="0">%</mo>"##), chapters[2])
+        XCTAssertTrue(chapters[2].contains("display:flex"))
         XCTAssertTrue(chapters[2].contains(##"class="flush">Flush.</p>"##), chapters[2])
         XCTAssertTrue(chapters[0].contains("Affiliation: Here; Affiliation: There<"), chapters[0])
         XCTAssertTrue(chapters[3].contains(##"id="bib.bib1""##))
