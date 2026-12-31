@@ -32,6 +32,9 @@ final class ReferencesTests: XCTestCase {
         XCTAssertEqual(References.book(
             for: "Ong, Walter J. Presence of the Word. New Haven, 1967.", in: books), presence)
         XCTAssertEqual(References.book(for: "Eco, Umberto. L'œuvre ouverte. Paris, 1965.", in: books), eco)
+        let gay = References.Book(id: UUID(), title: "Nietzsche: The Gay Science", author: "Friedrich Nietzsche")
+        XCTAssertNil(References.book(for: "Nietzsche, Friedrich. Ecce Homo. 1908.", in: [gay]))
+        XCTAssertNotNil(References.book(for: "Nietzsche, Friedrich. The Gay Science. 1882.", in: [gay]))
         XCTAssertNil(References.book(for: "Goody, Jack. Literacy in Traditional Societies. 1968.", in: books))
     }
 }

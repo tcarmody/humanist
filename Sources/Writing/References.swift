@@ -37,15 +37,23 @@ public enum References {
 
         public init(id: UUID, title: String, author: String?) {
             self.id = id
-            let main = title.split(whereSeparator: { ":;([".contains($0) }).first.map(String.init)
-            var words = References.words(main ?? title)
+            let names = Set(References.words(author ?? "").filter {
+                $0.count > 2 && !["and", "von", "van", "der", "the", "edited", "translated"].contains($0)
+            })
+            // In "Nietzsche: The Gay Science" the title comes second. A title
+            // that is only the author's name says nothing.
+            var words = title.split(whereSeparator: { ":;([".contains($0) })
+                .map { References.words(String($0)) }
+                .first { part in
+                    !part.allSatisfy {
+                        names.contains($0) || ($0.count < 3 && $0.first?.isLetter == true)
+                    }
+                } ?? []
             if let first = words.first, ["the", "a", "an"].contains(first), words.count > 1 {
                 words.removeFirst()
             }
             self.title = " " + words.joined(separator: " ") + " "
-            names = Set(References.words(author ?? "").filter {
-                $0.count > 2 && !["and", "von", "van", "der", "the", "edited", "translated"].contains($0)
-            })
+            self.names = names
         }
     }
 

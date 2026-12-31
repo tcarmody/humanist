@@ -40,6 +40,7 @@ struct WritingWindowView: View {
         .navigationTitle(project?.title.value ?? Self.title)
         .navigationSubtitle(subtitle)
         .toolbar { toolbar }
+        .background { moveKeys }
         .onAppear { desk.open(desk.openID ?? UUID(uuidString: storedProject)) }
         .sheet(item: $importing) { file in
             ImportDraftSheet(desk: desk, file: file, project: project, section: selected) {
@@ -264,6 +265,21 @@ struct WritingWindowView: View {
         ("Move Up", .up, .upArrow), ("Move Down", .down, .downArrow),
         ("Move Inside the One Above", .inward, .rightArrow), ("Move Out", .outward, .leftArrow),
     ]
+
+    /// The keys of the toolbar's Move menu, which a menu in a toolbar shows
+    /// but doesn't listen for.
+    @ViewBuilder
+    private var moveKeys: some View {
+        if let project, let selected {
+            ForEach(Self.steps, id: \.name) { step in
+                Button("") { move { $0.move(selected, step.step, by: desk.mac) } }
+                    .keyboardShortcut(step.key, modifiers: [.command, .control])
+                    .disabled(!project.canMove(selected, step.step))
+            }
+            .opacity(0)
+            .accessibilityHidden(true)
+        }
+    }
 
     private func addSection(inside: Bool, at id: UUID? = nil) {
         guard let project else { return }

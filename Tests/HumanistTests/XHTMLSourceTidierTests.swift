@@ -57,6 +57,19 @@ final class XHTMLSourceTidierTests: XCTestCase {
         XCTAssertTrue(tidy(src).contains("<p>word<sup>1</sup>next</p>"))
     }
 
+    func test_spaces_between_inline_tags_survive() {
+        let body = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
+            + "<html xmlns=\"http://www.w3.org/1999/xhtml\"><body>"
+            + "<p><i>One</i> <b>two</b> <a href=\"x\">three</a></p>"
+            + "<pre><code>a</code>\n  <span>b</span></pre>"
+            + "<div><img src=\"a.png\" alt=\"\"/> <img src=\"b.png\" alt=\"\"/><p>C</p></div></body></html>"
+        let out = tidy(body)
+        XCTAssertTrue(out.contains("<i>One</i> <b>two</b> <a href=\"x\">three</a>"), out)
+        XCTAssertTrue(out.contains("<code>a</code>\n  <span>b</span>"), out)
+        XCTAssertFalse(out.contains("\u{F0000}"), out)
+        XCTAssertEqual(tidy(out), out)
+    }
+
     func test_pre_block_content_survives_verbatim() {
         let body = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
             + "<html xmlns=\"http://www.w3.org/1999/xhtml\"><body>"

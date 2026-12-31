@@ -50,13 +50,10 @@ enum XHTMLSourceTidier {
     /// treats as no-op) when nothing changes.
     static func tidy(_ source: String) -> Outcome {
         guard !source.isEmpty else { return Outcome(text: source) }
-        guard let data = source.data(using: .utf8) else {
-            return Outcome(error: "Source is not valid UTF-8.")
-        }
         let doc: XMLDocument
         do {
             doc = try XMLDocument(
-                data: data,
+                data: Data(keepingSpaces(in: source).utf8),
                 options: [.nodePreserveCDATA, .nodeLoadExternalEntitiesNever]
             )
         } catch {
@@ -81,7 +78,21 @@ enum XHTMLSourceTidier {
         }
 
         let tidied = String(prefix) + serialize(root, depth: 0)
-        return Outcome(text: tidied)
+        return Outcome(text: tidied.replacingOccurrences(of: spaceMark, with: ""))
+    }
+
+    /// For private use, and far from the ones that fonts use.
+    private static let spaceMark = "\u{F0000}"
+
+    /// Foundation's parser drops text that is only white space, such as the
+    /// space in `<i>One</i> <b>two</b>` or a line break between two spans
+    /// in `<pre>`. A mark in front of it keeps it.
+    private static func keepingSpaces(in source: String) -> String {
+        let names = inlineElementNames.sorted().joined(separator: "|")
+        return source.replacingOccurrences(
+            of: "(</?(?:\(names))(?:\\s[^<>]*)?/?>)(\\s+)(?=</?(?:\(names))[\\s/>])",
+            with: "$1\(spaceMark)$2", options: [.regularExpression, .caseInsensitive]
+        )
     }
 
     /// Serialize one node, indenting block structure but emitting any
@@ -111,7 +122,8 @@ enum XHTMLSourceTidier {
             // Drop the whitespace-only text nodes between block children;
             // Foundation's pretty printer does the same.
             if child.kind == .text,
-               (child.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+               (child.stringValue ?? "").replacingOccurrences(of: spaceMark, with: "")
+                .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 continue
             }
             lines.append(serialize(child, depth: depth + 1))

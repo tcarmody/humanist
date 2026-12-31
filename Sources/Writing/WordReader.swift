@@ -64,7 +64,7 @@ public struct WordReader {
     static func read(_ part: (String) -> Data?) throws -> Draft {
         func root(_ path: String) -> XMLElement? {
             part(path).flatMap {
-                try? XMLDocument(data: $0, options: [.nodePreserveWhitespace]).rootElement()
+                SpacedXML.document($0)?.rootElement()
             }
         }
         guard let body = root("word/document.xml")?.child("body") else { throw Failure.notWord }
@@ -260,7 +260,7 @@ public struct WordReader {
         var out: [DraftSpan] = []
         for case let element as XMLElement in run.children ?? [] {
             switch element.localName {
-            case "t": out.append(DraftSpan(element.stringValue ?? "", look, link: link))
+            case "t": out.append(DraftSpan(SpacedXML.text(element), look, link: link))
             case "tab": out.append(DraftSpan(" ", look, link: link))
             case "noBreakHyphen": out.append(DraftSpan("\u{2011}", look, link: link))
             case "br", "cr":
