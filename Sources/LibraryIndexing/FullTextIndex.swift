@@ -25,6 +25,12 @@ public actor FullTextIndex {
 
         public var passageCount: Int { passages.count }
 
+        init(stamp: FileStamp, passages: [Passage], hasLooseText: Bool) {
+            self.stamp = stamp
+            self.passages = passages
+            self.hasLooseText = hasLooseText
+        }
+
         /// Opens the EPUB, so call it off the main thread.
         public init(epubURL: URL) throws {
             // Stamp first: an edit during the read then looks newer
@@ -156,6 +162,21 @@ public actor FullTextIndex {
             }
             db = try Self.open(url)
         }
+    }
+
+    public struct NotReady: Error, LocalizedError {
+        public var errorDescription: String? {
+            "Humanist hasn't read the books' text yet. Open Humanist's Library window first."
+        }
+    }
+
+    /// Opens an index that is there already, and changes nothing in it.
+    public init(readingFrom url: URL) throws {
+        guard FileManager.default.fileExists(atPath: url.path) else { throw NotReady() }
+        db = try SQLiteConnection(url: url, readOnly: true)
+        var version: Int64 = 0
+        try db.run("PRAGMA user_version") { version = $0.int(0) }
+        guard version == Self.schemaVersion else { throw NotReady() }
     }
 
     private static func open(_ url: URL) throws -> SQLiteConnection {

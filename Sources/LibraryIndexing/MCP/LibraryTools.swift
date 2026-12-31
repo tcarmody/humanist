@@ -202,14 +202,18 @@ public actor LibraryTools {
         let book = try self.book(text(arguments.book, "book"))
         guard let chapter = arguments.chapter else { throw Failure("chapter is missing.") }
         let start = max(arguments.paragraph ?? 0, 0)
+        let limit = clamp(arguments.limit, 10, 40)
         let found = try await textIndex().passages(
-            of: book.id, chapter: chapter, from: start, limit: clamp(arguments.limit, 10, 40)
+            of: book.id, chapter: chapter, from: start, limit: limit + 1
         )
-        guard let last = found.last else {
+        guard !found.isEmpty else {
             return "Nothing there. Call list_chapters to see which chapters have text."
         }
-        return render(found.map { (book, $0.chapterIdx, $0.paragraphIdx, $0.text) })
-            + "\n\nGo on with paragraph \(last.paragraphIdx + 1)."
+        let next = found.count > limit
+            ? "Go on with paragraph \(found[limit].paragraphIdx)." : "The chapter ends here."
+        return render(found.prefix(limit).map {
+            (book, $0.chapterIdx, $0.paragraphIdx, $0.text)
+        }) + "\n\n" + next
     }
 
     // MARK: - Library
@@ -235,7 +239,7 @@ public actor LibraryTools {
 
     private func textIndex() throws -> FullTextIndex {
         if let fullText { return fullText }
-        let index = try FullTextIndex(url: fullTextURL)
+        let index = try FullTextIndex(readingFrom: fullTextURL)
         fullText = index
         return index
     }
@@ -248,13 +252,11 @@ public actor LibraryTools {
             catalog: Self.modified(catalog), sidecars: Self.modified(sidecars.baseDirectory)
         )
         if let opened, opened.key == key { return (opened.index, opened.words) }
-        let index = LibraryEmbeddingIndex.build(books: books, backend: backend, store: sidecars)
+        let index = LibraryEmbeddingIndex.build(
+            books: books, backend: backend, store: sidecars, makesMissing: false
+        )
         let words = LibraryKeywordIndex(books: books, store: sidecars)
-        // Digests made just now changed the folder's date.
-        opened = (IndexKey(
-            backend: key.backend, dimension: key.dimension,
-            catalog: key.catalog, sidecars: Self.modified(sidecars.baseDirectory)
-        ), index, words)
+        opened = (key, index, words)
         return (index, words)
     }
 

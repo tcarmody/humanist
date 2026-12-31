@@ -2,6 +2,7 @@ import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
 import EPUB  // canonicalForFile
+import LibraryIndexing
 
 @main
 struct HumanistApp: App {

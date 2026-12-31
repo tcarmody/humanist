@@ -46,6 +46,7 @@ final class LibraryMCPServerTests: XCTestCase {
                 },
                 hierarchy: nil, entities: nil
             ), for: url, libraryID: id)
+            XCTAssertNotNil(store.digest(for: url, libraryID: id))
             try await index.store(.init(stamp: .init(url: url), passages: texts.enumerated().map {
                 .init(chapterIdx: 2, paragraphIdx: $0, anchorID: nil, text: $1,
                       folded: FullTextTokenizer.foldedText($1))
@@ -172,9 +173,29 @@ final class LibraryMCPServerTests: XCTestCase {
         ])
         XCTAssertTrue(read.text.contains(power))
         XCTAssertFalse(read.text.contains("Method"))
-        XCTAssertTrue(read.text.contains("Go on with paragraph 2."))
+        XCTAssertTrue(read.text.contains("The chapter ends here."))
+        let first = try await call("read_passages", [
+            "book": "\(self.first)", "chapter": 2, "limit": 1,
+        ])
+        XCTAssertTrue(first.text.contains("Go on with paragraph 1."))
         let missing = try await call("read_passages", ["book": "x", "chapter": 0])
         XCTAssertTrue(missing.isError)
+    }
+
+    func test_nothingIsMadeWhereNothingWas() async throws {
+        let empty = folder.appendingPathComponent("none.sqlite")
+        let tools = LibraryTools(
+            catalog: folder.appendingPathComponent("library.json"),
+            sidecars: EmbeddingsSidecarStore(baseDirectory: folder.appendingPathComponent("F")),
+            fullText: empty, makeBackend: { Backend() }
+        )
+        do {
+            _ = try await tools.call("find_text", .init(query: "power"))
+            XCTFail("There is no index to search.")
+        } catch {
+            XCTAssertTrue(error is FullTextIndex.NotReady)
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: empty.path))
     }
 
     func test_linksReadBack() throws {
