@@ -82,6 +82,7 @@ final class CitationTests: XCTestCase {
             ("Van Morrison", ["Morrison, Van"]),
             ("Nice, Translated by Richard", ["Nice, Richard"]),
             ("J EAN R ABE", ["Rabe, Jean"]), ("Paul A. Offit M.D.", ["Offit, Paul A."]),
+            ("by and about Aaron Swartz", ["Swartz, Aaron"]),
             ("Ernst Bloch et al", ["Bloch, Ernst"]), ("TSR, Inc.", ["TSR Inc"]),
             ("Original Thinkers Institute", ["Original Thinkers Institute"]),
             ("Saint Ignatius (of Loyola)", ["Saint Ignatius (of Loyola)"]),
@@ -111,6 +112,17 @@ final class CitationTests: XCTestCase {
         XCTAssertEqual(edited.editors.map(\.family), ["Brion"])
         XCTAssertEqual(edited.authors, [])
         XCTAssertEqual(goethe.corrected(title: "", author: "Unknown").authors, goethe.authors)
+        let bourdieu = try reference(
+            "<dc:creator>Pierre Bourdieu, Translated by Richard Nice</dc:creator>"
+        )
+        XCTAssertEqual(bourdieu.authors.map(\.full), ["Pierre Bourdieu"])
+        XCTAssertEqual(bourdieu.translators.map(\.full), ["Richard Nice"])
+        let lectures = try reference("""
+            <dc:creator>Foucault, Michel; Brion, edited by Fabienne; Sawyer, translated by Stephen W.</dc:creator>
+            """)
+        XCTAssertEqual(lectures.authors.map(\.full), ["Michel Foucault"])
+        XCTAssertEqual(lectures.editors.map(\.full), ["Fabienne Brion"])
+        XCTAssertEqual(lectures.translators.map(\.full), ["Stephen W. Sawyer"])
         // The library has the translator as the author.
         let letters = try reference("""
             <dc:creator>Timothy Sean Quinn</dc:creator><dc:creator>Ernst Jünger</dc:creator>

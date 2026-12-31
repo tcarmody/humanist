@@ -180,15 +180,17 @@ public struct BookReference: Sendable, Equatable {
                 let role = NameField.role(in: name)
                     ?? (attribute("role", of: element) ?? refined("role", of: element)
                         ?? usualRole).lowercased()
-                let names = Name.list(
-                    name, sortedAs: attribute("file-as", of: element)
-                        ?? refined("file-as", of: element)
-                )
-                switch role {
-                case "aut", "author": authors += names
-                case "edt", "editor": editors += names
-                case "trl", "translator": translators += names
-                default: break
+                let sorted = attribute("file-as", of: element)
+                    ?? refined("file-as", of: element)
+                let parts = NameField.parts(of: name)
+                for part in parts {
+                    let names = Name.list(part.names, sortedAs: parts.count == 1 ? sorted : nil)
+                    switch part.role ?? role {
+                    case "aut", "author": authors += names
+                    case "edt", "editor": editors += names
+                    case "trl", "translator": translators += names
+                    default: break
+                    }
                 }
             }
         }
@@ -250,11 +252,39 @@ public struct BookReference: Sendable, Equatable {
 /// Takes apart what EPUBs and library catalogs put in a name field.
 enum NameField {
 
-    /// "Edited by Andrew J. Mitchell", "Liu, Cixin, author".
+    /// "Pierre Bourdieu, translated by Richard Nice" names two people with a
+    /// part each. The role is nil for names with nothing in front.
+    static func parts(of text: String) -> [(role: String?, names: String)] {
+        text.split(separator: ";").flatMap { piece -> [(role: String?, names: String)] in
+            let piece = String(piece)
+            var parts: [(role: String?, names: String)] = [], role: String?
+            var start = piece.startIndex
+            func add(upTo end: String.Index) {
+                let names = piece[start..<end].trimmingCharacters(in: .whitespaces)
+                if !names.isEmpty { parts.append((role, names)) }
+            }
+            for match in piece.matches(
+                of: /(?i)(?:^|,|\band\b|&)\s*(edited|translated)\s+by\b/
+            ) {
+                add(upTo: match.range.lowerBound)
+                role = match.1.lowercased() == "edited" ? "edt" : "trl"
+                start = match.range.upperBound
+            }
+            add(upTo: piece.endIndex)
+            // "Mitchell, Edited by Andrew J." is one person, turned around.
+            if parts.count == 2, parts[0].role == nil, !parts[0].names.contains(" ") {
+                let given = parts[1].names.split(separator: " ")
+                if given.count == 1 || given.last?.wholeMatch(of: /\p{Lu}\./) != nil {
+                    return [(parts[1].role, "\(parts[0].names), \(parts[1].names)")]
+                }
+            }
+            return parts
+        }
+    }
+
+    /// "Liu, Cixin, author".
     static func role(in text: String) -> String? {
         let text = text.lowercased()
-        if text.contains(/(?:^|, )edited by\b/) { return "edt" }
-        if text.contains(/(?:^|, )translated by\b/) { return "trl" }
         guard let note = text.range(of: roleNote, options: .regularExpression) else { return nil }
         return switch text[note].first(where: \.isLetter) {
         case "e": "edt"
@@ -269,7 +299,7 @@ enum NameField {
     /// "Mitchell, Edited by Andrew J." is Mitchell, Andrew J.
     static func withoutHelp(_ text: String) -> String {
         text.replacingOccurrences(
-            of: #"(?i)(^|,)\s*(?:(?:edited|translated|written)\s+)?by\s"#, with: "$1 ",
+            of: #"(?i)(^|,)\s*(?:(?:edited|translated|written)\s+)?by\s(?:and about\s)?"#, with: "$1 ",
             options: .regularExpression
         )
     }
