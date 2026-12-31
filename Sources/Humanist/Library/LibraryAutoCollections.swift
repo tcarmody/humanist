@@ -33,8 +33,12 @@ enum LibraryAutoCollections {
     /// updates membership on the ones that survive. Returns a
     /// summary the caller can surface in the UI.
     @discardableResult
-    static func refresh(library: LibraryStore) -> RefreshResult {
-        let entries = library.entries
+    static func refresh(
+        library: LibraryStore, papers: Set<UUID> = PaperShelf.shared.bookIDs
+    ) -> RefreshResult {
+        // Papers have their own section, and their many authors would
+        // crowd out the books'.
+        let entries = library.entries.filter { !papers.contains($0.id) }
         let threshold = currentAuthorThreshold()
 
         // Build the desired auto-collection set from scratch

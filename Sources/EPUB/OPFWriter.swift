@@ -23,13 +23,17 @@ struct OPFWriter {
     /// by id at the caller. Empty for books with no figures.
     let imageItems: [Item]
     let modificationDate: Date
+    /// One element for each author, when they are known apart.
+    var creators: [String]?
 
     func render() -> String {
         let modString = Self.iso8601(modificationDate)
         let title = XMLEscape.text(book.title)
         let identifier = XMLEscape.text(book.identifier)
         let language = XMLEscape.attribute(book.language.rawValue)
-        let creator = book.author.map(XMLEscape.text)
+        let authors = (creators ?? book.author.map { [$0] } ?? [])
+            .map { "<dc:creator>\(XMLEscape.text($0))</dc:creator>" }
+            .joined(separator: "\n")
         // Tier 9 / Q-Metadata extras. Each line emits only when
         // the field is non-nil + non-empty so OPF stays clean for
         // user-built books that don't supply this info.
@@ -67,7 +71,7 @@ struct OPFWriter {
         <dc:identifier id="bookid">\(identifier)</dc:identifier>
         <dc:title>\(title)</dc:title>
         <dc:language>\(language)</dc:language>
-        \(creator.map { "<dc:creator>\($0)</dc:creator>" } ?? "")
+        \(authors)
         \(extrasBlock)<meta property="dcterms:modified">\(modString)</meta>
         </metadata>
         """

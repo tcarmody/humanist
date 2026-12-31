@@ -141,6 +141,11 @@ struct LibraryWindowView: View {
         .finished: UUID(uuidString: "00000000-0000-0000-0000-00000000EAD3")!,
     ]
     private let shelves = LibraryShelves.shared
+    /// Sidebar id of the research papers.
+    private static let papersRowID = UUID(
+        uuidString: "00000000-0000-0000-0000-00000000A2C1"
+    )!
+    private let paperShelf = PaperShelf.shared
     /// The smart collection being made or changed.
     @State private var smartCollectionSheet: SmartCollection?
     /// Non-nil while PDFs are being added.
@@ -2068,6 +2073,12 @@ struct LibraryWindowView: View {
                 id: id, name: status.name, bookIDs: shelves.books(with: status)
             )
         }
+        if id == Self.papersRowID {
+            return BookCollection(
+                id: id, name: "Papers",
+                bookIDs: library.entries.map(\.id).filter(paperShelf.bookIDs.contains)
+            )
+        }
         return shelves.smartCollection(id).map {
             BookCollection(
                 id: id, name: $0.name, bookIDs: shelves.contents.members[id] ?? []
@@ -2081,10 +2092,14 @@ struct LibraryWindowView: View {
     /// doesn't read "0 of 0".
     private var librarySubtitle: String {
         guard !library.entries.isEmpty else { return pdfProgress ?? "" }
-        let total = library.entries.count
+        // Papers are counted in their own section.
+        let isPapers = activeCollectionID == Self.papersRowID
+        let papers = paperShelf.bookIDs.count
+        let total = isPapers ? papers : library.entries.count - papers
+        let noun = isPapers ? "paper" : "book"
         let shown = displayedEntries.count
         var subtitle = shown == total
-            ? "\(total) book\(total == 1 ? "" : "s")"
+            ? "\(total) \(noun)\(total == 1 ? "" : "s")"
             : "\(shown) of \(total)"
         if !selection.isEmpty {
             subtitle += " · \(selection.count) selected"
@@ -2352,6 +2367,7 @@ struct LibraryWindowView: View {
                     }
                     .tag(UUID?.some(Self.pdfsRowID))
                 }
+                papersSection
                 readingSection
                 if !shelves.contents.smartCollections.isEmpty { smartSection }
                 let userCollections = library.collections
@@ -2405,6 +2421,30 @@ struct LibraryWindowView: View {
                 }
             }
             .listStyle(.sidebar)
+        }
+    }
+
+    private var papersSection: some View {
+        Section("Papers") {
+            if !paperShelf.bookIDs.isEmpty || activeCollectionID == Self.papersRowID {
+                sidebarRow("Papers", icon: "newspaper", count: paperShelf.bookIDs.count)
+                    .contextMenu {
+                        Button("Chat with These Papers") {
+                            if let papers = selfFilling(Self.papersRowID) {
+                                chatWithCollection(papers)
+                            }
+                        }
+                        .disabled(paperShelf.bookIDs.isEmpty)
+                    }
+                    .tag(UUID?.some(Self.papersRowID))
+            }
+            Button {
+                openWindow(id: PapersWindowView.windowID)
+            } label: {
+                Label("Find Papers…", systemImage: "plus.magnifyingglass")
+            }
+            .buttonStyle(.plain)
+            .help("New research papers from Hugging Face and AI Papers of the Week")
         }
     }
 
@@ -3024,6 +3064,9 @@ struct LibraryWindowView: View {
         var rows = library.entries
         if activeCollectionID == Self.pdfsRowID {
             rows = rows.filter(\.isPDF)
+        } else if activeCollectionID == nil {
+            let papers = paperShelf.bookIDs
+            if !papers.isEmpty { rows = rows.filter { !papers.contains($0.id) } }
         }
         if let lang = languageFilter {
             // Work each spelling out once, not once per book.

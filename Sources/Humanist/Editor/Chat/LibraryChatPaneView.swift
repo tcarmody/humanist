@@ -34,6 +34,7 @@ struct LibraryChatPaneView: View {
 
     // Same chat-appearance knobs as ChatPaneView — keys live in
     // ChatAppearance.Keys so the two surfaces share state.
+    @AppStorage(PaperShelf.inChatKey) private var includesPapers = false
     @AppStorage(ChatAppearance.Keys.fontFamily)
     private var appearanceFontFamilyRaw: String = ChatAppearance.FontFamily.system.rawValue
     @AppStorage(ChatAppearance.Keys.fontSize)
@@ -107,6 +108,8 @@ struct LibraryChatPaneView: View {
             mainStatusRow
             if vm.scopedURLs != nil {
                 scopedStatusRow
+            } else if !PaperShelf.shared.bookIDs.isEmpty {
+                papersStatusRow
             }
             if vm.asksEachBook {
                 eachBookStatusRow
@@ -303,6 +306,24 @@ struct LibraryChatPaneView: View {
                 .truncationMode(.tail)
             Spacer()
             Button("Clear") { vm.clearScope() }
+                .controlSize(.small)
+                .buttonStyle(.borderless)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 4)
+        .background(HumanistTheme.accent.opacity(0.06))
+    }
+
+    /// Whether questions to the whole library go to papers too.
+    private var papersStatusRow: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "newspaper")
+                .foregroundStyle(HumanistTheme.accent)
+                .imageScale(.small)
+            Text(includesPapers ? "Papers are included" : "Papers are left out")
+                .font(.caption)
+            Spacer()
+            Button(includesPapers ? "Leave Out" : "Include") { includesPapers.toggle() }
                 .controlSize(.small)
                 .buttonStyle(.borderless)
         }

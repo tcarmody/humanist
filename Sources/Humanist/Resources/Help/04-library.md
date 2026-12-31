@@ -44,6 +44,21 @@ Durable named groupings ("Foucault corpus", "for the chapter on biopolitics"). S
 
 One click in the sidebar header refreshes from existing metadata. The Classify button (`wand.and.stars`) runs the genre classifier on books without a genre stamp.
 
+## Papers
+
+**Window → Find Papers**, or *Find Papers…* in the sidebar, shows new research papers from two lists:
+
+- **Hugging Face Papers** — the past week, day by day, with the papers that have the most votes first.
+- **AI Papers of the Week** — DAIR.AI's ten papers a week, each with a summary, for the past four weeks.
+
+Click a paper to read its whole summary, and **Add** to put it in your library. To add several, select them and click **+**. A paper on both lists says so. The few that aren't on arXiv open in your browser instead.
+
+- **What you get** — arXiv's web version made into an EPUB, with its formulas, tables, pictures, notes and references. Click a reference or note number to see it. If arXiv has no web version, the PDF is added as it is.
+- **Where papers are** — under *Papers* in the sidebar, not in *All Books* or the automatic collections. The files are in the `Papers` folder of your library.
+- **Chat** — a new paper is indexed for chat as soon as it is added. If that needs Ollama and Ollama isn't running, the Find Papers window says so. Library chat leaves papers out until you click **Include** at the top of the chat. To ask only papers, right-click *Papers* → **Chat with These Papers**.
+
+arXiv asks programs to wait between requests, so a paper with many pictures takes a little while. The lists are checked when you open the window, at most every three hours.
+
 ## Reading status
 
 Every book is *Not Started*, *Want to Read*, *Reading* or *Finished*. Right-click one or more books → **Reading Status**, or use the button in the reader's toolbar. The sidebar lists the books you are reading, want to read and have finished.

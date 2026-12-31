@@ -160,6 +160,8 @@ public enum ConversionOutputSubfolder {
     public static let pdfs = "PDFs"
     /// EPUBs land here.
     public static let books = "Books"
+    /// Research papers added from the lists in the Papers window.
+    public static let papers = "Papers"
     /// Searchable-PDF siblings (source PDF + invisible OCR text
     /// overlay). Kept separate from `books` so the library folder
     /// is unambiguous: `Books/` is the EPUB collection that opens
