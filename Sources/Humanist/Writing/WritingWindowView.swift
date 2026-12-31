@@ -32,7 +32,7 @@ struct WritingWindowView: View {
                 .navigationSplitViewColumnWidth(min: 150, ideal: 190, max: 280)
         } content: {
             outline
-                .navigationSplitViewColumnWidth(min: 260, ideal: 360)
+                .navigationSplitViewColumnWidth(min: 280, ideal: 420)
         } detail: {
             detail.frame(minWidth: 320)
         }
@@ -220,7 +220,7 @@ struct WritingWindowView: View {
                 .accessibilityLabel(row.item.status.name)
             Text(row.item.title.value.isEmpty ? "Untitled" : row.item.title.value)
                 .fontWeight(row.depth == 0 ? .medium : .regular)
-                .lineLimit(1)
+                .lineLimit(2)
             if desk.undecided.contains(row.id) {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange)
