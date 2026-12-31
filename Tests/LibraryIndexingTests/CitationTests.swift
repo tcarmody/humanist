@@ -51,6 +51,57 @@ final class CitationTests: XCTestCase {
         )
     }
 
+    func test_fieldsWithSeveralNamesOrNotes() {
+        for (field, expected) in [
+            ("Gilles Deleuze, Felix Guattari", ["Deleuze, Gilles", "Guattari, Felix"]),
+            ("van den Broek, Antonie Gerard", ["van den Broek, Antonie Gerard"]),
+            ("García Márquez, Gabriel", ["García Márquez, Gabriel"]),
+            ("Michael F. Suarez, S. J.", ["Suarez, Michael F."]),
+            ("Andrew Newberg, M. D.", ["Newberg, Andrew"]),
+            ("Martin Luther King, Jr.", ["King Jr., Martin Luther"]),
+            ("King, Martin Luther, Jr.", ["King Jr., Martin Luther"]),
+            ("Hofstadter, Douglas R., 1945-", ["Hofstadter, Douglas R."]),
+            ("Jung, C. G. (Carl Gustav), 1875-1961.", ["Jung, C. G. (Carl Gustav)"]),
+            ("Max Weber (1864-1920)", ["Weber, Max"]),
+            ("Liu, Cixin, author", ["Liu, Cixin"]),
+            ("Edited by Andrew J. Mitchell", ["Mitchell, Andrew J."]),
+            ("Derrida, Jacques.,Slote, Sam.,Mitchell, Andrew J.",
+             ["Derrida, Jacques", "Slote, Sam", "Mitchell, Andrew J."]),
+            ("Ignatius Of Loyola", ["Ignatius of Loyola"]),
+            ("MICHEL FOUCAULT", ["Foucault, Michel"]),
+            ("SIMONE DE BEAUVOIR", ["de Beauvoir, Simone"]),
+            ("J. R. R. TOLKIEN", ["Tolkien, J. R. R."]),
+            ("Smith, M. D.", ["Smith, M. D."]), ("Hirsch, Ed", ["Hirsch, Ed"]),
+            ("Andrew Hurley (trans.)", ["Hurley, Andrew"]),
+            ("Editor", []), ("Unknown", []), ("Anonymous", []),
+        ] {
+            XCTAssertEqual(BookReference.Name.list(field).map(\.inverted), expected, field)
+        }
+    }
+
+    func test_peopleListedTwice() throws {
+        func reference(_ people: String) throws -> BookReference {
+            try XCTUnwrap(BookReference(opf: Data("""
+                <package xmlns:dc="d" xmlns:opf="o"><metadata>
+                <dc:title>On Revolution (Penguin Classics)</dc:title>\(people)
+                <dc:publisher>calibre</dc:publisher></metadata></package>
+                """.utf8)))
+        }
+        let goethe = try reference("""
+            <dc:creator>Johann Wolfgang von Goethe</dc:creator><dc:creator>Matthew Bell</dc:creator>
+            <dc:creator>Matthew Bell</dc:creator><dc:contributor opf:role="edt">Matthew Bell</dc:contributor>
+            """)
+        XCTAssertEqual(goethe.authors.map(\.family), ["von Goethe"])
+        XCTAssertEqual(goethe.editors.map(\.family), ["Bell"])
+        XCTAssertEqual(goethe.title, "On Revolution")
+        XCTAssertNil(goethe.publisher)
+        let edited = try reference("<dc:creator>Edited by Fabienne Brion</dc:creator>")
+        XCTAssertEqual(edited.editors.map(\.family), ["Brion"])
+        XCTAssertEqual(edited.authors, [])
+        XCTAssertEqual(goethe.corrected(title: "", author: "Unknown").authors, goethe.authors)
+        XCTAssertEqual(BookReference.withoutSeries("Ethics (2nd edition)"), "Ethics (2nd edition)")
+    }
+
     func test_packageFile() throws {
         let opf = """
             <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
@@ -127,6 +178,18 @@ final class CitationTests: XCTestCase {
         XCTAssertEqual(label(pages, at: "thirteenth", in: xhtml), "13")
         XCTAssertEqual(label(pages, at: "fourteenth", in: xhtml), "14")
         XCTAssertNil(pages.page(chapter: 5, at: 0))
+    }
+
+    func test_aChapterBetweenTwoPages() {
+        let marks = { (page: Int) in "<body><span epub:type=\"pagebreak\" title=\"\(page)\"/>x</body>" }
+        func page(before: Int, after: Int) -> String? {
+            PrintedPages(
+                chapters: [("a", marks(before)), ("b", "<body>x</body>"), ("c", marks(after))],
+                lists: [:]
+            ).page(chapter: 1, at: 7)?.label
+        }
+        XCTAssertEqual(page(before: 8, after: 9), "8")
+        XCTAssertNil(page(before: 8, after: 12))
     }
 
     func test_pagesFromAConvertedPDFAreNamedSo() {

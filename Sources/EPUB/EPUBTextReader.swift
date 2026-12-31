@@ -41,7 +41,14 @@ public enum EPUBTextReader {
 
     public static func contents(epubURL: URL) throws -> Contents {
         let archive = try Archive(url: epubURL, accessMode: .read)
-        let package = try OPFReader().read { try data(at: $0, in: archive) }
+        // The archive looks through its whole list for each path, which takes
+        // many seconds in a book of thousands of files.
+        let entries = Dictionary(archive.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
+        func data(at path: String) throws -> Data {
+            guard let entry = entries[path] else { throw Failure.missingEntry(path) }
+            return try Self.data(of: entry, in: archive)
+        }
+        let package = try OPFReader().read(entry: data(at:))
         let opfDir = (package.opfPathRelativeToRoot as NSString)
             .deletingLastPathComponent
         func path(of item: OPFReader.ManifestItem) -> String {
@@ -53,12 +60,12 @@ public enum EPUBTextReader {
             )
         }
         func text(at path: String) -> String? {
-            guard let bytes = try? data(at: path, in: archive) else { return nil }
+            guard let bytes = try? data(at: path) else { return nil }
             return String(data: bytes, encoding: .utf8)
                 ?? String(data: bytes, encoding: .utf16)
         }
         return Contents(
-            packageFile: try data(at: package.opfPathRelativeToRoot, in: archive),
+            packageFile: try data(at: package.opfPathRelativeToRoot),
             chapters: package.spine.map { id in
                 guard let item = package.manifestById[id] else { return ("", nil) }
                 let path = path(of: item)
@@ -79,6 +86,10 @@ public enum EPUBTextReader {
         guard let entry = archive[path] else {
             throw Failure.missingEntry(path)
         }
+        return try data(of: entry, in: archive)
+    }
+
+    private static func data(of entry: Entry, in archive: Archive) throws -> Data {
         var out = Data()
         _ = try archive.extract(entry, skipCRC32: true) { out.append($0) }
         return out

@@ -44,10 +44,21 @@ public struct PrintedPages: Sendable {
         guard chapters.indices.contains(chapter) else { return nil }
         let markers = chapters[chapter]
         if let marker = markers.last(where: { $0.location <= location }) { return marker.page }
+        if markers.isEmpty { return page(ofWhole: chapter) }
         // The chapter began on the page before its first marker.
         guard let next = markers.first?.page, let number = Int(next.label), number > 1
         else { return nil }
         return Page(label: String(number - 1), isOfScan: next.isOfScan)
+    }
+
+    /// The page of a chapter without markers, if it fits between two that
+    /// follow each other.
+    private func page(ofWhole chapter: Int) -> Page? {
+        guard let before = chapters[..<chapter].last(where: { !$0.isEmpty })?.last?.page,
+              let after = chapters[chapter...].first(where: { !$0.isEmpty })?.first?.page,
+              let last = Int(before.label), Int(after.label) == last + 1,
+              before.isOfScan == after.isOfScan else { return nil }
+        return before
     }
 
     // MARK: - Finding markers
@@ -120,7 +131,10 @@ public struct PrintedPages: Sendable {
     }
 
     private static func number(inID id: String) -> String? {
-        id.firstMatch(
+        // A large book has hundreds of thousands of ids, and the pattern is
+        // slow to try on each.
+        guard id.first == "p" || id.first == "P" else { return nil }
+        return id.firstMatch(
             of: /^(?:page|pg|pagebreak|pagenum|pgbrk)[_\-.]?0*([1-9][0-9]*|[ivxlcdm]+)$/.ignoresCase()
         ).map { String($0.1) }
     }
