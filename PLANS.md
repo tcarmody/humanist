@@ -39,7 +39,8 @@ first. PDFs can sit in the library and be read as they are, but the
 recommended path for a PDF is still to convert it. When a feature can't
 serve both formats equally well, build it for EPUB.
 
-Wanted, but not yet. Tim asked to keep these two for later:
+Wanted, but not yet. Tim asked to keep these for later: the first two on
+2026-12-29, the other three on 2026-12-31.
 
 ### R-Read-Aloud — Read books aloud
 
@@ -70,6 +71,259 @@ main search skips every PDF. The page reading this needs exists already.
 
 Size: large. The library held no PDFs on 2026-12-29, so do this only
 once there are PDFs worth searching.
+
+### F-Paper-Feeds — Follow research papers from RSS feeds
+
+Added 2026-12-31. Subscribe to a feed of research papers. Humanist then
+downloads each new paper, turns it into an EPUB and indexes it, so it can
+be read, searched and used in library chat like any book.
+
+**What you'd see**
+
+- A Feeds section in the library's sidebar. Paste a feed's address, or
+  pick an arXiv subject.
+- Each feed has a filter (words, authors) and one of two modes: *Show me
+  the list*, where you pick the papers to add, or *Add automatically*.
+- Papers arrive in a collection per feed, with a count of new ones, and
+  can be left out of library chat.
+- A paper that couldn't be fetched stays in the list with the reason and
+  a link to its page.
+
+**How it would work**
+
+1. *Check.* While the app is open, read each feed about once a day. RSS
+   and Atom are both needed. After a gap, say that papers may have been
+   missed: feeds hold only recent items (bioRxiv's, the latest 30).
+2. *Choose.* Skip papers seen before, by DOI or arXiv number. A new
+   version of a paper is offered as an update and never replaces a copy
+   with highlights in it.
+3. *Fetch.* Use the best source the paper has:
+   - arXiv's HTML version, where there is one, packed straight into an
+     EPUB. It needs no page reading and should keep headings, links and
+     formulas. This needs a new importer: today's HTML conversion reduces
+     a page to headings and paragraphs.
+   - Otherwise the PDF, through the normal conversion queue.
+   - For journal feeds that give only a DOI, ask Unpaywall for a free
+     legal copy. If there is none, keep the title and link. Never try to
+     get around a paywall or a sign-in.
+4. *Record.* Take title, authors, date, DOI and abstract from the feed,
+   not from the PDF. Citations need the DOI and an article format; they
+   cover books today.
+5. *Index.* Full-text search picks up new books by itself. Search by
+   meaning doesn't: conversions aren't indexed for it until *Index
+   Library* is run, so this feature has to add that step. With Ollama's
+   model, Ollama must be running; if it isn't, the paper waits.
+
+**What already exists:** the Input folder watcher, the conversion queue,
+duplicate checks by file hash, the per-book indexer, collections and
+citations.
+
+**Rules to keep**
+
+- Reading on the Mac is the default. A feed never uses a paid page reader
+  unless that feed is switched to one, with a monthly spending limit.
+- Built-in reading handles two columns and tables but doesn't produce
+  formulas. Papers full of mathematics need the HTML version, Surya 2.5
+  or a cloud reader.
+- arXiv asks for at most one feed or API request every three seconds, on
+  one connection, and points programs to `export.arxiv.org`. Its terms
+  allow keeping papers for personal use, not passing them on. Don't
+  bundle or share fetched papers.
+- Cap the number added per feed per day (20 to start). A whole arXiv
+  subject can announce far more than anyone reads, and unread papers
+  would crowd books out of library chat's answers.
+- Keep feed data in a file of its own beside the catalog. An older
+  Humanist sharing the library drops catalog fields it doesn't know and
+  can't read a new kind of automatic collection. Let one Mac do the
+  fetching, so two don't add the same paper.
+
+**Stages**
+
+1. arXiv feeds, list mode, HTML or PDF, indexed on arrival. Medium.
+2. Automatic mode with filters and limits; other feeds; DOI lookup.
+   Medium.
+3. Rank new papers by closeness to your books and highlights, using the
+   vectors that Related Passages uses. Small, and possibly the best part.
+
+**Try first:** 20 papers from the feeds you'd follow. Count how many have
+an HTML version, and compare it with the converted PDF.
+
+**To decide:** which feeds to start with, and whether papers belong in
+the main library or in a separate section. I'd use a separate section,
+left out of library chat unless chosen.
+
+Sources: [arXiv feeds](https://info.arxiv.org/help/rss.html),
+[arXiv API terms](https://info.arxiv.org/help/api/tou.html),
+[arXiv bulk access](https://info.arxiv.org/help/bulk_data.html),
+[arXiv HTML papers](https://info.arxiv.org/about/accessible_HTML.html),
+[bioRxiv feeds](https://connect.biorxiv.org/),
+[Unpaywall data format](https://www.unpaywall.org/data-format).
+
+### R-Two-Editions — Two editions side by side
+
+Added 2026-12-31 (idea 7 of the third round). Open two translations, or
+an original and its translation, in one window. Scroll one and the other
+follows to the same passage.
+
+**What you'd see**
+
+- *Compare with Another Edition…* on a book, suggesting likely matches
+  by author and title. Translated titles differ, so any book can be
+  picked by hand.
+- Two panes. Click a paragraph to highlight its partner. A paragraph with
+  no partner says so instead of pointing at a wrong one.
+- *These match*, to fix a wrong pairing by hand. The fix is kept and the
+  paragraphs around it are matched again.
+- Copy both passages with both citations. Highlights stay with their own
+  book.
+
+**The hard part: matching paragraphs**
+
+Translators split, merge, drop and reorder paragraphs, and editions
+differ in introductions, notes and chapter breaks. So match in steps,
+each limited by the one before:
+
+1. Pair the chapters by number, title, length and overall meaning. Leave
+   introductions, notes and indexes unpaired.
+2. Use fixed points: verse and section numbers, Stephanus or Bekker
+   numbers, names, dates and figures.
+3. Between fixed points, find the best in-order pairing of paragraphs by
+   meaning and length, allowing one-to-two, two-to-one and none.
+4. Mark weak pairings as unsure. Scrolling then moves smoothly between
+   the sure ones.
+
+Paragraphs, not sentences. Published work on aligning eight languages'
+versions of Manzoni's *I promessi sposi* found that sentence matching
+often gives long many-to-many groups, and that omissions and reordering
+are where methods fail. It gives no accuracy figures to plan on.
+
+**What already exists:** meaning vectors for every indexed book, the EPUB
+reader, highlights and citations. *Compare EPUBs* is different: it
+compares two conversions of the same text word for word.
+
+**Limits to plan for**
+
+- Library vectors skip passages under 60 characters, so short lines of
+  dialogue need vectors of their own here.
+- EmbeddingGemma 2 is trained on over 100 languages, but its published
+  scores don't cover matching across languages. Apple's built-in vectors
+  are made per language and can't do it. Ancient Greek and Latin are
+  untested.
+- Store a pairing against both files' contents, so editing either book
+  triggers a new match, and keep hand-made fixes separately.
+- Duplicate cleanup matches on title and author, so it can list two
+  translations as duplicates. Books that have been paired should be left
+  out of it.
+
+**Stages**
+
+1. A test with no interface: two English translations of one book, then
+   an original with a translation. Mark 100 paragraphs by hand in each
+   and count correct matches. Small.
+2. If at least 90 of 100 are right within one paragraph: the two-pane
+   window, with scrolling, highlighting and fixes. Medium to large.
+3. If not: the same window synced by chapter and by hand-set points,
+   which is still useful and needs no matching.
+4. Later: one bilingual EPUB from a pair, and facing-page books such as
+   Loebs split into two streams (see C-Multi-Stream-EPUB).
+
+**To decide:** which two pairs of books to test on.
+
+Source: [Multilingual edition of *I promessi sposi*, CHR
+2024](https://ceur-ws.org/Vol-3834/paper128.pdf),
+[EmbeddingGemma 2](https://huggingface.co/google/embeddinggemma-2).
+
+### X-iPad-iPhone — A reader for iPad and iPhone
+
+Added 2026-12-31 (idea 8 of the third round). Read the library on an iPad
+or iPhone, with highlights, notes and reading positions shared with the
+Mac. The Mac stays the place for converting, editing and indexing.
+
+**First version**
+
+- The library list with covers, collections and search by title and
+  author.
+- The EPUB reader: contents, text size and theme, find in book.
+- Highlights in the Mac's colors, notes, and the reading position, going
+  both ways.
+- Download a book to keep it offline, and remove the download.
+- iPad first, with the iPhone using the same screens in one column.
+
+**Not in it:** conversion, page reading, the editor, making indexes,
+topics, writing projects. Library chat and search inside every book come
+later, if at all.
+
+**How it would share the library**
+
+- The library already lives in one folder, and with *Share library across
+  machines* on, its catalog, marks and positions are there too. On the
+  iPad you'd choose that folder in iCloud Drive once; iOS lets an app
+  remember it.
+- Each device writes only marks files of its own and reads everyone's.
+  An iPad would join as one more device, so the rule that no note may be
+  lost carries over.
+- The first version only reads the catalog. That way a phone can't damage
+  the list of 3,450 books.
+- Books that iCloud hasn't downloaded must show as such and open once
+  fetched. The Mac's code for this can be shared.
+- The indexes stay on the Mac. On 2026-12-30 they took 31 GB for search
+  by meaning and 5.5 GB for full text.
+
+**The work in the code**
+
+- The package builds for macOS only, and every target points at Homebrew's
+  Tesseract headers. `EPUB`, `Document` and the reading and sync code have
+  to build without them.
+- The catalog, marks and sync code sits inside the Mac app target, and
+  must move to a shared library first. The Mac app gains from this too:
+  the command-line tool could use the same code.
+- `EPUBValidator` starts other programs, which iOS doesn't allow, so it
+  stays Mac-only. `LibraryIndexing` depends on `PDFIngest`, which uses
+  AppKit in places.
+- The reader's page is a web view, so its scripts and styles should carry
+  over. The view around it, about 3,000 lines written for the Mac, has to
+  be written again for touch: selection menus, page turns, split view,
+  Pencil.
+
+**Getting it onto a device:** without a paid Apple Developer membership,
+an installed app stops working after 7 days. Membership is $99 a year and
+allows TestFlight, where each build lasts up to 90 days. The App Store
+would add review and support, and isn't needed for personal use.
+
+**Stages**
+
+1. Move the shared code out of the Mac app, with no visible change.
+   Medium.
+2. A bare iPad app that opens the shared folder, lists the books and
+   shows one. This tests the risky part, iCloud with thousands of files.
+   Medium.
+3. Highlights, notes and positions, tested against a real Mac. Sync has
+   only been tested with simulated Macs so far. Medium.
+4. iPhone layout, offline downloads, covers, polish. Medium.
+5. Optional: full-text search and chat over downloaded books. Large.
+
+Size: very large, the biggest item in this section. Stop after stage 2 if
+the shared folder is slow or unreliable, and reconsider how books get to
+the device.
+
+**Cheaper alternative:** send chosen EPUBs to Apple Books and read them
+there. It works today, but highlights and positions don't come back.
+
+**To decide:** whether you'd pay for the membership, and whether reading
+and highlighting alone would be enough to use it.
+
+Sources: [folder access on
+iOS](https://developer.apple.com/documentation/uikit/providing-access-to-directories),
+[free and paid
+memberships](https://developer.apple.com/support/compare-memberships/),
+[what the paid membership
+includes](https://developer.apple.com/programs/whats-included/),
+[TestFlight](https://developer.apple.com/help/app-store-connect/test-a-beta-version/testflight-overview).
+
+**Order for these three:** paper feeds first, because most of the parts
+exist and each stage is useful alone. Then the matching test for two
+editions, which is small and settles whether the rest is worth building.
+The iPad reader last, once sync has run between two real Macs.
 
 ---
 
