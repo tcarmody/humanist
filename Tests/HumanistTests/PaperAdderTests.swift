@@ -149,8 +149,8 @@ final class PaperAdderTests: XCTestCase {
         XCTAssertTrue(chapters[1].contains("<p id=\"hu-p-1-0\""))
 
         let cited = try CitableBook(epubURL: entry.epubURL)
-        XCTAssertEqual(cited.reference.authors.map(\.family), ["Author", "Writer"])
-        XCTAssertEqual(cited.reference.year, "2026")
+        XCTAssertEqual(cited.reference?.authors.map(\.family), ["Author", "Writer"])
+        XCTAssertEqual(cited.reference?.year, "2026")
 
         let asked = web.requests.count
         adder.add([listed], to: library)

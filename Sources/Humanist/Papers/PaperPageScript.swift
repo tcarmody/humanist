@@ -21,7 +21,11 @@ enum PaperPageScript {
       try {
         if (baseElement) { base = new URL(baseElement.getAttribute('href'), base).href; }
       } catch (error) {}
-      var page = base.split('#')[0];
+      // The same page may be named with or without its version.
+      function pageOf(url) {
+        return url.split(/[?#]/)[0].replace(/\/$/, '').replace(/v\d+$/, '');
+      }
+      var pages = [pageOf(base), pageOf(options.url)];
 
       function all(selector, root) {
         return Array.from((root || article).querySelectorAll(selector));
@@ -71,8 +75,7 @@ enum PaperPageScript {
           try { target = new URL(href, base); } catch (error) {}
         }
         if (!target || !/^(https?|mailto):$/.test(target.protocol)) { unwrap(a); return; }
-        if (target.hash && (href[0] === '#' || target.href.split('#')[0] === page
-            || target.href.split('#')[0] === options.url.split('#')[0])) {
+        if (target.hash && (href[0] === '#' || pages.indexOf(pageOf(target.href)) !== -1)) {
           var id = target.hash.slice(1);
           try { id = decodeURIComponent(id); } catch (error) {}
           if (!doc.getElementById(id)) { unwrap(a); return; }
