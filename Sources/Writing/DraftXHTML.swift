@@ -110,7 +110,7 @@ public enum DraftXHTML {
     // MARK: - Reading
 
     static func document(_ page: Data) -> XMLDocument? {
-        try? XMLDocument(data: page, options: [.nodePreserveWhitespace])
+        SpacedXML.document(page)
     }
 
     static func blocks(in document: XMLDocument?) throws -> [DraftBlock] {
@@ -166,7 +166,7 @@ public enum DraftXHTML {
             (element.children ?? []).flatMap { node -> [DraftSpan] in
                 guard let child = node as? XMLElement else {
                     return node.kind == .text
-                        ? [DraftSpan(node.stringValue ?? "", look, link: link)] : []
+                        ? [DraftSpan(SpacedXML.text(node), look, link: link)] : []
                 }
                 let name = child.localName ?? ""
                 if name == "br" { return [DraftSpan("\n", look, link: link)] }
