@@ -108,6 +108,9 @@ struct LibraryChatPaneView: View {
             if vm.scopedURLs != nil {
                 scopedStatusRow
             }
+            if vm.asksEachBook {
+                eachBookStatusRow
+            }
             if !vm.excludedBookURLs.isEmpty {
                 exclusionStatusRow
             }
@@ -171,6 +174,19 @@ struct LibraryChatPaneView: View {
             .accessibilityLabel(vm.useLongFormSynthesis
                   ? "Switch to short answers"
                   : "Switch to long-form answers")
+            Button {
+                vm.asksEachBook.toggle()
+            } label: {
+                Image(systemName: vm.asksEachBook
+                      ? "square.split.1x2.fill" : "square.split.1x2")
+            }
+            .controlSize(.small)
+            .buttonStyle(.borderless)
+            .help(vm.asksEachBook
+                  ? "Go back to one answer from all books together"
+                  : "Ask each book separately: one answer per book")
+            .accessibilityLabel("Ask each book separately")
+            .accessibilityAddTraits(vm.asksEachBook ? .isSelected : [])
             Button {
                 showRetrievalDetail.toggle()
             } label: {
@@ -289,6 +305,25 @@ struct LibraryChatPaneView: View {
             Button("Clear") { vm.clearScope() }
                 .controlSize(.small)
                 .buttonStyle(.borderless)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 4)
+        .background(HumanistTheme.accent.opacity(0.06))
+    }
+
+    private var eachBookStatusRow: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "square.split.1x2")
+                .foregroundStyle(HumanistTheme.accent)
+                .imageScale(.small)
+            Text(vm.scopedURLs == nil
+                 ? "One answer per book, from the \(AskEachBook.booksFromLibrary) closest books. "
+                    + "Select books and choose Chat with Selected to pick them yourself."
+                 : "One answer per book, for up to \(AskEachBook.mostBooks) books.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer()
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 4)
@@ -469,7 +504,8 @@ struct LibraryChatPaneView: View {
     private var inputRow: some View {
         ChatInputRow(
             text: $vm.input,
-            placeholder: "Ask a question across your library…",
+            placeholder: vm.asksEachBook
+                ? "Ask each book a question…" : "Ask a question across your library…",
             isThinking: vm.isThinking,
             isBlocked: !indexCoordinator.isStable,
             onSend: { Task { await vm.send() } }

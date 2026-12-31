@@ -40,6 +40,8 @@ final class LibraryChatViewModel: ObservableObject {
     /// "summarize what my library says about heterotopia" naturally
     /// wants more than a tight paragraph.
     @Published var useLongFormSynthesis: Bool = false
+    /// Answer from each book by itself. See `AskEachBook`.
+    @Published var asksEachBook: Bool = false
     /// Optional retrieval restriction. When non-nil, library
     /// search and entity matches both filter to the URLs in this
     /// set so the answer comes from just the selected books.
@@ -342,6 +344,13 @@ final class LibraryChatViewModel: ObservableObject {
                 }
                 return
             }
+            if self.asksEachBook {
+                await self.askEachBook(
+                    query, earlier: priorUserQuery, queryVector: queryVector,
+                    in: library, with: chosenBackend
+                )
+                return
+            }
             // Entity + alias boosts. Same gating as the per-book
             // path — when the user disables entity retrieval in
             // Settings, both NER hits and aliases skip.
@@ -572,6 +581,133 @@ final class LibraryChatViewModel: ObservableObject {
             return vectors.first
         } catch {
             return nil
+        }
+    }
+
+    // MARK: - Asking each book
+
+    private func askEachBook(
+        _ question: String, earlier: String?, queryVector: [Float],
+        in index: LibraryEmbeddingIndex, with chat: ChatBackend
+    ) async {
+        defer {
+            toolStatus = nil
+            isThinking = false
+            streamTask = nil
+        }
+        let entries = library?.entries ?? []
+        let excluded = excludedBookURLs
+        let names = index.names(in: question)
+
+        /// The best passages in these books, or in all.
+        func passages(in books: Set<URL>?, count: Int) async -> [LibraryEmbeddingIndex.Hit] {
+            let exact = await LibraryChatTools.exactPassages(
+                for: question, entries: entries, scope: books, excluded: excluded,
+                search: LibrarySearchModel.app, limit: count
+            )
+            return await Task.detached(priority: .userInitiated) {
+                LibraryEmbeddingIndex.selection(
+                    of: index.search(
+                        queryVector: queryVector,
+                        topK: count * LibraryEmbeddingIndex.spareHits,
+                        names: names, exactHits: exact,
+                        restrictTo: books, excluding: excluded
+                    ),
+                    for: question, count: count
+                )
+            }.value
+        }
+
+        let scope = scopedURLs
+        let chosen = scope.map { scope in
+            let urls = Set(scope.map(\.canonicalForFile))
+                .subtracting(excluded.map(\.canonicalForFile))
+            return entries.filter { urls.contains($0.epubURL.canonicalForFile) }
+                .map { AskEachBook.Book(url: $0.epubURL, title: $0.title, author: $0.author) }
+        }
+        let (books, leftOut) = AskEachBook.books(
+            for: await passages(in: scope, count: 200), chosen: chosen
+        )
+
+        var answered = 0
+        var silent: [AskEachBook.Book] = [], unread: [AskEachBook.Book] = []
+        do {
+            for (number, book) in books.enumerated() {
+                toolStatus = "Asking \(number + 1) of \(books.count): \(book.title)…"
+                let hits = await passages(in: [book.url], count: AskEachBook.passagesPerBook)
+                try Task.checkCancellation()
+                guard !hits.isEmpty else {
+                    unread.append(book)
+                    continue
+                }
+                let registry = LibraryChatTools.TurnBookRegistry()
+                let answer = try await answer(
+                    system: AskEachBook.systemPrompt(longForm: useLongFormSynthesis),
+                    prompt: AskEachBook.prompt(
+                        question: question, earlier: earlier, book: book,
+                        passages: LibraryChatTools.renderPassages(
+                            hits, registry: registry, maxParaChars: maxParagraphChars
+                        )
+                    ),
+                    with: chat
+                )
+                try Task.checkCancellation()
+                guard let text = AskEachBook.message(for: answer, from: book) else {
+                    silent.append(book)
+                    continue
+                }
+                answered += 1
+                let message = BookChatMessage(role: .assistant, text: text)
+                messages.append(message)
+                finalizeAgenticDraft(
+                    id: message.id, registry: registry, accumulatedHits: hits
+                )
+            }
+        } catch is CancellationError {
+            return
+        } catch {
+            appendAndPersist(BookChatMessage(
+                role: .assistant, text: "Couldn't answer that — \(error.localizedDescription)."
+            ))
+            return
+        }
+        if let closing = AskEachBook.closing(
+            answered: answered, silent: silent, unread: unread, leftOut: leftOut
+        ) {
+            appendAndPersist(BookChatMessage(role: .assistant, text: closing))
+        } else if books.isEmpty {
+            appendAndPersist(BookChatMessage(
+                role: .assistant, text: "No book has a passage close to this question."
+            ))
+        }
+    }
+
+    /// One answer without tools or history.
+    private func answer(
+        system: String, prompt: String, with chat: ChatBackend
+    ) async throws -> String {
+        let maxTokens = useLongFormSynthesis ? 1600 : 800
+        switch chat {
+        case .cloudHaiku, .cloudSonnet:
+            let response = try await client.send(AnthropicMessageRequest(
+                model: chat == .cloudSonnet ? .sonnet5_5 : .haiku5_5,
+                maxTokens: maxTokens,
+                system: .cached(system, ttl: .oneHour),
+                messages: [Message(role: .user, content: .plain(prompt))],
+                thinking: .disabled,
+                tools: nil
+            ))
+            return response.content.compactMap { block in
+                if case .text(let text) = block { text } else { nil }
+            }.joined()
+        case .localOllama:
+            var text = ""
+            for try await event in ollama.chatAgenticStream(
+                model: ollamaModel, messages: [.system(system), .user(prompt)], tools: []
+            ) {
+                if case .textDelta(let delta) = event { text += delta }
+            }
+            return text
         }
     }
 

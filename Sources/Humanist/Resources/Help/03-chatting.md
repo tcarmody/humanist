@@ -19,6 +19,15 @@ Hybrid retrieval fuses four signals via reciprocal rank fusion:
 
 With a cloud model, a short book (up to about 80 pages) is sent whole with each question, so nothing is missed.
 
+## Ask each book separately
+
+The split-square button at the top of library chat gives one answer per book in place of a blend. Use it to compare: "What does each of these say about promises?"
+
+- Select books in the Library and choose *Chat with Selected* to pick them, up to 12 at a time. Without a selection, the 8 books with the closest passages are asked.
+- Each answer comes from that book's own passages only, with its own citations. Books that say nothing about the question are listed at the end.
+- Every book is a separate request, so with a cloud model a question costs about as many small requests as there are books.
+- An earlier question is passed along, so a follow-up works; earlier answers aren't.
+
 ## Citations
 
 Every reply with retrieval has clickable citation chips. Clicking a chip:

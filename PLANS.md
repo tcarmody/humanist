@@ -4823,7 +4823,7 @@ based on whether your workflow leans heavily on writing-up.
    library "Quotes" pane (passage text + source book + chapter +
    the question that surfaced it). Becomes a chat-driven
    highlights file. ~1 day. Pairs naturally with Citation export.
-4. **Ask-each-book mode** — one query, one independent answer
+4. ~~**Ask-each-book mode**~~ — **shipped** (`AskEachBook.swift`). One query, one independent answer
    *per book in scope*. Different from today's RRF-merged answer;
    useful for surveys ("what does each of these books say about
    X?") rather than synthesis ("what does my library say about

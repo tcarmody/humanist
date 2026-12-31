@@ -365,18 +365,7 @@ enum LibraryChatTools {
             """
             return out
         }
-        var paragraphLines: [String] = []
-        for hit in hits {
-            let idx = registry.index(
-                for: hit.epubURL,
-                title: hit.bookTitle,
-                author: hit.bookAuthor
-            )
-            let text = (hit.text ?? "").prefix(maxParaChars)
-            paragraphLines.append(
-                "[book:\(idx) chapter:\(hit.chapterIdx) para:\(hit.paragraphIdx)]\n  • \(text)"
-            )
-        }
+        let paragraphs = renderPassages(hits, registry: registry, maxParaChars: maxParaChars)
         var out = ""
         if let overview {
             out += overview.render() + "\n\n"
@@ -394,8 +383,21 @@ enum LibraryChatTools {
             }
         }
         out += "\nRelevant paragraphs:\n"
-        out += paragraphLines.joined(separator: "\n")
+        out += paragraphs
         return out
+    }
+
+    /// Passages under the labels the model cites them by.
+    static func renderPassages(
+        _ hits: [LibraryEmbeddingIndex.Hit], registry: TurnBookRegistry, maxParaChars: Int
+    ) -> String {
+        hits.map { hit in
+            let idx = registry.index(
+                for: hit.epubURL, title: hit.bookTitle, author: hit.bookAuthor
+            )
+            let text = (hit.text ?? "").prefix(maxParaChars)
+            return "[book:\(idx) chapter:\(hit.chapterIdx) para:\(hit.paragraphIdx)]\n  • \(text)"
+        }.joined(separator: "\n")
     }
 
     /// Library-at-a-glance preamble that anchors the model in the

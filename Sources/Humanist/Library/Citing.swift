@@ -1,4 +1,5 @@
 import AppKit
+import EPUB
 import LibraryIndexing
 
 /// What a book's own file adds to a citation of it.
