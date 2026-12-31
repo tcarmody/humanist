@@ -25,6 +25,12 @@ public actor FullTextIndex {
 
         public var passageCount: Int { passages.count }
 
+        init(stamp: FileStamp, passages: [Passage], hasLooseText: Bool) {
+            self.stamp = stamp
+            self.passages = passages
+            self.hasLooseText = hasLooseText
+        }
+
         /// Opens the EPUB, so call it off the main thread.
         public init(epubURL: URL) throws {
             // Stamp first: an edit during the read then looks newer
@@ -156,6 +162,21 @@ public actor FullTextIndex {
             }
             db = try Self.open(url)
         }
+    }
+
+    public struct NotReady: Error, LocalizedError {
+        public var errorDescription: String? {
+            "Humanist hasn't read the books' text yet. Open Humanist's Library window first."
+        }
+    }
+
+    /// Opens an index that is there already, and changes nothing in it.
+    public init(readingFrom url: URL) throws {
+        guard FileManager.default.fileExists(atPath: url.path) else { throw NotReady() }
+        db = try SQLiteConnection(url: url, readOnly: true)
+        var version: Int64 = 0
+        try db.run("PRAGMA user_version") { version = $0.int(0) }
+        guard version == Self.schemaVersion else { throw NotReady() }
     }
 
     private static func open(_ url: URL) throws -> SQLiteConnection {
@@ -353,6 +374,57 @@ public actor FullTextIndex {
             out.append(Passage(
                 chapterIdx: Int($0.int(0)), paragraphIdx: Int($0.int(1)),
                 anchorID: $0.text(2), text: $0.text(3) ?? ""
+            ))
+        }
+        return out
+    }
+
+    // MARK: - Reading
+
+    /// A chapter's passages from `paragraph` on, in reading order.
+    public func passages(
+        of libraryID: UUID, chapter: Int, from paragraph: Int = 0, limit: Int
+    ) throws -> [Passage] {
+        guard let row = try bookRow(libraryID.uuidString) else { return [] }
+        var out: [Passage] = []
+        try db.run(
+            """
+            SELECT chapter, paragraph, anchor, text FROM passages
+            WHERE id BETWEEN ? AND ? AND chapter = ? AND paragraph >= ?
+            ORDER BY id LIMIT ?
+            """,
+            [.int(Self.firstRow(row)), .int(Self.lastRow(row)), .int(Int64(chapter)),
+             .int(Int64(paragraph)), .int(Int64(limit))]
+        ) {
+            out.append(Passage(
+                chapterIdx: Int($0.int(0)), paragraphIdx: Int($0.int(1)),
+                anchorID: $0.text(2), text: $0.text(3) ?? ""
+            ))
+        }
+        return out
+    }
+
+    public struct Chapter: Sendable, Equatable {
+        public let index: Int
+        public let passageCount: Int
+        /// The first passage, usually the heading.
+        public let opening: String
+    }
+
+    /// The parts of a book that have text. For a PDF, its pages.
+    public func chapters(of libraryID: UUID) throws -> [Chapter] {
+        guard let row = try bookRow(libraryID.uuidString) else { return [] }
+        var out: [Chapter] = []
+        // With min(), SQLite takes the other columns from the same row.
+        try db.run(
+            """
+            SELECT chapter, count(*), text, min(id) FROM passages
+            WHERE id BETWEEN ? AND ? GROUP BY chapter ORDER BY chapter
+            """,
+            [.int(Self.firstRow(row)), .int(Self.lastRow(row))]
+        ) {
+            out.append(Chapter(
+                index: Int($0.int(0)), passageCount: Int($0.int(1)), opening: $0.text(2) ?? ""
             ))
         }
         return out

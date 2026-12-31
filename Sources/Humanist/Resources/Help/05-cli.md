@@ -83,6 +83,10 @@ Useful reindex flags:
 - `--store-root <path>` — point at a non-default embeddings root
 - `--app-bundle-id com.tcarmody.Humanist` — keychain lookup ID; defaults to the standard app bundle ID so the CLI finds keys the app stored
 
+## Claude and other AI apps
+
+`humanist-cli mcp` lets an AI app search and quote your library over the Model Context Protocol. The AI app starts it. Settings → Chat → *Claude and other AI apps* sets it up; see *Use your library from Claude* in the chat help. For any other app that takes a command, use the full path of the `humanist-cli` inside `Humanist.app/Contents/MacOS`, with the argument `mcp`.
+
 ## Headless auto-scan
 
 `Scripts/auto-scan-input.sh` walks the configured Input folder via `humanist-cli` and reads the same defaults the launcher uses from `defaults read com.humanist.macos humanist.conversion.default*`. Wire it into cron, launchd, or a watch job for unattended ingestion.

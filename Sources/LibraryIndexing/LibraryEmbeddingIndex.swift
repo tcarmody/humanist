@@ -1,5 +1,4 @@
 import Foundation
-import LibraryIndexing
 import AI
 import EPUB
 
@@ -9,17 +8,24 @@ import EPUB
 /// digest made again.
 ///
 /// Search compares the question with every passage, on all cores.
-struct LibraryEmbeddingIndex: Sendable {
+public struct LibraryEmbeddingIndex: Sendable {
 
     /// One book's contribution. `bookAuthor` carries the catalog entry's
     /// author when known; rendered alongside the title in the chat context so
     /// the `PRIMARY SOURCES FIRST` clause has a signal to act on (otherwise
     /// the model has to guess authorship from titles).
-    struct Source: Sendable {
-        let epubURL: URL
-        let bookTitle: String
-        let bookAuthor: String?
-        let digest: BookDigest
+    public struct Source: Sendable {
+        public let epubURL: URL
+        public let bookTitle: String
+        public let bookAuthor: String?
+        public let digest: BookDigest
+
+        public init(epubURL: URL, bookTitle: String, bookAuthor: String?, digest: BookDigest) {
+            self.epubURL = epubURL
+            self.bookTitle = bookTitle
+            self.bookAuthor = bookAuthor
+            self.digest = digest
+        }
     }
 
     /// One paragraph hit. Carries the book identity so the chat
@@ -27,42 +33,61 @@ struct LibraryEmbeddingIndex: Sendable {
     /// the right editor window. `text` is the paragraph itself —
     /// nil for sidecars that pre-date the per-entry text storage,
     /// which the chat path resolves by opening the book on disk.
-    struct Hit: Sendable {
-        let epubURL: URL
-        let bookTitle: String
-        let bookAuthor: String?
-        let chapterIdx: Int
-        let paragraphIdx: Int
-        let text: String?
-        let score: Double
+    public struct Hit: Sendable {
+        public let epubURL: URL
+        public let bookTitle: String
+        public let bookAuthor: String?
+        public let chapterIdx: Int
+        public let paragraphIdx: Int
+        public let text: String?
+        public let score: Double
+
+        public init(
+            epubURL: URL, bookTitle: String, bookAuthor: String?,
+            chapterIdx: Int, paragraphIdx: Int, text: String?, score: Double
+        ) {
+            self.epubURL = epubURL
+            self.bookTitle = bookTitle
+            self.bookAuthor = bookAuthor
+            self.chapterIdx = chapterIdx
+            self.paragraphIdx = paragraphIdx
+            self.text = text
+            self.score = score
+        }
     }
 
     /// Build statistics returned alongside the index. Surfaced in
     /// the chat pane's status row ("87 of 124 books indexed for
     /// current backend") so the user knows what's participating.
-    struct Stats: Sendable {
+    public struct Stats: Sendable {
         /// Books whose sidecar exists *and* matches the current
         /// backend identifier + dimension.
-        let indexed: Int
+        public let indexed: Int
         /// Books skipped because no sidecar exists yet.
-        let unindexed: Int
+        public let unindexed: Int
         /// Books skipped because their sidecar uses a different
         /// backend (e.g. user switched from NLEmbedding to Voyage
         /// without re-indexing the older books).
-        let backendMismatch: Int
+        public let backendMismatch: Int
+
+        public init(indexed: Int, unindexed: Int, backendMismatch: Int) {
+            self.indexed = indexed
+            self.unindexed = unindexed
+            self.backendMismatch = backendMismatch
+        }
     }
 
-    let sources: [Source]
-    let backend: any EmbeddingBackend
-    let stats: Stats
+    public let sources: [Source]
+    public let backend: any EmbeddingBackend
+    public let stats: Stats
 
     /// Total paragraph count across every source — useful for the
     /// chat pane's "searching X paragraphs across Y books" display.
-    var totalParagraphCount: Int {
+    public var totalParagraphCount: Int {
         sources.reduce(0) { $0 + $1.digest.passageCount }
     }
 
-    init(sources: [Source], backend: any EmbeddingBackend, stats: Stats) {
+    public init(sources: [Source], backend: any EmbeddingBackend, stats: Stats) {
         self.sources = sources
         self.backend = backend
         self.stats = stats
@@ -74,14 +99,14 @@ struct LibraryEmbeddingIndex: Sendable {
     /// match `backend`. Books with missing or mismatched sidecars contribute
     /// to `stats` but not to retrieval. `makesMissing` makes digests for
     /// books that have a sidecar only, which takes a moment for each.
-    static func build(
-        libraryEntries: [LibraryEntry],
+    public static func build(
+        books: [LibraryBook],
         backend: any EmbeddingBackend,
         store: EmbeddingsSidecarStore = EmbeddingsSidecarStore(),
         makesMissing: Bool = true
     ) -> LibraryEmbeddingIndex {
         // Chat doesn't cover PDFs yet.
-        let entries = libraryEntries.filter { !$0.isPDF }
+        let entries = books.filter { !$0.isPDF }
         let digests = store.digests(
             for: entries.map { ($0.epubURL, $0.id) }, makesMissing: makesMissing
         )
@@ -120,7 +145,7 @@ struct LibraryEmbeddingIndex: Sendable {
 
     /// Names and topics in the question that some book mentions, as
     /// `BookEntityIndex` writes them.
-    func names(in question: String) -> [String] {
+    public func names(in question: String) -> [String] {
         Set(EntityExtractor.extract(from: question).map(\.0)).sorted().filter { name in
             sources.contains { $0.digest.index(ofName: name) != nil }
         }
@@ -138,7 +163,7 @@ struct LibraryEmbeddingIndex: Sendable {
     ///    for all their passages in the other rankings;
     ///  * `exactHits`, passages with the very words of the question. They may
     ///    come from books without embeddings.
-    func search(
+    public func search(
         queryVector: [Float],
         topK: Int = 12,
         names: [String] = [],

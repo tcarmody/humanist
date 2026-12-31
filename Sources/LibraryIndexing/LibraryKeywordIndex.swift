@@ -1,5 +1,4 @@
 import Foundation
-import LibraryIndexing
 import EPUB
 
 /// BM25 index over per-book "documents" assembled from the catalog
@@ -21,12 +20,12 @@ import EPUB
 /// Output: per-book BM25 rank, which the federated retriever projects
 /// onto every paragraph in that book and contributes to the RRF
 /// fusion alongside the cosine + entity ranks.
-struct LibraryKeywordIndex: Sendable {
+public struct LibraryKeywordIndex: Sendable {
 
-    struct BookHit: Sendable {
-        let epubURL: URL
-        let rank: Int   // 1-based
-        let score: Double
+    public struct BookHit: Sendable {
+        public let epubURL: URL
+        public let rank: Int   // 1-based
+        public let score: Double
     }
 
     /// Per-book document text used to build the BM25 vocabulary.
@@ -45,14 +44,17 @@ struct LibraryKeywordIndex: Sendable {
     private static let k1: Double = 1.5
     private static let b: Double = 0.75
 
-    init(libraryEntries: [LibraryEntry],
-         store: EmbeddingsSidecarStore = EmbeddingsSidecarStore()) {
+    public init(books: [LibraryBook],
+         store: EmbeddingsSidecarStore = EmbeddingsSidecarStore(),
+         makesMissing: Bool = true) {
         var docs: [Document] = []
         var df: [String: Int] = [:]
         var totalLen = 0
         // Chat doesn't cover PDFs yet.
-        let entries = libraryEntries.filter { !$0.isPDF }
-        let digests = store.digests(for: entries.map { ($0.epubURL, $0.id) })
+        let entries = books.filter { !$0.isPDF }
+        let digests = store.digests(
+            for: entries.map { ($0.epubURL, $0.id) }, makesMissing: makesMissing
+        )
         for (entry, digest) in zip(entries, digests) {
             // Build the per-book "document" text. The book's digest
             // contributes chapter / section titles when present;
@@ -91,7 +93,7 @@ struct LibraryKeywordIndex: Sendable {
     /// the federated retriever doesn't apply a meaningless rank
     /// boost on every book in the library for a query that didn't
     /// match anything.
-    func search(query: String, topK: Int = 20) -> [BookHit] {
+    public func search(query: String, topK: Int = 20) -> [BookHit] {
         let queryTerms = Set(Self.tokenize(query))
         guard !queryTerms.isEmpty, !documents.isEmpty else { return [] }
         let n = Double(documents.count)

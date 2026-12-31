@@ -35,8 +35,9 @@ final class SQLiteConnection {
     /// hundreds of thousands of times.
     private var statements: [String: OpaquePointer] = [:]
 
-    init(url: URL) throws {
-        let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX
+    init(url: URL, readOnly: Bool = false) throws {
+        let flags = SQLITE_OPEN_FULLMUTEX
+            | (readOnly ? SQLITE_OPEN_READONLY : SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE)
         let code = sqlite3_open_v2(url.path, &handle, flags, nil)
         guard code == SQLITE_OK else {
             let failure = failure(code)
