@@ -310,6 +310,7 @@ enum NameField {
         for (pattern, replacement) in [
             // "1945-", "(1864-1920)", "ca. 1225-1274"
             (#",?\s*[\(\[]?(?:\b(?:b|d|ca|c|fl)\.\s*)?\b\d{3,4}\??\s?[-–—]\s?(?:\d{3,4}\b\??)?[\)\]]?\.?"#, ""),
+            (#"(?i)^\s*by and about\s"#, ""),
             (#"(?i),?\s+et al\.?\s*$"#, ""),
             (#"(?i),\s*(?:arch)?bishop of [^,;]+"#, ""),
             (roleNote, ""),
