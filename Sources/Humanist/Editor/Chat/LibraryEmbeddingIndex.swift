@@ -116,25 +116,6 @@ struct LibraryEmbeddingIndex: Sendable {
         )
     }
 
-    // MARK: - Scraps
-
-    /// Headings and lines of an index or a table of contents are short,
-    /// name the subject, and say nothing about it. By meaning alone they
-    /// rank high.
-    static let scrapLength = BookEmbeddingIndex.scrapLength
-    /// How many times as many hits to look up as are needed, to have enough
-    /// without the scraps.
-    static let spareHits = 3
-
-    /// The first `count` hits that aren't scraps, then scraps if there are
-    /// too few. The hits need their text.
-    static func withoutScraps(_ hits: [Hit], count: Int) -> [Hit] {
-        func isScrap(_ hit: Hit) -> Bool {
-            hit.text.map { $0.count < scrapLength } ?? false
-        }
-        return Array((hits.filter { !isScrap($0) } + hits.filter(isScrap)).prefix(count))
-    }
-
     // MARK: - Search
 
     /// Names and topics in the question that some book mentions, as
@@ -176,7 +157,9 @@ struct LibraryEmbeddingIndex: Sendable {
         let paths = sources.map { path($0.epubURL) }
 
         // Each book gives its best passages, of all and of those with a name.
-        let depth = max(topK * 4, 96)
+        // Passages in both rankings go first, so a greater depth changes even
+        // the first places. It stays the same when more hits are asked for.
+        let depth = max(topK, 96)
         let query = BookDigest.Query(queryVector)
         let found = Slots<(all: [Scored], named: [Scored])>(count: sources.count)
         DispatchQueue.concurrentPerform(iterations: sources.count) { book in
