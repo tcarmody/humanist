@@ -59,7 +59,15 @@ final class PaperAdderTests: XCTestCase {
     <span class="ltx_tabular"><span class="ltx_tbody"><span class="ltx_tr"><span class="ltx_td ltx_border_t">A</span><span class="ltx_td ltx_align_right">2</span></span></span></span>
     <div class="ltx_listing"><div class="ltx_listing_data"><a href="data:text/plain;base64,eA==">⬇</a></div>
     <div class="ltx_listingline"><span class="ltx_text">if</span> a:</div>
-    <div class="ltx_listingline"><span class="ltx_text ltx_lst_space">    </span>b &lt; 3</div></div></section>
+    <div class="ltx_listingline"><span class="ltx_text ltx_lst_space">    </span>b &lt; 3</div>
+    <div class="ltx_listingline">
+        <span class="ltx_tag ltx_tag_listingline">3:</span>
+          
+        Input <math><mi>y</mi></math>
+        end</div></div>
+    <p class="ltx_p"><span class="ltx_text ltx_font_bold">Must.<span class="ltx_text ltx_font_medium"> May.</span></span> <span class="ltx_inline-block">Label</span><span class="ltx_text">Name</span></p>
+    <figure class="ltx_figure"><object data="logo.svg" width="36.4" height="12"></object><figcaption><span class="ltx_tag">Figure 2: </span>One</figcaption><img src="x1.png"><figcaption><span class="ltx_tag">Figure 3: </span>Two</figcaption></figure>
+    <svg class="ltx_picture" width="9" height="9"><foreignObject width="5" height="5"><span class="ltx_p"></span><span class="ltx_p"><span class="ltx_text ltx_font_bold">In a box</span></span></foreignObject></svg></section>
     <section id="bib" class="ltx_bibliography"><h2 class="ltx_title ltx_title_bibliography">References</h2><ul class="ltx_biblist"><li id="bib.bib1" class="ltx_bibitem"><span class="ltx_tag ltx_tag_bibitem">[7]</span><span class="ltx_bibblock">C. Third. A book.</span></li></ul></section>
     </article><footer>Generated</footer></body></html>
     """#.replacingOccurrences(of: "FILLER", with: String(repeating: "Words in a row. ", count: 120))
@@ -144,7 +152,15 @@ final class PaperAdderTests: XCTestCase {
         XCTAssertTrue(chapters[2].contains("[This picture couldn\u{2019}t be downloaded]"))
         XCTAssertFalse(chapters[2].contains("image-002"))
         XCTAssertTrue(chapters[2].contains(##"<td class="right">2</td>"##), chapters[2])
-        XCTAssertTrue(chapters[2].contains("if a:\n    b &lt; 3</code></pre>"), chapters[2])
+        XCTAssertTrue(chapters[2].contains("if a:\n    b &lt; 3\n3:  Input <math"), chapters[2])
+        XCTAssertTrue(chapters[2].contains("</math> end</code></pre>"), chapters[2])
+        XCTAssertTrue(chapters[2].contains(
+            ##"<b>Must.<span class="medium"> May.</span></b> Label Name"##
+        ), chapters[2])
+        XCTAssertTrue(chapters[2].contains(##"width="36" height="12" alt="Figure 2""##), chapters[2])
+        XCTAssertTrue(chapters[2].contains(##"alt="Figure 3""##))
+        XCTAssertTrue(chapters[2].contains("<div><span><b>In a box</b></span></div></foreignObject>"), chapters[2])
+        XCTAssertFalse(chapters[2].contains("<br"))
         XCTAssertTrue(chapters[3].contains(##"id="bib.bib1""##))
         XCTAssertTrue(chapters[1].contains("<p id=\"hu-p-1-0\""))
 

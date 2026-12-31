@@ -149,6 +149,18 @@ enum PaperPageScript {
             });
           });
           ['class', 'id', 'style'].forEach(function(name) { math.removeAttribute(name); });
+          // Half a formula, as in "8×" or "≤ 5", isn't spaced like a whole one.
+          if (math.getAttribute('display') === 'block') { return; }
+          var row = math;
+          while (row.children.length === 1 && /^(mrow|mstyle)$/.test(row.children[0].localName)) {
+            row = row.children[0];
+          }
+          [row.firstElementChild, row.lastElementChild].forEach(function(el) {
+            if (el && el.localName === 'mo' && /^[×÷·±+\-−=<>≤≥≈∼~→←↑↓]$/.test(squeezed(el.textContent))) {
+              el.setAttribute('lspace', '0');
+              el.setAttribute('rspace', '0');
+            }
+          });
         });
 
         // Listings and algorithms.
@@ -157,20 +169,29 @@ enum PaperPageScript {
           var code = make('code');
           var lines = all('.ltx_listingline', listing);
           lines.forEach(function(line, index) {
-            var walker = doc.createTreeWalker(line, NodeFilter.SHOW_TEXT);
-            var texts = [];
-            while (walker.nextNode()) {
-              if (!walker.currentNode.parentElement.closest('math')) {
-                texts.push(walker.currentNode);
-              }
-            }
-            texts.forEach(function(text) { text.data = text.data.replace(/[\r\n]+/g, ''); });
+            all('br', line).forEach(function(br) { br.remove(); });
             all('.ltx_tag_listingline', line).forEach(function(tag) {
               tag.textContent = squeezed(tag.textContent) + '  ';
             });
-            all('br,.ltx_tabular', line).forEach(function(el) {
-              if (el.localName === 'br') { el.remove(); }
-            });
+            // Spaces around a line end belong to the page's source, the
+            // others to the listing.
+            var walker = doc.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+            var afterSpace = true;
+            var last = null;
+            while (walker.nextNode()) {
+              var text = walker.currentNode;
+              if (text.parentElement.closest('math')) { afterSpace = false; continue; }
+              var pieces = text.data.split(/[ \t]*[\r\n][ \t\r\n]*/);
+              text.data = pieces.reduce(function(out, piece) {
+                var space = out ? / $/.test(out) : afterSpace;
+                return out + (space ? '' : ' ') + piece;
+              });
+              if (text.data) { afterSpace = / $/.test(text.data); }
+              last = text;
+            }
+            if (last && line.textContent.endsWith(last.data)) {
+              last.data = last.data.replace(/ +$/, '');
+            }
             if (index) { code.append('\n'); }
             code.append.apply(code, Array.from(line.childNodes));
           });
@@ -219,6 +240,9 @@ enum PaperPageScript {
         each('object[data],embed[src]', function(el) {
           var image = make('img');
           image.setAttribute('src', el.getAttribute('data') || el.getAttribute('src'));
+          ['width', 'height'].forEach(function(name) {
+            if (el.getAttribute(name)) { image.setAttribute(name, el.getAttribute(name)); }
+          });
           el.replaceWith(image);
         });
         each('img', function(image) {
@@ -229,7 +253,13 @@ enum PaperPageScript {
             return;
           }
           var figure = image.closest('figure');
-          var tag = figure && figure.querySelector('figcaption .ltx_tag');
+          // Two figures side by side can share an element. A picture's
+          // caption is the one after it, or else the last.
+          var captions = figure ? all('figcaption', figure) : [];
+          var caption = captions.find(function(el) {
+            return image.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING;
+          }) || captions[captions.length - 1];
+          var tag = caption && caption.querySelector('.ltx_tag');
           var alt = image.getAttribute('alt') || '';
           if (!alt || /^refer to caption$/i.test(alt)) {
             alt = tag ? squeezed(tag.textContent).replace(/[:.]$/, '') : '';
@@ -240,7 +270,9 @@ enum PaperPageScript {
         each('.ltx_flex_figure', function(el) { el.className = 'panels'; });
         each('.ltx_flex_cell', function(el) {
           var size = (el.className.match(/ltx_flex_size_(\d+)/) || [])[1];
-          el.className = size > 1 ? 'panel panel-' + Math.min(size, 4) : 'panel';
+          // Tables go below each other when they don't fit.
+          el.className = size > 1 && !el.querySelector('table')
+            ? 'panel panel-' + Math.min(size, 4) : 'panel';
         });
         each('.ltx_flex_break', function(el) { el.remove(); });
 
@@ -277,6 +309,18 @@ enum PaperPageScript {
           if (first) { first.prepend(title); }
           else { title.replaceWith(make('p', '', [title.cloneNode(true)])); }
         });
+        each('foreignObject', function(label) {
+          all('.ltx_p', label).forEach(function(el) {
+            if (squeezed(el.textContent) || el.querySelector('math,img')) {
+              rename(el, 'div', el.className);
+            } else { el.remove(); }
+          });
+          label.setAttribute('style', (label.getAttribute('style') || '')
+            + ';line-height:1.2;text-indent:0;color:#000');
+        });
+        each('span.ltx_inline-block', function(el) {
+          if (el.nextSibling && !el.closest('svg')) { el.after(' '); }
+        });
         each('span.ltx_p', function(el) {
           if (el.nextElementSibling) { el.append(make('br')); }
         });
@@ -288,7 +332,9 @@ enum PaperPageScript {
                       ltx_text_underline: 'u', ltx_text_strikethrough: 's' };
         each('[class*="ltx_font_"],[class*="underline"],[class*="strikethrough"]',
           function(el) {
-            if (el.closest('math,svg')) { return; }
+            if (el.closest('math') || (el.closest('svg') && !el.closest('foreignObject'))) {
+              return;
+            }
             var outer = el.localName === 'span';
             if (!outer && !/^(p|td|th|em|a|cite)$/.test(el.localName)) { return; }
             var wrappers = Object.keys(fonts).filter(function(name) { return has(el, name); })
@@ -300,9 +346,12 @@ enum PaperPageScript {
               wrappers = wrappers.filter(function(name) { return name !== 'i'; });
               if (!has(el, 'ltx_font_italic')) { el = rename(el, 'span'); }
             }
-            if (has(el, 'ltx_font_smallcaps')) { wrappers.push('small'); }
+            // These end what is around them.
+            if (has(el, 'ltx_font_medium')) { wrappers.push('medium'); }
+            if (has(el, 'ltx_font_upright')) { wrappers.push('upright'); }
+            if (has(el, 'ltx_font_smallcaps')) { wrappers.push('small-capitals'); }
             wrappers.forEach(function(name) {
-              var inner = name === 'small' ? make('span', 'small-capitals') : make(name);
+              var inner = name.length > 4 ? make('span', name) : make(name);
               inner.append.apply(inner, Array.from(el.childNodes));
               el.append(inner);
             });
@@ -318,7 +367,7 @@ enum PaperPageScript {
           }
         });
         each('span', function(span) {
-          if (!/^(small-capitals|missing)$/.test(span.className) && !span.closest('svg')) {
+          if (!/^(small-capitals|medium|upright|missing)$/.test(span.className) && !span.closest('svg')) {
             if (span.id && !span.firstElementChild) { return; }
             unwrap(span);
           }
@@ -355,7 +404,8 @@ enum PaperPageScript {
           return node.nodeType === 1 && (node.matches(blocks) || node.localName === 'figcaption');
         }
         all('div', root).reverse().forEach(function(div) {
-          if (/^(wide|panels|panel\b.*|references)$/.test(div.className)) { return; }
+          if (div.closest('svg')
+              || /^(wide|panels|panel\b.*|references)$/.test(div.className)) { return; }
           var nodes = Array.from(div.childNodes).filter(function(node) {
             return node.nodeType !== 3 || node.data.trim();
           });
@@ -380,6 +430,10 @@ enum PaperPageScript {
         });
       }
 
+      all('.ltx_title_appendix > .ltx_tag').forEach(function(tag) {
+        tag.textContent = squeezed(tag.textContent).replace(/[:.]$/, '') + ': ';
+      });
+
       // The authors, a line for each, with their notes below.
       all('.ltx_authors').forEach(function(authors) {
         var lines = [];
@@ -389,6 +443,7 @@ enum PaperPageScript {
           });
           all('.ltx_author_notes', creator).forEach(function(note) {
             all('br', note).forEach(function(br) { br.replaceWith(' '); });
+            all('.ltx_contact', note).slice(1).forEach(function(el) { el.prepend('; '); });
             lines.push(make('p', 'author-note', Array.from(note.childNodes)));
           });
         });
@@ -427,7 +482,12 @@ enum PaperPageScript {
         current.nodes.push(node);
       });
 
-      var titleElement = article.querySelector('.ltx_title_document');
+      var titleElement = article.querySelector('h1');
+      // A title with a logo or stray layout commands loses words.
+      if (titleElement && options.title && (titleElement.querySelector('img,svg')
+          || /\[-?[\d.]+(em|ex|pt|mm|cm)\]/.test(titleElement.textContent))) {
+        titleElement.textContent = options.title;
+      }
       var bodies = chapters.map(function(chapter, index) {
         var body = make('div', '', chapter.nodes);
         if (index === 0) {
@@ -530,7 +590,7 @@ enum PaperPageScript {
       var allowed = { a: ['href'], img: ['src', 'alt', 'width', 'height'],
                       td: ['colspan', 'rowspan'], th: ['colspan', 'rowspan'],
                       ol: ['start'] };
-      var classes = /^(noteref|cited|hu-code|equation|tabular|right|center|above|below|pad|number|wide|panels|panel(-\d)?|missing|tagged|references|reference|middle|small-capitals|theorem|abstract|notes|note|fn-marker|author|author-note|source)$/;
+      var classes = /^(noteref|cited|hu-code|equation|tabular|right|center|above|below|pad|number|wide|panels|panel(-\d)?|missing|tagged|references|reference|middle|small-capitals|medium|upright|theorem|abstract|notes|note|fn-marker|author|author-note|source)$/;
       var invalid = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g;
 
       function clean(body) {
@@ -561,7 +621,11 @@ enum PaperPageScript {
             else { keep = (allowed[el.localName] || []).indexOf(name) !== -1; }
             if (!keep) { el.removeAttributeNode(attribute); return; }
             if (/^(width|height)$/.test(name) && el.localName === 'img'
-                && !/^\d+$/.test(attribute.value)) { el.removeAttributeNode(attribute); return; }
+                && !/^\d+$/.test(attribute.value)) {
+              var size = Math.round(parseFloat(attribute.value));
+              if (size > 0 && !/%/.test(attribute.value)) { attribute.value = String(size); }
+              else { el.removeAttributeNode(attribute); return; }
+            }
             if (invalid.test(attribute.value)) {
               attribute.value = attribute.value.replace(invalid, '');
             }

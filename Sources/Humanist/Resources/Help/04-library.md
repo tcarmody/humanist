@@ -53,7 +53,7 @@ One click in the sidebar header refreshes from existing metadata. The Classify b
 
 Click a paper to read its whole summary, and **Add** to put it in your library. To add several, select them and click **+**. A paper on both lists says so. The few that aren't on arXiv open in your browser instead.
 
-- **What you get** — arXiv's web version made into an EPUB, with its formulas, tables, pictures, notes and references. Click a reference or note number to see it. If arXiv has no web version, the PDF is added as it is.
+- **What you get** — arXiv's web version made into an EPUB, with its formulas, tables, pictures, notes and references. Click a reference or note number to see it. If arXiv has no web version, the PDF is added as it is; full-text search covers it, but library chat doesn't.
 - **Where papers are** — under *Papers* in the sidebar, not in *All Books* or the automatic collections. The files are in the `Papers` folder of your library.
 - **Chat** — a new paper is indexed for chat as soon as it is added. If that needs Ollama and Ollama isn't running, the Find Papers window says so. Library chat leaves papers out until you click **Include** at the top of the chat. To ask only papers, right-click *Papers* → **Chat with These Papers**.
 

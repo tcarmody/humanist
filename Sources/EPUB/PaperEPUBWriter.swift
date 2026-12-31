@@ -176,11 +176,15 @@ public struct PaperEPUBWriter {
         .source { margin-top: 2em; text-indent: 0; font-size: 0.85em; }
         .middle { text-align: center; text-indent: 0; }
         .small-capitals { font-variant: small-caps; }
+        .medium { font-weight: normal; }
+        .upright { font-style: normal; font-variant: normal; }
         .missing { font-style: italic; }
         .theorem { margin: 1em 0; }
         .theorem p:first-of-type, li p, td p, figcaption p, aside p { text-indent: 0; }
         figcaption { font-style: normal; text-align: left; }
         .wide { overflow-x: auto; margin: 1em 0; }
+        .wide::-webkit-scrollbar { height: 8px; }
+        .wide::-webkit-scrollbar-thumb { background: rgba(127, 127, 127, 0.5); border-radius: 4px; }
         .wide table { margin: 0 auto; }
         table.tabular { font-size: 0.85em; line-height: 1.35; }
         table.tabular th, table.tabular td { border: none; background: none; padding: 0.2em 0.5em; }
@@ -201,8 +205,10 @@ public struct PaperEPUBWriter {
         .panel figure { margin: 0; }
         img, svg { max-width: 100%; }
         img { height: auto; }
+        svg, figure img { background: #fff; }
+        svg { color: #000; }
         ul.tagged, ol.tagged { list-style: none; padding-left: 1.5em; }
-        .reference { text-indent: -1.6em; padding-left: 1.6em; font-size: 0.9em; }
+        .references p.reference { text-indent: -1.6em; padding-left: 1.6em; font-size: 0.9em; }
         .fn-marker { font-weight: bold; }
         """
 }
