@@ -1,6 +1,6 @@
 import EPUB
 import Foundation
-import LibraryIndexing
+import Pipeline
 import WebKit
 
 /// Turns arXiv's web version of a paper into an EPUB.
