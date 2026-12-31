@@ -99,13 +99,34 @@ Papers can join the list up to 14 days after they appear on arXiv, and
 votes keep coming in. So look back over the past week at each check, not
 only at today.
 
+**Second source: DAIR.AI's AI Papers of the Week**
+([on GitHub](https://github.com/dair-ai/AI-Papers-of-the-Week)), also from
+Tim on 2026-12-31. Ten papers a week, each with a paragraph on why it
+matters. Checked that day:
+
+- Each year is one Markdown file, `years/2026.md`, with a table per week.
+  It can be downloaded without an account.
+- Of the 510 papers in the 2026 file, 488 have an arXiv number in their
+  link, including all 80 of the latest eight weeks. Most links go to
+  DAIR.AI's own page for the paper, with the number at the end.
+- The other 22 link to company blogs, journals or loose PDFs. Show those
+  as links and don't fetch them.
+- The file gives a short name and a summary, not authors or a date. Take
+  those, and the full title, from arXiv by number.
+- It is written by hand for people, so its layout can change. If a week
+  can't be read, say so and link to it.
+
+At ten a week, this list is small enough to add in full automatically.
+Hugging Face's is better browsed. A paper on both lists appears once and
+names both; being on both is a good sign it's worth reading.
+
 **What you'd see**
 
-- A Feeds section in the library's sidebar, with Hugging Face Papers ready
-  to switch on. Later: paste any feed's address, or pick an arXiv subject.
+- A Feeds section in the library's sidebar, with Hugging Face Papers and
+  DAIR.AI's weekly list ready to switch on. Later: paste any feed's address, or pick an arXiv subject.
 - Each feed has a filter (words, authors, and votes where the feed has
-  them) and one of two modes: *Show me
-  the list*, where you pick the papers to add, or *Add automatically*.
+  them) and one of two modes: *Show me the list*, where you pick the
+  papers to add, or *Add automatically*.
 - Papers arrive in a collection per feed, with a count of new ones, and
   can be left out of library chat.
 - A paper that couldn't be fetched stays in the list with the reason and
@@ -114,8 +135,9 @@ only at today.
 **How it would work**
 
 1. *Check.* While the app is open, read each feed about once a day.
-   Hugging Face's list is JSON; other feeds need RSS and Atom. After a gap, say that papers may have been
-   missed: feeds hold only recent items (bioRxiv's, the latest 30).
+   Hugging Face's list is JSON and DAIR.AI's is Markdown; other feeds need
+   RSS and Atom. After a gap, say that papers may have been missed: many
+   feeds hold only recent items (bioRxiv's, the latest 30).
 2. *Choose.* Skip papers seen before, by DOI or arXiv number. A new
    version of a paper is offered as an update and never replaces a copy
    with highlights in it.
@@ -161,10 +183,10 @@ citations.
 
 **Stages**
 
-1. Hugging Face Papers in list mode, sorted by votes, using arXiv's HTML
-   or else the PDF, indexed on arrival. Medium.
-2. Automatic mode with filters and limits, such as the day's five with the
-   most votes. Then RSS and Atom feeds, arXiv subjects and DOI lookup.
+1. Hugging Face Papers and DAIR.AI's weekly list in list mode, using
+   arXiv's HTML or else the PDF, indexed on arrival. Medium.
+2. Automatic mode with filters and limits, such as all of
+   DAIR.AI's ten a week, or Hugging Face's five with the most votes. Then RSS and Atom feeds, arXiv subjects and DOI lookup.
    Medium.
 3. Rank new papers by closeness to your books and highlights, using the
    vectors that Related Passages uses. Small, and possibly the best part.
@@ -173,8 +195,8 @@ citations.
 compare formulas, tables and figures with the converted PDFs.
 
 **To decide:** whether papers belong in the main library or in a separate
-section. I'd use a separate section,
-left out of library chat unless chosen.
+section. I'd use a separate section, left out of library chat unless
+chosen.
 
 Sources: [Hugging Face's guide to its papers
 address](https://github.com/huggingface/skills/blob/main/skills/huggingface-papers/SKILL.md),
