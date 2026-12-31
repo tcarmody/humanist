@@ -198,6 +198,18 @@ final class LibraryMCPServerTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: empty.path))
     }
 
+    func test_searchLeavesTheIndexesAlone() async throws {
+        let indexes = folder.appendingPathComponent("E")
+        func files() throws -> [String] {
+            try FileManager.default.subpathsOfDirectory(atPath: indexes.path).sorted()
+        }
+        let digest = try XCTUnwrap(files().first { $0.hasSuffix(".digest") })
+        try FileManager.default.removeItem(at: indexes.appendingPathComponent(digest))
+        let before = try files()
+        _ = try await call("search_library", ["query": "power"])
+        XCTAssertEqual(try files(), before)
+    }
+
     func test_linksReadBack() throws {
         let link = BookLink(bookID: first, chapterIdx: 3, paragraphIdx: 12)
         XCTAssertEqual(BookLink(try XCTUnwrap(URL(string: link.url))), link)

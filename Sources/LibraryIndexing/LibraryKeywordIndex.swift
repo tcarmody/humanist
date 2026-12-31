@@ -45,13 +45,16 @@ public struct LibraryKeywordIndex: Sendable {
     private static let b: Double = 0.75
 
     public init(books: [LibraryBook],
-         store: EmbeddingsSidecarStore = EmbeddingsSidecarStore()) {
+         store: EmbeddingsSidecarStore = EmbeddingsSidecarStore(),
+         makesMissing: Bool = true) {
         var docs: [Document] = []
         var df: [String: Int] = [:]
         var totalLen = 0
         // Chat doesn't cover PDFs yet.
         let entries = books.filter { !$0.isPDF }
-        let digests = store.digests(for: entries.map { ($0.epubURL, $0.id) })
+        let digests = store.digests(
+            for: entries.map { ($0.epubURL, $0.id) }, makesMissing: makesMissing
+        )
         for (entry, digest) in zip(entries, digests) {
             // Build the per-book "document" text. The book's digest
             // contributes chapter / section titles when present;

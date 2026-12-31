@@ -255,7 +255,7 @@ public actor LibraryTools {
         let index = LibraryEmbeddingIndex.build(
             books: books, backend: backend, store: sidecars, makesMissing: false
         )
-        let words = LibraryKeywordIndex(books: books, store: sidecars)
+        let words = LibraryKeywordIndex(books: books, store: sidecars, makesMissing: false)
         opened = (key, index, words)
         return (index, words)
     }
