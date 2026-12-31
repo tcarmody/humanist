@@ -45,7 +45,7 @@ struct PapersWindowView: View {
             content(sections)
             indexing
         }
-        .frame(minWidth: 560, minHeight: 400)
+        .frame(minWidth: 700, minHeight: 400)
         .navigationTitle(Self.title)
         .navigationSubtitle(subtitle)
         .searchable(text: $query, prompt: "Search these papers")

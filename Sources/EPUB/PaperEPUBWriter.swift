@@ -175,6 +175,7 @@ public struct PaperEPUBWriter {
         .abstract h2 { font-size: 1.1em; }
         .source { margin-top: 2em; text-indent: 0; font-size: 0.85em; }
         .middle { text-align: center; text-indent: 0; }
+        p.flush { text-indent: 0; }
         .small-capitals { font-variant: small-caps; }
         .medium { font-weight: normal; }
         .upright { font-style: normal; font-variant: normal; }

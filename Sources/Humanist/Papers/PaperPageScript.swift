@@ -139,6 +139,7 @@ enum PaperPageScript {
       });
 
       // Works on the article and on each note, which has left it by now.
+      var blocks = 'p,div,table,figure,pre,ul,ol,dl,blockquote,section,h1,h2,h3,h4,h5,h6';
       function tidy(root) {
         function each(selector, action) { all(selector, root).forEach(action); }
 
@@ -156,7 +157,7 @@ enum PaperPageScript {
             row = row.children[0];
           }
           [row.firstElementChild, row.lastElementChild].forEach(function(el) {
-            if (el && el.localName === 'mo' && /^[×÷·±+\-−=<>≤≥≈∼~→←↑↓]$/.test(squeezed(el.textContent))) {
+            if (el && el.localName === 'mo' && /^[%×÷·±+\-−=<>≤≥≈∼~→←↑↓]$/.test(squeezed(el.textContent))) {
               el.setAttribute('lspace', '0');
               el.setAttribute('rspace', '0');
             }
@@ -310,13 +311,20 @@ enum PaperPageScript {
           else { title.replaceWith(make('p', '', [title.cloneNode(true)])); }
         });
         each('foreignObject', function(label) {
+          // The boxes were measured for these letters.
+          all('.ltx_font_sansserif', label).forEach(function(el) {
+            el.setAttribute('style', (el.getAttribute('style') || '')
+              + ';font-family:Helvetica,Arial,sans-serif');
+          });
+          var isOneLine = !label.querySelector('.ltx_p,br,p,table');
           all('.ltx_p', label).forEach(function(el) {
             if (squeezed(el.textContent) || el.querySelector('math,img')) {
               rename(el, 'div', el.className);
             } else { el.remove(); }
           });
           label.setAttribute('style', (label.getAttribute('style') || '')
-            + ';line-height:1.2;text-indent:0;color:#000');
+            + ';line-height:1.2;text-indent:0;color:#000'
+            + (isOneLine ? ';white-space:nowrap' : ''));
         });
         each('span.ltx_inline-block', function(el) {
           if (el.nextSibling && !el.closest('svg')) { el.after(' '); }
@@ -325,6 +333,11 @@ enum PaperPageScript {
           if (el.nextElementSibling) { el.append(make('br')); }
         });
         each('p.ltx_align_center', function(el) { el.className = 'middle'; });
+        each('.ltx_noindent', function(el) {
+          var first = el.matches('p') ? el : el.querySelector('p');
+          if (first && !first.className.includes('middle')) { first.className = 'flush'; }
+          else if (!first && !el.querySelector(blocks)) { rename(el, 'p', 'flush'); }
+        });
 
         // Letters.
         var fonts = { ltx_font_bold: 'b', ltx_font_italic: 'i', ltx_font_slanted: 'i',
@@ -374,7 +387,6 @@ enum PaperPageScript {
         });
 
         // Paragraphs hold only text.
-        var blocks = 'p,div,table,figure,pre,ul,ol,dl,blockquote,section,h1,h2,h3,h4,h5,h6';
         each('b,i,u,s,em,strong,code,small,a', function(el) {
           if (!el.closest('svg,pre') && el.querySelector(blocks)) { unwrap(el); }
         });
@@ -443,7 +455,21 @@ enum PaperPageScript {
           });
           all('.ltx_author_notes', creator).forEach(function(note) {
             all('br', note).forEach(function(br) { br.replaceWith(' '); });
-            all('.ltx_contact', note).slice(1).forEach(function(el) { el.prepend('; '); });
+            all('.ltx_contact', note).filter(function(el) {
+              // A label with nothing after it but punctuation.
+              var label = el.querySelector('.ltx_contact_name');
+              var text = el.textContent.slice(label ? label.textContent.length : 0);
+              if (/[\p{L}\p{N}]/u.test(text) || el.querySelector('math,img')) { return true; }
+              el.remove();
+              return false;
+            }).forEach(function(el, index, contacts) {
+              if (index) { el.prepend('; '); }
+              var end = el.lastChild;
+              if (index < contacts.length - 1 && end.nodeType === 3) {
+                end.data = end.data.trimEnd();
+              }
+            });
+            if (!squeezed(note.textContent)) { return; }
             lines.push(make('p', 'author-note', Array.from(note.childNodes)));
           });
         });
@@ -488,6 +514,7 @@ enum PaperPageScript {
           || /\[-?[\d.]+(em|ex|pt|mm|cm)\]/.test(titleElement.textContent))) {
         titleElement.textContent = options.title;
       }
+      if (titleElement) { titleElement.parentElement.prepend(titleElement); }
       var bodies = chapters.map(function(chapter, index) {
         var body = make('div', '', chapter.nodes);
         if (index === 0) {
@@ -590,7 +617,7 @@ enum PaperPageScript {
       var allowed = { a: ['href'], img: ['src', 'alt', 'width', 'height'],
                       td: ['colspan', 'rowspan'], th: ['colspan', 'rowspan'],
                       ol: ['start'] };
-      var classes = /^(noteref|cited|hu-code|equation|tabular|right|center|above|below|pad|number|wide|panels|panel(-\d)?|missing|tagged|references|reference|middle|small-capitals|medium|upright|theorem|abstract|notes|note|fn-marker|author|author-note|source)$/;
+      var classes = /^(noteref|cited|hu-code|equation|tabular|right|center|above|below|pad|number|wide|panels|panel(-\d)?|missing|tagged|flush|references|reference|middle|small-capitals|medium|upright|theorem|abstract|notes|note|fn-marker|author|author-note|source)$/;
       var invalid = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g;
 
       function clean(body) {
