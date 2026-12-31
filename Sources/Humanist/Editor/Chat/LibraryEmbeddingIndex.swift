@@ -157,7 +157,9 @@ struct LibraryEmbeddingIndex: Sendable {
         let paths = sources.map { path($0.epubURL) }
 
         // Each book gives its best passages, of all and of those with a name.
-        let depth = max(topK * 2, 96)
+        // Passages in both rankings go first, so a greater depth changes even
+        // the first places. It stays the same when more hits are asked for.
+        let depth = max(topK, 96)
         let query = BookDigest.Query(queryVector)
         let found = Slots<(all: [Scored], named: [Scored])>(count: sources.count)
         DispatchQueue.concurrentPerform(iterations: sources.count) { book in

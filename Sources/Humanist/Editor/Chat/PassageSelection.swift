@@ -91,7 +91,7 @@ enum PassageKind {
         guard words.count >= 5 else { return false }
         let telling = words.filter { sentenceWords.contains(String($0)) }.count
         guard Double(telling) < 0.06 * Double(words.count),
-              !words.contains(where: { reportingWords.contains(String($0)) })
+              !words.contains(where: { tellingWords.contains(String($0)) })
         else { return false }
 
         if matches(text, year), matches(text, imprint)
@@ -130,11 +130,11 @@ enum PassageKind {
     )
     private static let year = regex(#"\b(1[4-9]|20)\d\d[a-z]?\b"#)
     /// "New York: Harcourt, 1951", "(Cambridge University Press, 1998)" and
-    /// "(London, 1968)".
+    /// "(London, 1968)", but not "(January 25, 1882 – March 28, 1941)".
     private static let imprint = regex(
         #"\p{Lu}[\p{L}. ]+(, [\p{L}. ]+)?: ?\p{Lu}[^:;()]{1,60}, ?\[?(1[4-9]|20)\d\d"#
             + #"|\b(Press|Verlag|Publishers?|Books|Éditions|Editions), ?(1[4-9]|20)\d\d"#
-            + #"|\(\p{Lu}[^()]{1,60}, ?(1[4-9]|20)\d\d\)"#
+            + #"|\((?!January|February|March|April|May\b|June|July|August|Sept|October|Nov|Dec)\p{Lu}[^()\d]{1,60}, ?(1[4-9]|20)\d\d\)"#
     )
     /// "Arendt, Hannah." or the dash that stands for the same author again.
     private static let authorFirst = regex(
@@ -156,17 +156,18 @@ enum PassageKind {
     private static let numbered = regex(#"^\W*\d+\W"#)
     /// Words that carry a sentence and are rare in titles.
     private static let sentenceWords: Set<String> = [
-        "is", "are", "was", "were", "be", "been", "has", "have", "had", "that", "which",
+        "is", "are", "be", "been", "has", "have", "had", "that", "which",
         "who", "he", "she", "it", "they", "we", "I", "i", "you", "his", "her", "their", "this",
         "these", "not", "but", "would", "could", "can", "may", "will", "does", "did",
         "said", "because", "when", "if", "so", "there", "him", "them", "thus",
         "est", "sont", "était", "qui", "que", "il", "elle", "ne", "pas",
         "ist", "sind", "wird", "wurde", "hat", "nicht", "dass", "daß", "sich",
     ]
-    /// One of these is enough: the note reports what a source says.
-    private static let reportingWords: Set<String> = [
+    /// One of these is enough: the passage tells something, or reports what a
+    /// source says.
+    private static let tellingWords: Set<String> = [
         "argues", "argued", "becomes", "believes", "calls", "claims", "defines",
         "describes", "described", "explains", "insists", "observes", "remarks", "says",
-        "shows", "suggests", "suggested", "writes", "wrote",
+        "shows", "suggests", "suggested", "was", "were", "writes", "wrote",
     ]
 }

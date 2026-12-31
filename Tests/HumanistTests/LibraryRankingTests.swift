@@ -155,6 +155,7 @@ final class LibraryRankingTests: XCTestCase {
             "28. Similarly, Walter Benjamin describes the aura of the work of art as a “unique phenomenon of distance,” in “The Work of Art in the Age of Mechanical Reproduction,” Illuminations (New York: Schocken, 1969), 222.",
             "THE MEMORY OF THESE SERVICES WAS SOON LOST, AND THE SENATE FORGOT THAT IT HAD ONCE FEARED THE LEGIONS OF THE NORTH.",
             "Paris, July 1789. Crowds gathered in the gardens of the palace, and by evening the first barricades stood near the river.",
+            "Virginia Woolf (January 25, 1882 – March 28, 1941) was an English novelist and essayist, regarded as one of the foremost modernist writers of the twentieth century.",
             "“Shall I compare thee to a summer's day? / Thou art more lovely and more temperate.” The comparison fails at once.",
         ] {
             XCTAssertFalse(PassageKind.isListOfSources(text), text)
