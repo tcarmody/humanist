@@ -365,18 +365,7 @@ enum LibraryChatTools {
             """
             return out
         }
-        var paragraphLines: [String] = []
-        for hit in hits {
-            let idx = registry.index(
-                for: hit.epubURL,
-                title: hit.bookTitle,
-                author: hit.bookAuthor
-            )
-            let text = (hit.text ?? "").prefix(maxParaChars)
-            paragraphLines.append(
-                "[book:\(idx) chapter:\(hit.chapterIdx) para:\(hit.paragraphIdx)]\n  • \(text)"
-            )
-        }
+        let paragraphs = renderPassages(hits, registry: registry, maxParaChars: maxParaChars)
         var out = ""
         if let overview {
             out += overview.render() + "\n\n"
@@ -394,8 +383,32 @@ enum LibraryChatTools {
             }
         }
         out += "\nRelevant paragraphs:\n"
-        out += paragraphLines.joined(separator: "\n")
+        out += paragraphs
         return out
+    }
+
+    /// The index keeps characters such as `&#x2019;` the way the file spells
+    /// them.
+    static func withoutCodes(_ text: String) -> String {
+        guard text.contains("&#") else { return text }
+        return text.replacing(/&#(?:[xX]([0-9a-fA-F]{1,6})|([0-9]{1,7}));/) { match in
+            let number = match.1.flatMap { UInt32($0, radix: 16) } ?? match.2.flatMap { UInt32($0) }
+            return number.flatMap(Unicode.Scalar.init).map { String(Character($0)) }
+                ?? String(match.0)
+        }
+    }
+
+    /// Passages under the labels the model cites them by.
+    static func renderPassages(
+        _ hits: [LibraryEmbeddingIndex.Hit], registry: TurnBookRegistry, maxParaChars: Int
+    ) -> String {
+        hits.map { hit in
+            let idx = registry.index(
+                for: hit.epubURL, title: hit.bookTitle, author: hit.bookAuthor
+            )
+            let text = withoutCodes(hit.text ?? "").prefix(maxParaChars)
+            return "[book:\(idx) chapter:\(hit.chapterIdx) para:\(hit.paragraphIdx)]\n  • \(text)"
+        }.joined(separator: "\n")
     }
 
     /// Library-at-a-glance preamble that anchors the model in the
