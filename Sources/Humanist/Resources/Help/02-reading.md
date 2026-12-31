@@ -70,11 +70,13 @@ Select a passage and press ⇧⌘C, or right-click it and choose *Copy with Cita
 
 Reading position is keyed by EPUB content hash and stored at `Application Support/Humanist/ReadingPositions/<sha256>.json`. Records chapter + sub-chapter scroll fraction (and page index in paginated mode), debounced ~500 ms.
 
-The Library window's **Reading** column reads the same store and shows three states per row:
+The Library window's **Reading** column reads the same store and shows it for each book:
 
 - *Not started*
 - *Started*
 - *Ch. 3 · 2 d ago*
+
+Books you mark as *Want to Read* or *Finished* show that instead. Set a book's status with the **Reading Status** button in the reader's toolbar.
 
 ## Editor handoff
 

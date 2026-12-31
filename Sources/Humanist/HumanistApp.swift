@@ -44,6 +44,7 @@ struct HumanistApp: App {
         // a book from Finder can start the app without that window.
         OpenRouter.library = lib
         ReadingSync.shared.start()
+        LibraryShelves.shared.follow(lib)
 
         // Reap in-flight conversion claims that out-lived their Mac
         // (force-quit, crash, OS reboot, power loss). The release

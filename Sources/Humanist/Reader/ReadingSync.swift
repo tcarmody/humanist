@@ -3,8 +3,8 @@ import EPUB
 import os
 
 extension Notification.Name {
-    /// Marks or positions arrived from another Mac. `userInfo["keys"]` is
-    /// the `Set<String>` of books they belong to.
+    /// Something arrived from another Mac. `userInfo["keys"]` is the
+    /// `Set<String>` of books, or smart collections, it belongs to.
     static let humanistReadingDataSynced = Notification.Name(
         "humanistReadingDataSynced"
     )
@@ -12,7 +12,8 @@ extension Notification.Name {
     static let humanistMarksChanged = Notification.Name("humanistMarksChanged")
 }
 
-/// Shares marks and reading positions between Macs through the shared
+/// Shares marks, reading positions, reading statuses and smart collections
+/// between Macs through the shared
 /// library folder, when *Share library across machines* is on.
 ///
 /// Each Mac writes only files of its own, `<book key>.<Mac>.json`, and
@@ -20,6 +21,8 @@ extension Notification.Name {
 ///
 ///     <output folder>/.humanist/Reading/Marks/
 ///     <output folder>/.humanist/Reading/Positions/
+///     <output folder>/.humanist/Reading/Statuses/
+///     <output folder>/.humanist/Reading/SmartCollections/
 ///
 /// The reader works from this Mac's own copy, in `ReadingStore`; nothing
 /// waits on the shared folder for long. A file that is missing, damaged
@@ -170,6 +173,8 @@ actor ReadingSync {
     private enum Kind: String, CaseIterable {
         case marks = "Marks"
         case positions = "Positions"
+        case statuses = "Statuses"
+        case smartCollections = "SmartCollections"
     }
 
     private struct Stamp: Equatable {
@@ -222,6 +227,12 @@ actor ReadingSync {
                 let isDone = switch kind {
                 case .marks: syncMarks(key, files: files, own: own, arrived: &arrived)
                 case .positions: syncPosition(key, files: files, own: own, arrived: &arrived)
+                case .statuses: syncRecord(
+                    ReadingStatusRecord.self, key, files: files, own: own, arrived: &arrived
+                )
+                case .smartCollections: syncRecord(
+                    SmartCollection.self, key, files: files, own: own, arrived: &arrived
+                )
                 }
                 if !isDone { failed.insert(key) }
             }
@@ -281,6 +292,23 @@ actor ReadingSync {
         guard let position = store.position(for: key) else { return true }
         if let published, !position.isLater(than: published) { return true }
         return write(position, to: own)
+    }
+
+    private func syncRecord<T: SharedRecord>(
+        _ type: T.Type, _ key: String, files: [URL], own: URL,
+        arrived: inout Set<String>
+    ) -> Bool {
+        var published: T?
+        let canWrite = read(files, own: own) { (record: T, isOwn: Bool) in
+            guard record.key == key else { return true }
+            if isOwn { published = record }
+            if store.merge(record) { arrived.insert(key) }
+            return true
+        }
+        guard canWrite else { return false }
+        guard let record = store.record(type, for: key) else { return true }
+        if let published, !record.isLater(than: published) { return true }
+        return write(record, to: own)
     }
 
     /// Read each file that is here and take it in. Returns whether our own

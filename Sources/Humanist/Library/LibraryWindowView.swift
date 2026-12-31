@@ -101,6 +101,10 @@ struct LibraryWindowView: View {
     /// triggered only on user toggle, not on every render.
     @State private var expandMyCollections: Bool = Self.loadExpandFlag(
         "expandMyCollections")
+    @State private var expandReading: Bool = Self.loadExpandFlag(
+        "expandReading")
+    @State private var expandSmart: Bool = Self.loadExpandFlag(
+        "expandSmart")
     @State private var expandAutoType: Bool = Self.loadExpandFlag(
         "expandAutoType")
     @State private var expandAutoAuthor: Bool = Self.loadExpandFlag(
@@ -130,6 +134,15 @@ struct LibraryWindowView: View {
     private static let pdfsRowID = UUID(
         uuidString: "00000000-0000-0000-0000-000000000FDF"
     )!
+    /// Sidebar ids of the reading statuses.
+    private static let statusRowIDs: [ReadingStatus: UUID] = [
+        .reading: UUID(uuidString: "00000000-0000-0000-0000-00000000EAD1")!,
+        .wantToRead: UUID(uuidString: "00000000-0000-0000-0000-00000000EAD2")!,
+        .finished: UUID(uuidString: "00000000-0000-0000-0000-00000000EAD3")!,
+    ]
+    private let shelves = LibraryShelves.shared
+    /// The smart collection being made or changed.
+    @State private var smartCollectionSheet: SmartCollection?
     /// Non-nil while PDFs are being added.
     @State private var pdfProgress: String?
     /// Something to tell the user about PDFs in the library.
@@ -798,6 +811,13 @@ struct LibraryWindowView: View {
                 onOpenBook: { openSurfacedParagraphBook() },
                 onDismiss: { surfaceSheetVisible = false }
             )
+        }
+        .sheet(item: $smartCollectionSheet) { collection in
+            SmartCollectionSheet(collection: collection, languages: availableLanguages) {
+                shelves.save($0)
+                activeCollectionID = $0.id
+                showCollectionsSidebar = true
+            }
         }
         .sheet(item: $newCollectionSheet) { ctx in
             NewCollectionSheet(
@@ -2036,6 +2056,23 @@ struct LibraryWindowView: View {
     private var activeCollection: BookCollection? {
         guard let id = activeCollectionID else { return nil }
         return library.collections.first(where: { $0.id == id })
+            ?? selfFilling(id)
+    }
+
+    /// A smart collection, or the books with one reading status, as a
+    /// collection. It isn't in the catalog, so books can't be added or
+    /// removed.
+    private func selfFilling(_ id: UUID) -> BookCollection? {
+        if let status = Self.statusRowIDs.first(where: { $0.value == id })?.key {
+            return BookCollection(
+                id: id, name: status.name, bookIDs: shelves.books(with: status)
+            )
+        }
+        return shelves.smartCollection(id).map {
+            BookCollection(
+                id: id, name: $0.name, bookIDs: shelves.contents.members[id] ?? []
+            )
+        }
     }
 
     /// Subtitle string rendered under the window title — replaces
@@ -2267,13 +2304,25 @@ struct LibraryWindowView: View {
                 .help(LibraryAutoCollections.isClassifierAvailable()
                       ? "Extract intellectual concepts via Apple Foundation Models. Per-book AFM call (~5-10s); persisted to Concepts/<uuid>.json so subsequent imports + builds reuse the result. After extraction completes, run Build Missing Indexes to fold the concepts into the per-book sidecars so they surface in the Topics view."
                       : "Apple Intelligence isn't available on this device — concept extraction needs it.")
-                Button {
-                    newCollectionSheet = NewCollectionContext(memberIDs: [])
+                Menu {
+                    Button("New Collection…") {
+                        newCollectionSheet = NewCollectionContext(memberIDs: [])
+                    }
+                    Button("New Smart Collection…") {
+                        smartCollectionSheet = SmartCollection(name: "", conditions: [
+                            .init(
+                                field: .status, comparison: .equal,
+                                value: ReadingStatus.unread.rawValue
+                            ),
+                        ])
+                    }
                 } label: {
                     Image(systemName: "plus")
                 }
-                .buttonStyle(.borderless)
-                .help("New collection")
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("New collection, or a smart collection that fills itself")
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
@@ -2303,6 +2352,8 @@ struct LibraryWindowView: View {
                     }
                     .tag(UUID?.some(Self.pdfsRowID))
                 }
+                readingSection
+                if !shelves.contents.smartCollections.isEmpty { smartSection }
                 let userCollections = library.collections
                     .filter { $0.autoSource == nil }
                 let autoByType = library.collections
@@ -2357,6 +2408,78 @@ struct LibraryWindowView: View {
         }
     }
 
+    private var readingSection: some View {
+        Section {
+            if expandReading {
+                ForEach([ReadingStatus.reading, .wantToRead, .finished]) { status in
+                    let id = Self.statusRowIDs[status]!
+                    sidebarRow(
+                        status.name, icon: status.icon,
+                        count: shelves.contents.counts[status] ?? 0
+                    )
+                    .contextMenu {
+                        Button("Chat with These Books") {
+                            if let books = selfFilling(id) { chatWithCollection(books) }
+                        }
+                        .disabled((shelves.contents.counts[status] ?? 0) == 0)
+                    }
+                    .tag(UUID?.some(id))
+                }
+            }
+        } header: {
+            sectionHeader("Reading", expanded: $expandReading, persistKey: "expandReading")
+        }
+    }
+
+    private var smartSection: some View {
+        Section {
+            if expandSmart {
+                ForEach(shelves.contents.smartCollections) { collection in
+                    let count = shelves.contents.members[collection.id]?.count ?? 0
+                    sidebarRow(collection.name, icon: "gearshape", count: count)
+                        .contextMenu {
+                            Button("Chat with This Collection") {
+                                if let books = selfFilling(collection.id) {
+                                    chatWithCollection(books)
+                                }
+                            }
+                            .disabled(count == 0)
+                            Divider()
+                            Button("Edit…") { smartCollectionSheet = collection }
+                            Button("Delete", role: .destructive) {
+                                if activeCollectionID == collection.id {
+                                    activeCollectionID = nil
+                                }
+                                shelves.delete(collection)
+                            }
+                        }
+                        .tag(UUID?.some(collection.id))
+                }
+            }
+        } header: {
+            sectionHeader(
+                "Smart Collections", expanded: $expandSmart, persistKey: "expandSmart"
+            )
+        }
+    }
+
+    private func sidebarRow(_ name: String, icon: String, count: Int) -> some View {
+        Label {
+            HStack {
+                Text(name)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer()
+                Text("\(count)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+        } icon: {
+            Image(systemName: icon)
+        }
+    }
+
     /// Collapsible Section built manually instead of via the
     /// `Section(_, isExpanded:)` API. The header is a tappable HStack
     /// with a chevron; tapping toggles `expanded` (which is plain
@@ -2388,39 +2511,34 @@ struct LibraryWindowView: View {
             // child rows already carry per-collection counts that
             // are the more useful number. Keep the chevron + label
             // only.
-            HStack(spacing: 4) {
-                Image(systemName: "chevron.right")
-                    .rotationEffect(.degrees(expanded.wrappedValue ? 90 : 0))
-                    .animation(.snappy, value: expanded.wrappedValue)
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                Text(title)
-                Spacer()
-            }
-            .contentShape(Rectangle())
-            .onTapGesture {
-                expanded.wrappedValue.toggle()
-                Self.saveExpandFlag(persistKey, expanded.wrappedValue)
-            }
+            sectionHeader(title, expanded: expanded, persistKey: persistKey)
+        }
+    }
+
+    private func sectionHeader(
+        _ title: String, expanded: Binding<Bool>, persistKey: String
+    ) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: "chevron.right")
+                .rotationEffect(.degrees(expanded.wrappedValue ? 90 : 0))
+                .animation(.snappy, value: expanded.wrappedValue)
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.secondary)
+            Text(title)
+            Spacer()
+        }
+        .contentShape(Rectangle())
+        .onTapGesture {
+            expanded.wrappedValue.toggle()
+            Self.saveExpandFlag(persistKey, expanded.wrappedValue)
         }
     }
 
     @ViewBuilder
     private func collectionRow(_ collection: BookCollection) -> some View {
-        Label {
-            HStack {
-                Text(collection.name)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Spacer()
-                Text("\(collection.bookIDs.count)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
-            }
-        } icon: {
-            Image(systemName: collection.rowIcon)
-        }
+        sidebarRow(
+            collection.name, icon: collection.rowIcon, count: collection.bookIDs.count
+        )
         .contextMenu {
             Button("Chat with This Collection") {
                 chatWithCollection(collection)
@@ -2706,7 +2824,8 @@ struct LibraryWindowView: View {
         .clipShape(RoundedRectangle(cornerRadius: 2))
     }
 
-    /// Renders the "Reading" column cell. Three states:
+    /// Renders the "Reading" column cell: "Finished" or "Want to Read" if
+    /// that is the book's status, or else how far the user is:
     ///   * No content hash cached → "Not started" (entry has
     ///     never been opened in the reader).
     ///   * Hash present, position present → "Ch. N · <time
@@ -2728,19 +2847,13 @@ struct LibraryWindowView: View {
     private func readingProgressText(
         for entry: LibraryEntry
     ) -> String {
-        guard let hash = entry.epubContentHash else {
-            return "Not started"
+        let status = shelves.status(of: entry.id)
+        if status == .finished || status == .wantToRead { return status.name }
+        guard entry.epubContentHash != nil else {
+            return status == .reading ? status.name : "Not started"
         }
-        // Position is stored under the stable key (book identity), so it
-        // survives editor saves. Fall back to the legacy content-hash
-        // record for books not yet re-opened since the re-key. See
-        // R-Reader-Stable-Position-Key.
-        let key = AnnotationKey.resolve(
-            bookID: entry.epubBookID, contentHash: hash
-        )
-        guard let pos = ReadingPositionStore.load(forContentHash: key)
-            ?? ReadingPositionStore.load(forContentHash: hash)
-        else {
+        guard let pos = entry.readingPosition() else {
+            if status == .reading { return status.name }
             // A PDF's hash is known from the start, opened or not.
             return entry.isPDF ? "Not started" : "Started"
         }
@@ -2800,6 +2913,16 @@ struct LibraryWindowView: View {
             NSWorkspace.shared.activateFileViewerSelecting([entry.epubURL])
         }
         Divider()
+        let statusTargets = selection.contains(entry.id)
+            ? selectedEntries.map(\.id) : [entry.id]
+        Menu("Reading Status") {
+            ForEach(ReadingStatus.allCases) { status in
+                Toggle(status.name, isOn: Binding(
+                    get: { statusTargets.allSatisfy { shelves.status(of: $0) == status } },
+                    set: { _ in shelves.setStatus(status, for: statusTargets) }
+                ))
+            }
+        }
         Button("Edit Metadata…") {
             metadataEditContext = MetadataEditContext(
                 id: entry.id,
@@ -2829,7 +2952,7 @@ struct LibraryWindowView: View {
         }
         Divider()
         addToCollectionMenu(for: entry)
-        if let collection = activeCollection,
+        if let collection = activeCollection, selfFilling(collection.id) == nil,
            collection.bookIDs.contains(entry.id) {
             Button("Remove from \(collection.name)") {
                 library.removeFromCollection(collection.id, bookIDs: [entry.id])
@@ -2936,6 +3059,8 @@ struct LibraryWindowView: View {
         if let collection = activeCollection {
             let membership = Set(collection.bookIDs)
             rows = rows.filter { membership.contains($0.id) }
+            // Nobody put these in an order.
+            if selfFilling(collection.id) != nil { return rows.sorted(using: sortOrder) }
             let order = Dictionary(
                 uniqueKeysWithValues: collection.bookIDs.enumerated().map { ($1, $0) }
             )
