@@ -95,7 +95,7 @@ final class WritingDesk {
 
     /// Gather books, marks or notes for a project. What it already has in
     /// the same place isn't added again.
-    func gather(_ materials: [Material], in id: UUID) {
+    func gather(_ materials: [ProjectMaterial], in id: UUID) {
         change(id) { project in
             for material in materials where !project.has(material) { project.add(material) }
         }

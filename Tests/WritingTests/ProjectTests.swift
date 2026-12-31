@@ -194,7 +194,7 @@ final class ProjectTests: XCTestCase {
     func test_materialsOfADeletedSectionGoToTheProject() {
         var project = WritingProject(title: "Book", by: "a")
         let one = project.add("One", by: "a"), book = UUID()
-        project.add(Material(.book, for: one, bookID: book, title: "On Violence", by: "a"))
+        project.add(ProjectMaterial(.book, for: one, bookID: book, title: "On Violence", by: "a"))
         XCTAssertEqual(project.materials(for: one).count, 1)
         project.delete(one, by: "a")
         XCTAssertEqual(project.materials(for: nil).count, 1)

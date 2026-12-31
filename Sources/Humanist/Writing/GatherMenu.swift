@@ -5,10 +5,10 @@ import Writing
 /// while there are no projects.
 struct GatherMenu: View {
     /// What to add, for a section or for the whole project.
-    let materials: (UUID?) -> [Material]
+    let materials: (UUID?) -> [ProjectMaterial]
     private let desk = WritingDesk.shared
 
-    init(_ materials: @escaping (UUID?) -> [Material]) { self.materials = materials }
+    init(_ materials: @escaping (UUID?) -> [ProjectMaterial]) { self.materials = materials }
 
     var body: some View {
         if !desk.projects.isEmpty {
@@ -42,10 +42,10 @@ struct SectionButtons: View {
     }
 }
 
-extension Material {
+extension ProjectMaterial {
     @MainActor
-    static func book(_ entry: LibraryEntry, for item: UUID?) -> Material {
-        Material(
+    static func book(_ entry: LibraryEntry, for item: UUID?) -> ProjectMaterial {
+        ProjectMaterial(
             .book, for: item, bookID: entry.id, title: entry.title, author: entry.author,
             by: WritingDesk.shared.mac
         )
@@ -54,8 +54,8 @@ extension Material {
     @MainActor
     static func mark(
         _ mark: Annotation, bookID: UUID?, title: String?, author: String?, for item: UUID?
-    ) -> Material {
-        Material(
+    ) -> ProjectMaterial {
+        ProjectMaterial(
             .mark, for: item, bookID: bookID, markID: mark.id, title: title, author: author,
             quote: mark.passageText, text: mark.note ?? "", by: WritingDesk.shared.mac
         )

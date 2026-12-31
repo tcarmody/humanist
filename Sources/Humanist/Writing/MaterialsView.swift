@@ -47,11 +47,11 @@ struct MaterialsView: View {
         }
     }
 
-    private func entry(_ material: Material) -> LibraryEntry? {
+    private func entry(_ material: ProjectMaterial) -> LibraryEntry? {
         material.bookID.flatMap { id in library.entries.first { $0.id == id } }
     }
 
-    private func row(_ material: Material) -> some View {
+    private func row(_ material: ProjectMaterial) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: icon(material))
                 .foregroundStyle(.secondary)
@@ -94,7 +94,7 @@ struct MaterialsView: View {
         .onTapGesture(count: 2) { open(material) }
     }
 
-    private func icon(_ material: Material) -> String {
+    private func icon(_ material: ProjectMaterial) -> String {
         switch material.kind {
         case .mark: "highlighter"
         case .note: "note.text"
@@ -103,14 +103,14 @@ struct MaterialsView: View {
         }
     }
 
-    private func name(_ material: Material) -> String {
+    private func name(_ material: ProjectMaterial) -> String {
         let entry = entry(material)
         return [entry?.title ?? material.title, entry?.author ?? material.author]
             .compactMap(\.self).filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
     @ViewBuilder
-    private func menu(_ material: Material, in project: WritingProject) -> some View {
+    private func menu(_ material: ProjectMaterial, in project: WritingProject) -> some View {
         if material.kind == .note {
             Button(editing == material.id ? "Finish Editing" : "Edit Note") { open(material) }
         } else {
@@ -131,7 +131,7 @@ struct MaterialsView: View {
 
     // MARK: - Actions
 
-    private func open(_ material: Material) {
+    private func open(_ material: ProjectMaterial) {
         if material.kind == .note {
             editing = editing == material.id ? nil : material.id
             return
@@ -154,7 +154,7 @@ struct MaterialsView: View {
     }
 
     private func addNote() {
-        let note = Material(.note, for: itemID, by: desk.mac)
+        let note = ProjectMaterial(.note, for: itemID, by: desk.mac)
         desk.change(projectID) { $0.add(note) }
         editing = note.id
     }
@@ -178,7 +178,7 @@ struct MaterialsView: View {
                 }
                 desk.gather(found.map { reference, id in
                     let entry = id.flatMap { byID[$0] }
-                    return Material(
+                    return ProjectMaterial(
                         .source, for: itemID, bookID: id, title: entry?.title,
                         author: entry?.author, quote: reference, by: desk.mac
                     )

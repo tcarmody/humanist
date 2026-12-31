@@ -75,7 +75,7 @@ public struct OutlineItem: Codable, Equatable, Sendable, Identifiable {
 
 /// Something gathered for the project: a book, a passage marked in one, or a
 /// note of the user's own.
-public struct Material: Codable, Equatable, Sendable, Identifiable {
+public struct ProjectMaterial: Codable, Equatable, Sendable, Identifiable {
 
     public enum Kind: String, Sendable { case book, mark, note, source }
 
@@ -117,7 +117,7 @@ public struct Material: Codable, Equatable, Sendable, Identifiable {
         isDeleted = Stamped(false, by: mac)
     }
 
-    mutating func merge(_ other: Material) {
+    mutating func merge(_ other: ProjectMaterial) {
         text.merge(other.text)
         item.merge(other.item)
         isDeleted.merge(other.isDeleted)
@@ -138,7 +138,7 @@ public struct WritingProject: Codable, Equatable, Sendable, Identifiable {
     public var target: Stamped<Int?>
     public var isDeleted: Stamped<Bool>
     public private(set) var items: [UUID: OutlineItem] = [:]
-    public private(set) var materials: [UUID: Material] = [:]
+    public private(set) var materials: [UUID: ProjectMaterial] = [:]
 
     public init(title: String, author: String = "", by mac: String) {
         id = UUID()
@@ -160,7 +160,7 @@ public struct WritingProject: Codable, Equatable, Sendable, Identifiable {
         target = try values.decode(Stamped<Int?>.self, forKey: .target)
         isDeleted = try values.decode(Stamped<Bool>.self, forKey: .isDeleted)
         for item in try values.decode([OutlineItem].self, forKey: .items) { items[item.id] = item }
-        for material in try values.decode([Material].self, forKey: .materials) {
+        for material in try values.decode([ProjectMaterial].self, forKey: .materials) {
             materials[material.id] = material
         }
     }
@@ -347,7 +347,7 @@ public struct WritingProject: Codable, Equatable, Sendable, Identifiable {
     // MARK: - Materials
 
     /// What was gathered for an item, or for the whole project. Oldest first.
-    public func materials(for item: UUID?) -> [Material] {
+    public func materials(for item: UUID?) -> [ProjectMaterial] {
         let living = Set(items.values.filter { !$0.isDeleted.value }.map(\.id))
         return materials.values.filter { material in
             // Of a deleted section, it goes back to the project.
@@ -356,7 +356,7 @@ public struct WritingProject: Codable, Equatable, Sendable, Identifiable {
         }.sorted { ($0.item.at, $0.id.uuidString) < ($1.item.at, $1.id.uuidString) }
     }
 
-    public var allMaterials: [Material] {
+    public var allMaterials: [ProjectMaterial] {
         materials.values.filter { !$0.isDeleted.value }
     }
 
@@ -364,7 +364,7 @@ public struct WritingProject: Codable, Equatable, Sendable, Identifiable {
     public var bookIDs: Set<UUID> { Set(allMaterials.compactMap(\.bookID)) }
 
     /// Whether the same thing was gathered for the same place.
-    public func has(_ material: Material) -> Bool {
+    public func has(_ material: ProjectMaterial) -> Bool {
         allMaterials.contains {
             $0.kindName == material.kindName && $0.item.value == material.item.value
                 && $0.bookID == material.bookID && $0.markID == material.markID
@@ -372,9 +372,9 @@ public struct WritingProject: Codable, Equatable, Sendable, Identifiable {
         }
     }
 
-    public mutating func add(_ material: Material) { materials[material.id] = material }
+    public mutating func add(_ material: ProjectMaterial) { materials[material.id] = material }
 
-    public mutating func change(material id: UUID, _ change: (inout Material) -> Void) {
+    public mutating func change(material id: UUID, _ change: (inout ProjectMaterial) -> Void) {
         guard var material = materials[id] else { return }
         change(&material)
         materials[id] = material
