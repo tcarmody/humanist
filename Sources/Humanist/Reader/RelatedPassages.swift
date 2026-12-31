@@ -32,16 +32,18 @@ enum RelatedPassages {
         // An empty question: the selection isn't one that asks for sources.
         let chosen = LibraryEmbeddingIndex.selection(of: hits, for: "", count: hits.count)
         var taken: [URL: Int] = [:]
-        return Array(chosen.lazy.filter { hit in
+        var found: [LibraryEmbeddingIndex.Hit] = []
+        for hit in chosen where found.count < count {
             guard let passage = hit.text, passage.count >= LibraryEmbeddingIndex.scrapLength,
                   !PassageKind.isListOfSources(passage),
                   // The same words, in an anthology or a copy under another title.
                   !PassagePrint(passage).repeats(selected),
                   taken[hit.epubURL, default: 0] < perBook
-            else { return false }
+            else { continue }
             taken[hit.epubURL, default: 0] += 1
-            return true
-        }.prefix(count))
+            found.append(hit)
+        }
+        return found
     }
 
     private static func isCopy(
