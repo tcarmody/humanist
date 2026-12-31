@@ -111,14 +111,24 @@ final class WritingDesk {
     }
 
     /// Add imported sections to a project. The texts are saved first, so
-    /// that the outline never names one that is missing.
+    /// that the outline never names one that is missing. Text from before
+    /// the first heading goes to the section they are added to, if that has
+    /// none yet.
     @discardableResult
     func add(
         _ sections: [DraftSection], to id: UUID, under parent: UUID?, asSynopses: Bool
     ) -> Bool {
         attempt {
             guard var project = store.project(id) else { return }
-            let texts = project.add(sections, under: parent, asSynopses: asSynopses, by: mac)
+            var sections = sections
+            var opening: [DraftBlock]?
+            if let parent, !asSynopses, let first = sections.first, first.isOpening,
+               try store.text(of: parent, in: id)?.blocks.isEmpty != false {
+                opening = first.blocks
+                sections.removeFirst()
+            }
+            var texts = project.add(sections, under: parent, asSynopses: asSynopses, by: mac)
+            if let parent { texts[parent] = opening }
             for (item, blocks) in texts {
                 try store.save(
                     blocks, for: item, in: id, title: project.items[item]?.title.value ?? ""

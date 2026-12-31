@@ -11,6 +11,10 @@ final class ReferencesTests: XCTestCase {
             DraftBlock(.paragraph, "———. The Presence of the Word. New Haven: Yale University Press, 1967."),
         ])
         XCTAssertEqual(list.count, 2)
+        XCTAssertEqual(References.read([
+            DraftBlock(.paragraph, "December 27, 2026 · Ann Smith"),
+            DraftBlock(.listItem(isNumbered: false, level: 0), "Smith, Ann. “Margins.” PhD diss. (Add year.)"),
+        ]).count, 1)
         XCTAssertTrue(list[1].hasPrefix("Ong, Walter J."))
         XCTAssertTrue(list[1].contains("Presence of the Word"))
     }

@@ -185,7 +185,7 @@ struct ImportDraftSheet: View {
             ) else { return }
         } else {
             var project = WritingProject(
-                title: file.draft.title ?? title ?? file.name,
+                title: title ?? file.draft.title ?? file.name,
                 author: file.draft.author ?? "", by: desk.mac
             )
             let texts = project.add(chosen, asSynopses: asSynopses, by: desk.mac)

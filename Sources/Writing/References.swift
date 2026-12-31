@@ -18,10 +18,14 @@ public enum References {
                 // the end of a name.
                 author = String(text[..<end.range.upperBound]).trimmingCharacters(in: .whitespaces)
             }
-            // Something written about the list has no year, as a rule.
-            guard text.firstMatch(of: #/\b(?:1[4-9]|20)\d\d\b|\bforthcoming\b|\bn\.d\./#) != nil,
-                  text.count < 1_000 else { return nil }
-            return text
+            // A name, a period and a title. What is written about the list has
+            // no year, as a rule.
+            guard text.count < 1_000, text.firstMatch(of: #/\p{L}{2}\.[”"]?\s/#) != nil
+            else { return nil }
+            if case .listItem = block.kind { return text }
+            return text.firstMatch(
+                of: #/\b(?:1[4-9]|20)\d\d\b|\bforthcoming\b|\bn\.d\./#
+            ) != nil ? text : nil
         }
     }
 

@@ -7,6 +7,8 @@ public struct DraftSection: Equatable, Sendable, Identifiable {
     /// The text up to the next heading.
     public var blocks: [DraftBlock]
     public var children: [DraftSection]
+    /// Text from before the first heading, named by its first words.
+    public private(set) var isOpening = false
 
     public init(_ title: String, _ blocks: [DraftBlock] = [], children: [DraftSection] = []) {
         id = UUID()
@@ -51,7 +53,7 @@ public struct DraftSection: Equatable, Sendable, Identifiable {
             return (text, found)
         }
         let (text, found) = sections(blocks[...], levels[...])
-        return text.isEmpty ? found : [DraftSection(opening(text), text)] + found
+        return text.isEmpty ? found : [opening(text)] + found
     }
 
     private static func title(of heading: DraftBlock) -> String {
@@ -59,9 +61,13 @@ public struct DraftSection: Equatable, Sendable, Identifiable {
     }
 
     /// The first words, for text without a heading.
-    private static func opening(_ blocks: [DraftBlock]) -> String {
+    private static func opening(_ blocks: [DraftBlock]) -> DraftSection {
         let words = (blocks.first { !$0.text.isEmpty }?.text ?? "").split(whereSeparator: \.isWhitespace)
-        return words.prefix(6).joined(separator: " ") + (words.count > 6 ? "…" : "")
+        var section = DraftSection(
+            words.prefix(6).joined(separator: " ") + (words.count > 6 ? "…" : ""), blocks
+        )
+        section.isOpening = true
+        return section
     }
 
     /// A draft whose only top heading is its title.
@@ -72,7 +78,7 @@ public struct DraftSection: Equatable, Sendable, Identifiable {
             return (nil, sections)
         }
         let opening = only.blocks.isEmpty
-            ? [] : [DraftSection(self.opening(only.blocks), only.blocks)]
+            ? [] : [opening(only.blocks)]
         return (only.title, opening + only.children)
     }
 }
