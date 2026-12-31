@@ -1,0 +1,143 @@
+import Foundation
+import LibraryIndexing
+
+/// Chooses which of the passages that rank highest a chat gets to see. The
+/// ranking compares meaning only, so it can put the same paragraph from
+/// three copies of a book in the first three places, and a bibliography,
+/// which names the subject in every line, before a page that explains it.
+extension LibraryEmbeddingIndex {
+
+    /// Headings and lines of an index or a table of contents are short,
+    /// name the subject, and say nothing about it.
+    static let scrapLength = BookEmbeddingIndex.scrapLength
+    /// How many times as many hits to look up as are needed, to have enough
+    /// once repeats, lists of sources and scraps are out of the way.
+    static let spareHits = 8
+
+    /// The first `count` hits that say something, then lists of sources and
+    /// then scraps if there are too few. A passage that repeats one already
+    /// chosen is left out. The hits need their text.
+    ///
+    /// A question about sources, such as "Which editions are in the
+    /// bibliography?", keeps lists of sources in their places.
+    static func selection(of hits: [Hit], for question: String, count: Int) -> [Hit] {
+        let wantsSources = asksForSources(question)
+        var prose: [Hit] = [], lists: [Hit] = [], scraps: [Hit] = []
+        for hit in hits {
+            let text = hit.text ?? ""
+            if !text.isEmpty, text.count < scrapLength {
+                scraps.append(hit)
+            } else if !wantsSources, PassageKind.isListOfSources(text) {
+                lists.append(hit)
+            } else {
+                prose.append(hit)
+            }
+        }
+        var chosen: [Hit] = [], prints: [PassagePrint] = []
+        for hit in prose + lists + scraps where chosen.count < count {
+            if let text = hit.text, !text.isEmpty {
+                let print = PassagePrint(text)
+                guard !prints.contains(where: print.repeats) else { continue }
+                prints.append(print)
+            }
+            chosen.append(hit)
+        }
+        return chosen
+    }
+
+    private static func asksForSources(_ question: String) -> Bool {
+        question.range(
+            of: #"\b(bibliograph|works cited|further reading|references\b|publishe[rd]\b|editions?\b|isbn\b)"#,
+            options: [.regularExpression, .caseInsensitive]
+        ) != nil
+    }
+}
+
+/// The word sequences of a passage, to notice the same passage in another
+/// copy or edition, where spelling, notes or scanning errors differ a little.
+struct PassagePrint {
+    private let runs: Set<[Substring]>
+
+    init(_ text: String) {
+        let folded = text.folding(
+            options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil
+        )
+        let words = folded.split { !$0.isLetter && !$0.isNumber }
+        runs = words.count < 3
+            ? [words]
+            : Set((0...(words.count - 3)).map { Array(words[$0..<($0 + 3)]) })
+    }
+
+    /// Whether most of the shorter passage is in the longer one. A passage
+    /// that is quoted within a much longer one isn't a repeat.
+    func repeats(_ other: PassagePrint) -> Bool {
+        let (short, long) = runs.count < other.runs.count ? (runs, other.runs) : (other.runs, runs)
+        guard short.count * 2 >= long.count else { return false }
+        return Double(short.intersection(long).count) >= 0.7 * Double(short.count)
+    }
+}
+
+enum PassageKind {
+    /// Whether a passage only lists books and articles, as bibliographies,
+    /// "also by" pages and copyright pages do. A note that discusses its
+    /// sources is not such a list.
+    static func isListOfSources(_ text: String) -> Bool {
+        if matches(text, legal) { return true }
+        if matches(text, alsoBy) { return true }
+        let words = text.split { !$0.isLetter && $0 != "'" && $0 != "’" }
+        guard words.count >= 5 else { return false }
+        let telling = words.filter { sentenceWords.contains($0.lowercased()) }.count
+        guard Double(telling) < 0.06 * Double(words.count) else { return false }
+
+        if matches(text, year) {
+            if matches(text, imprint) { return true }
+            if matches(text, authorFirst), matches(text, sourceWord) { return true }
+        }
+        // Titles one after another, without dates.
+        let long = words.filter { $0.count >= 4 }
+        let capital = long.filter { $0.first?.isUppercase ?? false }.count
+        return long.count >= 8 && Double(capital) >= 0.8 * Double(long.count)
+    }
+
+    private static func matches(_ text: String, _ pattern: NSRegularExpression) -> Bool {
+        pattern.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
+    }
+
+    private static func regex(
+        _ pattern: String, _ options: NSRegularExpression.Options = []
+    ) -> NSRegularExpression {
+        // The patterns are constants, covered by tests.
+        try! NSRegularExpression(pattern: pattern, options: options)
+    }
+
+    private static let legal = regex(
+        #"\ball rights reserved\b|\bcataloging.in.publication\b|\bISBN(-1[03])?:?\s*[\d-]{9,}"#,
+        .caseInsensitive
+    )
+    private static let alsoBy = regex(
+        #"^\W*(also by|by the same author|other (books|works|titles) (by|in)|books by)\b"#,
+        .caseInsensitive
+    )
+    private static let year = regex(#"\b(1[4-9]|20)\d\d[a-z]?\b"#)
+    /// "New York: Harcourt, 1951" and "(Cambridge University Press, 1998)".
+    private static let imprint = regex(
+        #"\p{Lu}[\p{L}. ]+(, [\p{L}. ]+)?: ?\p{Lu}[^:;()]{1,60}, ?\[?(1[4-9]|20)\d\d"#
+            + #"|\b(Press|Verlag|Publishers?|Books|Éditions|Editions), ?(1[4-9]|20)\d\d"#
+    )
+    /// "Arendt, Hannah." or the dash that stands for the same author again.
+    private static let authorFirst = regex(
+        #"^\W*(\d+\W+)?(\p{Lu}[\p{L}'’-]+( \p{Lu}[\p{L}'’-]+)?, ?\p{Lu}[\p{L}.]*|[—–_-]{2,}|—[.,])"#
+    )
+    private static let sourceWord = regex(
+        #"\b(eds?|trans|vols?|no|pp?|rev|repr|Press|Journal|Review|Quarterly|Verlag|Books|University|doi|https?)\b|[“"‘].+[”"’]|\d+[–-]\d+|\d{4}[a-z]?\)?\.?\s*$"#
+    )
+    /// Words that carry a sentence and are rare in titles.
+    private static let sentenceWords: Set<String> = [
+        "is", "are", "was", "were", "be", "been", "has", "have", "had", "that", "which",
+        "who", "he", "she", "it", "they", "we", "i", "you", "his", "her", "their", "this",
+        "these", "not", "but", "would", "could", "can", "may", "will", "does", "did",
+        "said", "says", "argues", "because", "when", "if", "so", "there",
+        "est", "sont", "était", "qui", "que", "il", "elle", "ne", "pas",
+        "ist", "sind", "war", "nicht", "dass", "daß", "sich", "er", "sie", "es",
+    ]
+}

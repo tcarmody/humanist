@@ -709,14 +709,16 @@ final class BookChatViewModel: ObservableObject {
                 let keywordHits = keywordIndex?.search(query: query, topK: 20) ?? []
                 return library.search(
                     queryVector: queryVector,
-                    topK: topK,
+                    topK: topK * LibraryEmbeddingIndex.spareHits,
                     names: library.names(in: query),
                     keywordHits: keywordHits,
                     rrfK: rrfK,
                     excluding: excluded
                 )
             }.value
-            let resolved = await self.resolveLibraryHits(hits)
+            let resolved = await self.resolveLibraryHits(LibraryEmbeddingIndex.selection(
+                of: hits, for: query, count: topK
+            ))
             // Build a per-turn book registry so `[book:N]` indices
             // stay stable across the initial context and any later
             // tool-result renders — same setup as
@@ -2130,14 +2132,16 @@ final class BookChatViewModel: ObservableObject {
             let keywordHits = keywordIndex?.search(query: toolQuery, topK: 20) ?? []
             return library.search(
                 queryVector: vec,
-                topK: toolTopK,
+                topK: toolTopK * LibraryEmbeddingIndex.spareHits,
                 names: library.names(in: toolQuery),
                 keywordHits: keywordHits,
                 rrfK: rrfK,
                 excluding: excluded
             )
         }.value
-        let resolved = await resolveLibraryHits(rawHits)
+        let resolved = await resolveLibraryHits(LibraryEmbeddingIndex.selection(
+            of: rawHits, for: toolQuery, count: toolTopK
+        ))
         let displayHits = resolved.map(Self.libraryHit(from:))
         let text = LibraryChatTools.renderToolResult(
             query: toolQuery,

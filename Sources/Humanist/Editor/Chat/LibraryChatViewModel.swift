@@ -382,8 +382,8 @@ final class LibraryChatViewModel: ObservableObject {
                     excluding: excluded
                 )
             }.value
-            let resolvedHits = LibraryEmbeddingIndex.withoutScraps(
-                hits, count: topK
+            let resolvedHits = LibraryEmbeddingIndex.selection(
+                of: hits, for: query, count: topK
             )
             // Build a per-turn registry so `[book:N]` indices stay
             // consistent across the initial context AND any later
@@ -848,8 +848,8 @@ final class LibraryChatViewModel: ObservableObject {
                 excluding: excluded
             )
         }.value
-        let resolvedHits = LibraryEmbeddingIndex.withoutScraps(
-            hits, count: toolTopK
+        let resolvedHits = LibraryEmbeddingIndex.selection(
+            of: hits, for: toolQuery, count: toolTopK
         )
         let text = LibraryChatTools.renderToolResult(
             query: toolQuery,
