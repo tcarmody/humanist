@@ -43,15 +43,15 @@ struct WritingWindowView: View {
                 .navigationSplitViewColumnWidth(min: 150, ideal: 190, max: 280)
         } content: {
             outline
-                .navigationSplitViewColumnWidth(min: 260, ideal: 300)
+                .navigationSplitViewColumnWidth(min: 240, ideal: 300)
         } detail: {
             detail
-                .frame(minWidth: 420)
+                .frame(minWidth: Self.textWidth)
                 .inspector(isPresented: $showsInspector) {
-                    inspector.inspectorColumnWidth(min: 240, ideal: 290, max: 420)
+                    inspector.inspectorColumnWidth(min: 250, ideal: 290, max: 420)
                 }
         }
-        .frame(minWidth: 860, minHeight: 460)
+        .frame(minWidth: narrowest, minHeight: 460)
         .navigationTitle(project?.title.value ?? Self.title)
         .navigationSubtitle(subtitle)
         .toolbar { toolbar }
@@ -85,6 +85,18 @@ struct WritingWindowView: View {
                 if let renaming, !name.isEmpty { desk.rename(renaming, to: name) }
             }
         }
+    }
+
+    private static let textWidth: CGFloat = 420
+
+    /// Room for what is open, which would be cut off otherwise.
+    private var narrowest: CGFloat {
+        let lists: CGFloat = switch columns {
+        case .detailOnly: 0
+        case .doubleColumn: 240
+        default: 150 + 240
+        }
+        return lists + Self.textWidth + (showsInspector ? 250 : 0) + 10
     }
 
     private var subtitle: String {

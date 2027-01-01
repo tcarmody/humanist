@@ -65,7 +65,7 @@ struct OutlineItemView: View {
                 DisclosureGroup("The other Mac\u{2019}s version, \(Self.size(of: other.text.blocks))") {
                     DraftTextView(blocks: other.text.blocks).padding(.top, 6)
                 }
-                HStack {
+                VStack(alignment: .leading) {
                     Button("Use the Other Version") {
                         desk.settle(on: other.text.blocks, for: item.id)
                     }
@@ -92,40 +92,48 @@ struct ProjectDetailView: View {
     var body: some View {
         let items = project.itemsInOrder
         ScrollView {
-            VStack(alignment: .leading, spacing: 8) {
-                Form {
-                    LabeledContent("Author") {
+            VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Author")
                         SavedField("Author", text: project.author.value) { new in
                             desk.change(project.id) { $0.author.set(new, by: desk.mac) }
                         }
-                        .frame(maxWidth: 260)
                     }
                     TargetField(target: project.target.value) { new in
                         desk.change(project.id) { $0.target.set(new, by: desk.mac) }
                     }
-                    if !items.isEmpty {
-                        Section("Progress") {
-                            let words = items.reduce(0) { $0 + (desk.words[$1.id] ?? 0) }
-                            LabeledContent("Words", value: words.formatted())
-                            if let target = project.target.value, target > 0 {
-                                ProgressView(value: min(Double(words) / Double(target), 1))
-                                    .accessibilityLabel(WritingWindowView.words(words, of: target))
-                            }
-                            ForEach(OutlineItem.Status.allCases, id: \.self) { status in
-                                LabeledContent {
-                                    Text(items.count { $0.status == status }.formatted())
-                                } label: { Label(status.name, systemImage: status.icon) }
-                            }
-                        }
-                    }
                 }
-                .formStyle(.grouped)
-                .fixedSize(horizontal: false, vertical: true)
+                if !items.isEmpty { progress(items) }
                 MaterialsView(desk: desk, projectID: project.id, itemID: nil)
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 20)
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func progress(_ items: [OutlineItem]) -> some View {
+        let words = items.reduce(0) { $0 + (desk.words[$1.id] ?? 0) }
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("Progress").font(.headline)
+            count(words) { Text("Words") }
+            if let target = project.target.value, target > 0 {
+                ProgressView(value: min(Double(words) / Double(target), 1))
+                    .accessibilityLabel(WritingWindowView.words(words, of: target))
+            }
+            ForEach(OutlineItem.Status.allCases, id: \.self) { status in
+                count(items.count { $0.status == status }) { Label(status.name, systemImage: status.icon) }
             }
         }
+    }
+
+    private func count(_ number: Int, @ViewBuilder of label: () -> some View) -> some View {
+        HStack {
+            label()
+            Spacer(minLength: 8)
+            Text(number.formatted()).monospacedDigit().foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 

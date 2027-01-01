@@ -20,18 +20,18 @@ struct MaterialsView: View {
                 HStack {
                     Text("Sources and Notes").font(.headline)
                     Spacer()
-                    if itemID == nil, !project.bookIDs.isEmpty {
-                        Button("Show Books in Library") {
-                            desk.shownInLibrary = projectID
-                            openWindow(id: "library")
-                        }
-                        .help("List the project\u{2019}s books, to search or chat with only them")
-                    }
                     Menu("Add") {
                         Button("Note") { addNote() }
                         Button("References from a Word File…") { addReferences() }
                     }
                     .fixedSize()
+                }
+                if itemID == nil, !project.bookIDs.isEmpty {
+                    Button("Show Books in Library") {
+                        desk.shownInLibrary = projectID
+                        openWindow(id: "library")
+                    }
+                    .help("List the project\u{2019}s books, to search or chat with only them")
                 }
                 if materials.isEmpty {
                     Text("Right-click a book in the library, or a mark in Notes and Highlights, and choose Add to Writing Project.")

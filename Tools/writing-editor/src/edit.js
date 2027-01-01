@@ -1,6 +1,6 @@
 // What keys and buttons do to the text.
 import {
-  baseKeymap, chainCommands, setBlockType, splitBlockAs, toggleMark,
+  baseKeymap, chainCommands, setBlockType, splitBlockAs,
 } from "prosemirror-commands"
 import { redo, undo } from "prosemirror-history"
 import {
@@ -167,7 +167,35 @@ export function kindAt(state) {
   }
 }
 
-export const toggle = name => toggleMark(marks[name])
+/// The selected pieces of text, without those in notes.
+export function textIn({ doc, selection }, { from, to } = selection) {
+  const out = []
+  doc.nodesBetween(from, to, (node, pos) => {
+    if (node.type == nodes.footnote) return false
+    if (node.isText) out.push({ node, from: Math.max(from, pos), to: Math.min(to, pos + node.nodeSize) })
+  })
+  return out
+}
+
+/// On for all of the selected text, or off if all of it had it.
+export function toggle(name) {
+  const type = marks[name], mark = type.create()
+  return (state, dispatch) => {
+    const { $from, empty } = state.selection
+    if (empty) {
+      if (!$from.parent.type.allowsMarkType(type)) return false
+      const now = state.storedMarks ?? $from.marks()
+      dispatch?.(type.isInSet(now) ? state.tr.removeStoredMark(type) : state.tr.addStoredMark(mark))
+      return true
+    }
+    const text = textIn(state).filter(({ from }) => state.doc.resolve(from).parent.type.allowsMarkType(type))
+    if (!text.length) return false
+    const tr = state.tr, isOn = text.every(({ node }) => type.isInSet(node.marks))
+    for (const { from, to } of text) if (isOn) tr.removeMark(from, to, type); else tr.addMark(from, to, mark)
+    dispatch?.(tr.scrollIntoView())
+    return true
+  }
+}
 
 /// The link at the selection, with the text it is on.
 export function linkAt(state) {
@@ -191,7 +219,7 @@ export function setLink(href) {
     const at = linkAt(state)
     if (!at) return false
     const tr = state.tr.removeMark(at.from, at.to, marks.link)
-    if (href) tr.addMark(at.from, at.to, marks.link.create({ href }))
+    if (href) for (const { from, to } of textIn(state, at)) tr.addMark(from, to, marks.link.create({ href }))
     dispatch?.(tr)
     return true
   }
@@ -217,7 +245,12 @@ export const keys = [
   keymap(baseKeymap),
 ]
 
-export const typography = [...smartQuotes, ellipsis, emDash]
+export const typography = [
+  // The ’90s leave out their century.
+  new InputRule(/‘\d\ds$/, (state, match, start, end) =>
+    state.tr.insertText("’" + match[0].slice(1), start, end)),
+  ...smartQuotes, ellipsis, emDash,
+]
 
 const inText = (regexp, type, attrs) => {
   const rule = textblockTypeInputRule(regexp, type, attrs)

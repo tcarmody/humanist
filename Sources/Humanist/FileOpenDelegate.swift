@@ -8,6 +8,27 @@ final class FileOpenDelegate: NSObject, NSApplicationDelegate {
     func application(_ application: NSApplication, open urls: [URL]) {
         FileOpenQueue.shared.receive(urls)
     }
+
+    /// The draft's page reports what is typed a moment later, so it is asked
+    /// for the last of it first.
+    func applicationShouldTerminate(_ app: NSApplication) -> NSApplication.TerminateReply {
+        guard let editor = DraftEditor.onScreen else { return .terminateNow }
+        Task {
+            let isSaved = await editor.finish()
+            app.reply(toApplicationShouldTerminate: isSaved || Self.quitsAnyway())
+        }
+        return .terminateLater
+    }
+
+    private static func quitsAnyway() -> Bool {
+        let alert = NSAlert()
+        alert.alertStyle = .critical
+        alert.messageText = "Your last changes to the draft couldn\u{2019}t be saved."
+        alert.informativeText = "If you quit now, they are lost. You can also go back and copy them elsewhere."
+        alert.addButton(withTitle: "Go Back")
+        alert.addButton(withTitle: "Quit Anyway").hasDestructiveAction = true
+        return alert.runModal() == .alertSecondButtonReturn
+    }
 }
 
 /// Holds files that arrive before SwiftUI can open windows, which is the

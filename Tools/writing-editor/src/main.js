@@ -1,22 +1,21 @@
 // The editor in the Writing window. Humanist calls the functions of
 // `draft`, and gets messages through `tell`.
 import { history, redo, undo } from "prosemirror-history"
-import { Fragment, Slice } from "prosemirror-model"
 import { EditorState, Plugin, TextSelection } from "prosemirror-state"
 import { Decoration, DecorationSet, EditorView } from "prosemirror-view"
-import { blockNode, blocksOf, sectionNode, linesOf, titleOf, wordsBetween } from "./blocks.js"
+import { blocksOf, sectionNode, titleOf, wordsBetween } from "./blocks.js"
+import { clipboard, pasteByHumanist } from "./clipboard.js"
 import {
-  acrossSections, keepsSections, keys, kindAt, linkAt, setKind, setLink, toggle, typing,
+  acrossSections, keepsSections, keys, kindAt, linkAt, setKind, setLink, textIn, toggle, typing,
 } from "./edit.js"
 import { find, finding, findState, replace, replaceAll, step } from "./find.js"
-import { readHTML } from "./html.js"
-import { addNote, closeNote, noteView, NoteView, placeNote, withoutSlice } from "./notes.js"
+import { addNote, closeNote, noteView, NoteView, placeNote } from "./notes.js"
 import { schema } from "./schema.js"
+import { tell } from "./tell.js"
 
 const { nodes } = schema
 /// Which `load` the text is from, so that Humanist knows what was seen.
 let version = 0
-const tell = message => window.webkit?.messageHandlers?.draft?.postMessage(message)
 
 let view = null
 
@@ -95,7 +94,7 @@ function tellState() {
   const look = {}
   for (const name in schema.marks) {
     const type = schema.marks[name]
-    look[name] = marks ? !!type.isInSet(marks) : state.doc.rangeHasMark(selection.from, selection.to, type)
+    look[name] = marks ? !!type.isInSet(marks) : textIn(state).some(({ node }) => type.isInSet(node.marks))
   }
   const words = selection.empty ? 0
     : wordsBetween(state.doc, selection.from, selection.to, "\n")
@@ -107,89 +106,6 @@ function tellState() {
   }
   const json = JSON.stringify(message)
   if (json != lastState) { lastState = json; tell(message) }
-}
-
-// MARK: - Clipboard
-
-const clipboardSerializer = {
-  serializeFragment(fragment, _options, target) {
-    const out = target ?? document.createDocumentFragment(), lines = []
-    const inline = (node, parent) => node.forEach(child => {
-      let at = parent
-      for (const mark of child.marks) {
-        const [tag, attrs] = mark.type.spec.toDOM(mark)
-        const element = document.createElement(tag)
-        if (typeof attrs == "object") for (const name in attrs) element.setAttribute(name, attrs[name])
-        if (mark.type.name == "small_caps") element.style.fontVariant = "small-caps"
-        at = at.appendChild(element)
-      }
-      if (child.isText) at.append(child.text)
-      else if (child.type == nodes.hard_break) at.append(document.createElement("br"))
-      else {
-        const sup = at.appendChild(document.createElement("sup"))
-        lines.push(child)
-        sup.textContent = lines.length
-        sup.dataset.note = JSON.stringify(linesOf(child))
-      }
-    })
-    const block = node => {
-      if (node.type == nodes.section) return node.forEach(block)
-      if (node.isInline) return inline(Fragment.from(node), out)
-      const tag = {
-        title: "h1", heading: "h2", quotation: "blockquote", list_item: "li",
-      }[node.type.name] ?? "p"
-      const element = document.createElement(tag)
-      if (node.type == nodes.heading) element.dataset.level = node.attrs.level
-      if (tag == "li") {
-        // Other apps need a list around it.
-        const name = node.attrs.numbered ? "ol" : "ul"
-        let list = out.lastElementChild?.localName == name ? out.lastElementChild
-          : out.appendChild(document.createElement(name))
-        for (let i = 0; i < node.attrs.level; i++) {
-          const last = list.lastElementChild ?? list.appendChild(document.createElement("li"))
-          list = last.lastElementChild?.localName == name ? last.lastElementChild
-            : last.appendChild(document.createElement(name))
-        }
-        list.append(element)
-      } else out.append(element)
-      inline(node, element)
-    }
-    fragment.forEach(block)
-    // Words from inside a paragraph may have no element that can be marked.
-    if (fragment.firstChild?.isInline) {
-      const span = document.createElement("span")
-      span.append(...out.childNodes)
-      out.append(span)
-    }
-    if (out.firstElementChild) out.firstElementChild.dataset.humanist = ""
-    if (lines.length) {
-      // For apps that don't know about `data-note`.
-      const notes = out.appendChild(document.createElement("div"))
-      notes.dataset.notes = ""
-      lines.forEach((note, index) => {
-        const p = notes.appendChild(document.createElement("p"))
-        p.append(`${index + 1}. `)
-        note.forEach((line, _offset, i) => {
-          if (i) p.append(document.createElement("br"))
-          inline(line, p)
-        })
-      })
-    }
-    return out
-  },
-}
-
-const clipboardTextSerializer = ({ content }) => wordsBetween(content, 0, content.size, "\n\n")
-
-/// The browser cleans what other apps put on the clipboard, and Word's
-/// footnotes go with it. So Humanist reads it and calls `draft.paste`. Text
-/// from this editor is all there already.
-export function pasteByHumanist(_view, event) {
-  const html = event.clipboardData?.getData("text/html") ?? ""
-  if (!window.webkit?.messageHandlers?.draft || html.includes("data-humanist")) return false
-  event.preventDefault()
-  tell({ type: "paste", hasHTML: [...event.clipboardData?.types ?? []].includes("text/html") })
-  return true
 }
 
 // MARK: - The editor
@@ -204,7 +120,7 @@ function newState(sections) {
 function makeView(state) {
   view = new EditorView(document.getElementById("page"), {
     state,
-    nodeViews: { footnote: (node, view, getPos) => new NoteView(node, view, getPos, pasteByHumanist) },
+    nodeViews: { footnote: (node, view, getPos) => new NoteView(node, view, getPos) },
     dispatchTransaction(tr) {
       const before = view.state.doc
       view.updateState(view.state.apply(tr))
@@ -215,11 +131,7 @@ function makeView(state) {
       tellState()
     },
     onNoteState: tellState, handleDOMEvents: { paste: pasteByHumanist },
-    clipboardSerializer, clipboardTextSerializer,
-    transformPastedHTML: withoutSlice,
-    clipboardParser: {
-      parseSlice: dom => new Slice(Fragment.from(readHTML(dom).map(blockNode)), 0, 0),
-    },
+    ...clipboard(nodes.paragraph),
     handleClick(view, pos, event) {
       const link = event.target.closest?.("a[href]")
       if (!link || !event.metaKey) return false
@@ -323,6 +235,22 @@ window.draft = {
   send,
 }
 
+// A click below the text or beside it goes to the nearest place in it.
+addEventListener("mousedown", event => {
+  const { target } = event
+  if (!view || event.button || !(target.id == "page" || target == document.body || target == document.documentElement)) return
+  event.preventDefault()
+  const last = view.dom.lastElementChild.lastElementChild.getBoundingClientRect()
+  const text = view.dom.getBoundingClientRect()
+  const at = event.clientY >= last.bottom ? null : view.posAtCoords({
+    left: Math.min(Math.max(event.clientX, text.left + 1), text.right - 1),
+    top: Math.max(event.clientY, text.top + 1),
+  })
+  const end = TextSelection.near(view.state.doc.resolve(at?.pos ?? view.state.doc.content.size), at ? 1 : -1)
+  closeNote()
+  view.dispatch(view.state.tr.setSelection(end))
+  view.focus()
+})
 addEventListener("resize", placeNote)
 addEventListener("blur", send)
 tell({ type: "ready" })
