@@ -73,6 +73,8 @@ final class WritingDesk {
         savePending()
         projects = store.projects()
         readTexts()
+        // The project itself may have just come, or new sources in it.
+        if let openID { Task { await updateSources(of: openID, onlyMissing: true) } }
     }
 
     private func readTexts() {

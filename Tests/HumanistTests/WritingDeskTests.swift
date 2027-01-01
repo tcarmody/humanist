@@ -34,6 +34,24 @@ final class WritingDeskTests: XCTestCase {
         XCTAssertEqual(desk.words[chapter], 4)
     }
 
+    /// The project that was open last can come from the other Mac only after
+    /// the window has opened.
+    func test_sourcesOfAProjectThatArrivesLater() async throws {
+        let desk = makeDesk()
+        var project = WritingProject(title: "Book", by: "other")
+        let source = ProjectMaterial(
+            .source, for: nil, quote: "Ong, Walter J. Orality and Literacy. London: Methuen, 1982.", by: "other"
+        )
+        project.add(source)
+        desk.open(project.id)
+        try desk.store.add(project, texts: [:])
+        desk.reload()
+        for _ in 0..<200 where desk.project(project.id)?.sources.isEmpty != false {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertEqual(desk.project(project.id)?.sources[source.id]?.forms.short, "Ong, *Orality and Literacy*")
+    }
+
     func test_theSameBookIsGatheredOnce() {
         let desk = makeDesk()
         var project = WritingProject(title: "Book", by: desk.mac)
