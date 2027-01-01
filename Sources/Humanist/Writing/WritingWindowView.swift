@@ -238,7 +238,6 @@ struct WritingWindowView: View {
                 }
                 .onDeleteCommand { if let section { deleteSection(section) } }
             }
-            }
         } else {
             ContentUnavailableView(
                 "No Project Open", systemImage: "text.book.closed",
