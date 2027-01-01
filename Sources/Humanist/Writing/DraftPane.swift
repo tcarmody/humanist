@@ -9,7 +9,6 @@ struct DraftPane: View {
     let project: WritingProject
     /// Nil for the whole draft.
     let part: UUID?
-    @Binding var isFinding: Bool
     @AppStorage("writing.font") private var font = Font.serif
     @AppStorage("writing.size") private var size = 17
     @State private var wanted = ""
@@ -41,7 +40,7 @@ struct DraftPane: View {
         VStack(spacing: 0) {
             formatBar
             Divider()
-            if isFinding { findBar; Divider() }
+            if editor.isFinding { findBar; Divider() }
             DraftPage(
                 editor: editor, project: project, part: part, texts: desk.texts,
                 style: ["font": font.css, "size": "\(size)px"]
@@ -61,8 +60,8 @@ struct DraftPane: View {
             editor.saveTitles()
             desk.savePending()
         }
-        .onChange(of: isFinding) {
-            if isFinding { isSearchFocused = true } else { editor.perform("find", "") }
+        .onChange(of: editor.isFinding) {
+            if editor.isFinding { isSearchFocused = true } else { editor.perform("find", "") }
         }
         .alert("Link", isPresented: Binding(
             get: { editor.link != nil }, set: { if !$0 { editor.link = nil } }
@@ -125,7 +124,7 @@ struct DraftPane: View {
             button("Link", "link", "⌘K", isOn: editor.state.look.contains("link")) { editor.askForLink() }
                 .disabled(editor.state.kind == "title")
             Spacer()
-            button("Find and Replace", "magnifyingglass", "⌘F", isOn: isFinding) { isFinding.toggle() }
+            button("Find and Replace", "magnifyingglass", "⌘F", isOn: editor.isFinding) { editor.isFinding.toggle() }
             Menu {
                 Picker("Font", selection: $font) {
                     ForEach(Font.allCases, id: \.self) { Text($0.name).tag($0) }
@@ -174,7 +173,7 @@ struct DraftPane: View {
     /// Shortcuts that the page doesn't handle itself.
     private var keys: some View {
         Group {
-            Button("") { isFinding = true; isSearchFocused = true }.keyboardShortcut("f", modifiers: .command)
+            Button("") { editor.isFinding = true; isSearchFocused = true }.keyboardShortcut("f", modifiers: .command)
             Button("") { editor.askForLink() }.keyboardShortcut("k", modifiers: .command)
             Button("") { editor.perform("next", focus: false) }.keyboardShortcut("g", modifiers: .command)
             Button("") { editor.perform("previous", focus: false) }
@@ -189,30 +188,35 @@ struct DraftPane: View {
     // MARK: - Find
 
     private var findBar: some View {
-        HStack(spacing: 8) {
-            TextField("Find", text: $wanted)
-                .focused($isSearchFocused)
-                .onSubmit { editor.perform("next", focus: false); isSearchFocused = true }
-                .onChange(of: wanted) { editor.perform("find", wanted, focus: false) }
-                .onAppear { isSearchFocused = true; editor.perform("find", wanted, focus: false) }
-                .frame(maxWidth: 200)
-            Text(editor.state.matches == 0
-                ? (wanted.isEmpty ? "" : "Not found")
-                : "\(editor.state.match.formatted()) of \(editor.state.matches.formatted())")
-                .font(.callout)
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-                .frame(minWidth: 62, alignment: .leading)
-            Button { editor.perform("previous", focus: false) } label: { Image(systemName: "chevron.up") }
-                .help("Previous (⇧⌘G)").accessibilityLabel("Previous")
-            Button { editor.perform("next", focus: false) } label: { Image(systemName: "chevron.down") }
-                .help("Next (⌘G)").accessibilityLabel("Next")
-            TextField("Replace with", text: $replacement).frame(maxWidth: 200)
-            Button("Replace") { editor.perform("replace", replacement, focus: false) }
-            Button("All") { editor.perform("replaceAll", replacement, focus: false) }
-                .help("Replace everywhere in what is shown")
-            Spacer(minLength: 0)
-            Button("Done") { isFinding = false }.keyboardShortcut(.cancelAction)
+        VStack(spacing: 6) {
+            HStack(spacing: 8) {
+                TextField("Find", text: $wanted)
+                    .focused($isSearchFocused)
+                    .onSubmit { editor.perform("next", focus: false); isSearchFocused = true }
+                    .onChange(of: wanted) { editor.perform("find", wanted, focus: false) }
+                    .onAppear { isSearchFocused = true; editor.perform("find", wanted, focus: false) }
+                    .frame(maxWidth: 220)
+                Text(editor.state.matches == 0
+                    ? (wanted.isEmpty ? "" : "Not found")
+                    : "\(editor.state.match.formatted()) of \(editor.state.matches.formatted())")
+                    .font(.callout)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .frame(minWidth: 62, alignment: .leading)
+                Button { editor.perform("previous", focus: false) } label: { Image(systemName: "chevron.up") }
+                    .help("Previous (⇧⌘G)").accessibilityLabel("Previous")
+                Button { editor.perform("next", focus: false) } label: { Image(systemName: "chevron.down") }
+                    .help("Next (⌘G)").accessibilityLabel("Next")
+                Spacer(minLength: 0)
+                Button("Done") { editor.isFinding = false }.keyboardShortcut(.cancelAction)
+            }
+            HStack(spacing: 8) {
+                TextField("Replace with", text: $replacement).frame(maxWidth: 220)
+                Button("Replace") { editor.perform("replace", replacement, focus: false) }
+                Button("All") { editor.perform("replaceAll", replacement, focus: false) }
+                    .help("Replace everywhere in what is shown")
+                Spacer(minLength: 0)
+            }
         }
         .textFieldStyle(.roundedBorder)
         .controlSize(.small)

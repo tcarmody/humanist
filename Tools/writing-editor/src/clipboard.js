@@ -108,7 +108,13 @@ export function clipboard(kind) {
     clipboardSerializer,
     clipboardTextSerializer: ({ content }) => wordsBetween(content, 0, content.size, "\n\n"),
     transformCopied: flat,
-    transformPastedHTML: html => html.replace(/\sdata-pm-slice=("[^"]*"|'[^']*')/g, ""),
+    transformPastedHTML(html) {
+      html = html.replace(/\sdata-pm-slice=("[^"]*"|'[^']*')/g, "")
+      // ProseMirror writes the rules of a style sheet into each element, and
+      // the browser then drops what it doesn't know: Word's marks for lists
+      // and notes. Word says all that matters in the elements.
+      return /urn:schemas-microsoft-com|mso-/.test(html) ? html.replace(/<style[^]*?<\/style>/gi, "") : html
+    },
     clipboardParser: {
       parseSlice: dom => new Slice(
         Fragment.from((own(dom) ?? readHTML(dom).map(blockNode)).map(fit)), 0, 0),

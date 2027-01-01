@@ -37,6 +37,7 @@ final class DraftEditor: NSObject {
     fileprivate(set) static weak var onScreen: DraftEditor?
 
     private(set) var state = State()
+    var isFinding = false
     /// The link to change, while the user is asked for it.
     var link: String?
 
@@ -239,7 +240,10 @@ final class DraftEditor: NSObject {
             )
             if new != state { state = new }
         case "paste":
-            paste(from: .general, isPlain: message["hasHTML"] as? Bool == false)
+            // Without its HTML, the page was asked for the text only.
+            let isPlain = message["hasHTML"] as? Bool == false
+                && NSPasteboard.general.string(forType: .html) != nil
+            paste(from: .general, isPlain: isPlain)
         case "open":
             guard let url = (message["url"] as? String).flatMap(URL.init(string:)),
                   ["http", "https", "mailto"].contains(url.scheme?.lowercased()) else { return }
@@ -263,9 +267,6 @@ final class DraftEditor: NSObject {
     func paste(from pasteboard: NSPasteboard, isPlain: Bool) {
         let text = pasteboard.string(forType: .string) ?? ""
         var html = pasteboard.string(forType: .html)
-        // "Paste and Match Style" has no HTML for the page, although the
-        // clipboard does.
-        let wantsPlain = isPlain && html != nil
         if html == nil, let rtf = pasteboard.data(forType: .rtf),
            let rich = NSAttributedString(rtf: rtf, documentAttributes: nil) {
             html = (try? rich.data(
@@ -274,7 +275,7 @@ final class DraftEditor: NSObject {
             )).map { String(decoding: $0, as: UTF8.self) }
         }
         guard !text.isEmpty || html != nil else { return }
-        run("draft.paste(html, text, plain)", ["html": html ?? "", "text": text, "plain": wantsPlain])
+        run("draft.paste(html, text, plain)", ["html": html ?? "", "text": text, "plain": isPlain])
     }
 }
 
@@ -317,6 +318,12 @@ final class DraftWebView: WKWebView {
     @objc func undo(_ sender: Any?) { draftUndo.undo() }
     @objc func redo(_ sender: Any?) { draftUndo.redo() }
 
+    /// Paste and Match Style. The page couldn't tell it from a paste of
+    /// rich text that has no HTML, as TextEdit's.
+    @objc func pasteAsPlainText(_ sender: Any?) {
+        draftUndo.editor?.paste(from: .general, isPlain: true)
+    }
+
     override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
         switch item.action {
         case #selector(undo(_:)):
@@ -353,6 +360,7 @@ struct DraftPage: NSViewRepresentable {
 
     func makeNSView(context: Context) -> DraftWebView {
         DraftEditor.onScreen = editor
+        Task { EditorCommandRouter.shared.recompute() }
         return editor.webView
     }
 

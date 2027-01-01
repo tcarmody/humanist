@@ -43,6 +43,9 @@ final class EditorCommandRouter: ObservableObject {
     /// Save As works on any open document, dirty or not.
     @Published private(set) var canSaveAs: Bool = false
 
+    /// The Writing window has the keyboard.
+    @Published private(set) var isWriting = false
+
     private init() {
         // Watch key-window changes globally so the menu item state
         // reacts when the user clicks between editor windows.
@@ -137,15 +140,31 @@ final class EditorCommandRouter: ObservableObject {
     /// which CodeMirror's WKWebView doesn't pick up. We replace the
     /// group with menu items that route through the active
     /// editor's `searchRequest` instead.
-    func openFind()    { activeEditor()?.openFind() }
-    func findNext()    { activeEditor()?.findNext() }
-    func findPrev()    { activeEditor()?.findPrev() }
+    func openFind() {
+        if let draft { draft.isFinding = true } else { activeEditor()?.openFind() }
+    }
+    func findNext() {
+        if let draft { draft.perform("next", focus: false) } else { activeEditor()?.findNext() }
+    }
+    func findPrev() {
+        if let draft { draft.perform("previous", focus: false) } else { activeEditor()?.findPrev() }
+    }
     func openReplace() { activeEditor()?.openReplace() }
 
     /// True when there's an editor available to receive a find /
     /// replace command. The Edit-menu items disable when no editor
     /// is active.
     var canFind: Bool { activeEditor() != nil }
+
+    /// Also in the Writing window.
+    var canFindText: Bool { isWriting || canFind }
+
+    /// The draft, while the Writing window has the keyboard.
+    private var draft: DraftEditor? {
+        guard let draft = DraftEditor.onScreen, let window = draft.webView.window,
+              window === NSApp.keyWindow else { return nil }
+        return draft
+    }
 
     /// Open the document-spelling check sheet on the active editor.
     func openSpellCheck() { activeEditor()?.openSpellCheck() }
@@ -381,7 +400,8 @@ final class EditorCommandRouter: ObservableObject {
         return live.last
     }
 
-    private func recompute() {
+    func recompute() {
+        if isWriting != (draft != nil) { isWriting = draft != nil }
         guard let vm = activeEditor() else {
             if canSave { canSave = false }
             if canSaveAs { canSaveAs = false }

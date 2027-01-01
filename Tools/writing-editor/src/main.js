@@ -91,10 +91,10 @@ function tellState() {
   const note = noteView(), state = (note ?? view).state, { selection } = state
   const $at = view.state.selection.$from
   const marks = state.storedMarks ?? (selection.empty ? selection.$from.marks() : null)
-  const look = {}
+  const look = {}, text = marks ? [] : textIn(state)
   for (const name in schema.marks) {
     const type = schema.marks[name]
-    look[name] = marks ? !!type.isInSet(marks) : textIn(state).some(({ node }) => type.isInSet(node.marks))
+    look[name] = marks ? !!type.isInSet(marks) : !!text.length && text.every(({ node }) => type.isInSet(node.marks))
   }
   const words = selection.empty ? 0
     : wordsBetween(state.doc, selection.from, selection.to, "\n")
@@ -185,14 +185,15 @@ window.draft = {
     version = number
     if (view && sameSections(view.state.doc, sections)) return update(sections)
     closeNote()
+    const first = view?.state.doc.firstChild.attrs.id
     const at = view?.hasFocus() && view.state.selection.$from
     const caret = at && at.depth && { id: at.node(1).attrs.id, offset: at.pos - at.before(1) }
     if (view) view.updateState(newState(sections)); else makeView(newState(sections))
     const home = caret && sectionWith(caret.id)
     if (home) {
       const pos = Math.min(home.pos + caret.offset, home.pos + home.node.nodeSize - 1)
-      view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(pos))))
-    }
+      view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(pos))).scrollIntoView())
+    } else if (first != sections[0].id) scrollTo(0, 0)
     lastState = ""
     tellState()
   },

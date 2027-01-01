@@ -205,15 +205,24 @@ final class DraftEditorTests: XCTestCase {
         editor.paste(from: board, isPlain: false)
         let pasted = [DraftBlock(.paragraph, [DraftSpan("Word"), .note([[DraftSpan("Note.")]])])]
         try await wait("pasting") { desk.texts[one]?.blocks == pasted }
-        // Pages has only rich text.
+        // TextEdit has only rich text.
         board.clearContents()
         let rich = NSMutableAttributedString(string: "Rich ")
         rich.append(NSAttributedString(string: "bold", attributes: [.font: NSFont.boldSystemFont(ofSize: 12)]))
         board.setData(rich.rtf(from: NSRange(location: 0, length: rich.length), documentAttributes: [:]), forType: .rtf)
+        editor.paste(from: board, isPlain: false)
+        let both = pasted[0].spans + [DraftSpan("Rich "), DraftSpan("bold", .bold)]
+        try await wait("pasting") { desk.texts[one]?.blocks.map(\.spans) == [both] }
+        // Paste and Match Style: an italic word is bold like the one before.
+        board.clearContents()
+        let italic = NSAttributedString(
+            string: "est", attributes: [.font: NSFontManager.shared.convert(.systemFont(ofSize: 12), toHaveTrait: .italicFontMask)]
+        )
+        board.setData(italic.rtf(from: NSRange(location: 0, length: 3), documentAttributes: [:]), forType: .rtf)
+        board.setString("est", forType: .string)
         editor.paste(from: board, isPlain: true)
         try await wait("pasting") {
-            desk.texts[one]?.blocks.map(\.spans)
-                == [pasted[0].spans + [DraftSpan("Rich "), DraftSpan("bold", .bold)]]
+            desk.texts[one]?.blocks.map(\.spans) == [both.dropLast() + [DraftSpan("boldest", .bold)]]
         }
     }
 

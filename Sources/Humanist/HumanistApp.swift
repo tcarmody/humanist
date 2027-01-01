@@ -460,10 +460,11 @@ struct EditorFindCommands: Commands {
 
 private struct FindMenuSearchCommands: View {
     var body: some View {
-        RouterButton("Find…", shortcut: "f") { $0.openFind() }
-        RouterButton("Find Next", shortcut: "g") { $0.findNext() }
+        RouterButton("Find…", shortcut: "f", enabled: { $0.canFindText }) { $0.openFind() }
+        RouterButton("Find Next", shortcut: "g", enabled: { $0.canFindText }) { $0.findNext() }
         RouterButton(
-            "Find Previous", shortcut: "g", modifiers: [.command, .shift]
+            "Find Previous", shortcut: "g", modifiers: [.command, .shift],
+            enabled: { $0.canFindText }
         ) { $0.findPrev() }
         RouterButton(
             "Find and Replace…", shortcut: "f", modifiers: [.command, .option]

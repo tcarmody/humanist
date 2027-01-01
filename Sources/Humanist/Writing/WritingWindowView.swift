@@ -8,7 +8,7 @@ struct WritingWindowView: View {
     static let title = "Writing"
 
     private let desk: WritingDesk
-    @SceneStorage("writing.project") private var storedProject = ""
+    @AppStorage("writing.project") private var storedProject = ""
     @State private var selected: UUID?
     @State private var collapsed: Set<UUID> = []
     @State private var importing: DraftFile?
@@ -16,10 +16,9 @@ struct WritingWindowView: View {
     @State private var renaming: UUID?
     @State private var name = ""
     @State private var columns = NavigationSplitViewVisibility.all
-    @State private var isFinding = false
     @State private var aside = Aside.section
-    @SceneStorage("writing.inspector") private var showsInspector = true
-    @SceneStorage("writing.outline") private var outlineWidth = OutlineDivider.normal
+    @AppStorage("writing.inspector") private var showsInspector = true
+    @AppStorage("writing.outline") private var outlineWidth = OutlineDivider.normal
     @State private var lastToggle = Date.distantPast
     /// What was open before focus view.
     @State private var beforeFocus: (NavigationSplitViewVisibility, Bool)?
@@ -397,7 +396,7 @@ struct WritingWindowView: View {
     private var detail: some View {
         if let project, !project.outline.isEmpty {
             DraftPane(
-                desk: desk, editor: editor, project: project, part: section, isFinding: $isFinding
+                desk: desk, editor: editor, project: project, part: section
             )
         } else {
             Color.clear
