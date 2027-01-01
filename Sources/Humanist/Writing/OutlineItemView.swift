@@ -25,6 +25,18 @@ struct OutlineItemView: View {
                         }
                     }
                     .fixedSize()
+                    if let place = desk.project(projectID)?.bookPlaces[item.id] {
+                        Picker("In the book", selection: Binding(
+                            get: { place.role },
+                            set: { new in change { $0.setRole(new, by: desk.mac) } }
+                        )) {
+                            ForEach(roles, id: \.self) { role in
+                                Text(role == place.role ? place.label ?? role.name : role.name).tag(role)
+                            }
+                        }
+                        .fixedSize()
+                        .help("Chapters and parts are numbered by themselves. A page without a title is for a dedication or an epigraph.")
+                    }
                     TargetField(target: item.target.value) { new in
                         change { $0.target.set(new, by: desk.mac) }
                     }
@@ -42,6 +54,12 @@ struct OutlineItemView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .sheet(isPresented: $showsVersions) { VersionsSheet(desk: desk, item: item) }
+    }
+
+    /// A part can't be inside another.
+    private var roles: [BookRole] {
+        let isInside = desk.project(projectID)?.parent(of: item.id) != nil
+        return BookRole.allCases.filter { $0 != .part || !isInside }
     }
 
     private func change(_ change: (inout OutlineItem) -> Void) {
@@ -102,6 +120,15 @@ struct ProjectDetailView: View {
                             desk.change(project.id) { $0.author.set(new, by: desk.mac) }
                         }
                     }
+                    Picker("Written as", selection: Binding(
+                        get: { project.form },
+                        set: { new in desk.change(project.id) { $0.setForm(new, by: desk.mac) } }
+                    )) {
+                        Text("Essay").tag(WritingProject.Form.essay)
+                        Text("Book").tag(WritingProject.Form.book)
+                    }
+                    .fixedSize()
+                    .help("A book has numbered chapters, and a title page and contents when it is exported.")
                     TargetField(target: project.target.value) { new in
                         desk.change(project.id) { $0.target.set(new, by: desk.mac) }
                     }

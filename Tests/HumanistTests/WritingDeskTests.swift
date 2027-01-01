@@ -1,3 +1,4 @@
+import EPUB
 import XCTest
 import Writing
 @testable import Humanist
@@ -67,5 +68,27 @@ final class WritingDeskTests: XCTestCase {
         XCTAssertTrue(desk.projects.isEmpty)
         desk.setDeleted(false, project.id)
         XCTAssertEqual(desk.projects.count, 1)
+    }
+
+    /// An exported book is one that Humanist can open and read.
+    func test_anExportedBookOpensInHumanist() throws {
+        var project = WritingProject(title: "On Bridges", author: "A. Writer", by: "a")
+        project.setForm(.book, by: "a")
+        var texts: [UUID: [DraftBlock]] = [:]
+        for title in ["Introduction", "Water", "Stone"] {
+            texts[project.add(title, by: "a")] = [
+                DraftBlock(.paragraph, [DraftSpan("Text."), .note([[DraftSpan("A note.")]])]),
+            ]
+        }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).epub")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let manuscript = project.manuscript(texts: texts, unwritten: .leaveOut)
+        // The second time over the first file.
+        for _ in 0..<2 { try BookWriter.write(manuscript, to: file) }
+        let book = try EPUBBook.open(epubURL: file)
+        XCTAssertEqual(book.metadata.title, "On Bridges")
+        XCTAssertEqual(book.spine.count, 5)
+        let chapters = try EPUBTextReader.chapters(epubURL: file)
+        XCTAssertTrue(chapters[3]?.contains("Chapter 1") == true)
     }
 }

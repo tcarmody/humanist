@@ -34,6 +34,8 @@ public struct WordReader {
         var headingLevel: Int?
         var isTitle = false
         var isQuotation = false
+        /// A line in a list of the contents, which the headings give anyway.
+        var isContents = false
         var list: (id: String, level: Int)?
         /// Only of character styles, such as Emphasis.
         var look: DraftSpan.Look = []
@@ -82,6 +84,7 @@ public struct WordReader {
         var title: String?
         var blocks: [DraftBlock] = []
         for paragraph in reader.paragraphs(in: body) {
+            guard !reader.isContents(paragraph) else { continue }
             let (block, isTitle) = reader.block(paragraph)
             guard !block.spans.isEmpty else { continue }
             if isTitle, title == nil, blocks.isEmpty { title = block.text } else { blocks.append(block) }
@@ -123,6 +126,7 @@ public struct WordReader {
                     style.headingLevel = level < 9 ? level + 1 : nil
                 }
                 if name == "title" { style.isTitle = true }
+                if name.hasPrefix("toc ") { style.isContents = true }
                 if ["quote", "intense quote", "block text", "block quote", "block quotation"]
                     .contains(name) { style.isQuotation = true }
                 if let list = properties?.child("numPr"),
@@ -190,6 +194,11 @@ public struct WordReader {
             }
         }
         return out
+    }
+
+    private func isContents(_ paragraph: XMLElement) -> Bool {
+        paragraph.child("pPr")?.child("pStyle")?.value(of: "val")
+            .flatMap { styles[$0] }?.isContents ?? false
     }
 
     private mutating func block(_ paragraph: XMLElement) -> (DraftBlock, isTitle: Bool) {

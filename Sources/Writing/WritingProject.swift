@@ -27,6 +27,14 @@ public struct Stamped<Value: Codable & Equatable & Sendable>: Codable, Equatable
     }
 }
 
+/// For values that files from older versions don't have.
+extension Optional {
+    mutating func merge<Value>(_ other: Self) where Wrapped == Stamped<Value> {
+        guard let other else { return }
+        if self == nil { self = other } else { self?.merge(other) }
+    }
+}
+
 /// One part, chapter or section.
 public struct OutlineItem: Codable, Equatable, Sendable, Identifiable {
 
@@ -48,6 +56,8 @@ public struct OutlineItem: Codable, Equatable, Sendable, Identifiable {
     public var statusName: Stamped<String>
     /// Words to aim for.
     public var target: Stamped<Int?>
+    /// A `BookRole`, once the user has chosen one. Not in older files.
+    var roleName: Stamped<String>?
     public internal(set) var place: Stamped<Place>
     public internal(set) var isDeleted: Stamped<Bool>
 
@@ -68,6 +78,7 @@ public struct OutlineItem: Codable, Equatable, Sendable, Identifiable {
         synopsis.merge(other.synopsis)
         statusName.merge(other.statusName)
         target.merge(other.target)
+        roleName.merge(other.roleName)
         place.merge(other.place)
         isDeleted.merge(other.isDeleted)
     }
@@ -136,6 +147,8 @@ public struct WritingProject: Codable, Equatable, Sendable, Identifiable {
     public var title: Stamped<String>
     public var author: Stamped<String>
     public var target: Stamped<Int?>
+    /// A `Form`, once the user has chosen one.
+    var formName: Stamped<String>?
     public var isDeleted: Stamped<Bool>
     public private(set) var items: [UUID: OutlineItem] = [:]
     public private(set) var materials: [UUID: ProjectMaterial] = [:]
@@ -159,7 +172,7 @@ public struct WritingProject: Codable, Equatable, Sendable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, title, author, target, isDeleted, items, materials, sources
+        case id, title, author, target, formName, isDeleted, items, materials, sources
     }
 
     public init(from decoder: any Decoder) throws {
@@ -168,6 +181,7 @@ public struct WritingProject: Codable, Equatable, Sendable, Identifiable {
         title = try values.decode(Stamped<String>.self, forKey: .title)
         author = try values.decode(Stamped<String>.self, forKey: .author)
         target = try values.decode(Stamped<Int?>.self, forKey: .target)
+        formName = try values.decodeIfPresent(Stamped<String>.self, forKey: .formName)
         isDeleted = try values.decode(Stamped<Bool>.self, forKey: .isDeleted)
         for item in try values.decode([OutlineItem].self, forKey: .items) { items[item.id] = item }
         for material in try values.decode([ProjectMaterial].self, forKey: .materials) {
@@ -186,6 +200,7 @@ public struct WritingProject: Codable, Equatable, Sendable, Identifiable {
         try values.encode(title, forKey: .title)
         try values.encode(author, forKey: .author)
         try values.encode(target, forKey: .target)
+        try values.encodeIfPresent(formName, forKey: .formName)
         try values.encode(isDeleted, forKey: .isDeleted)
         try values.encode(items.values.sorted { $0.id.uuidString < $1.id.uuidString }, forKey: .items)
         try values.encode(
@@ -202,6 +217,7 @@ public struct WritingProject: Codable, Equatable, Sendable, Identifiable {
         title.merge(other.title)
         author.merge(other.author)
         target.merge(other.target)
+        formName.merge(other.formName)
         isDeleted.merge(other.isDeleted)
         for (id, item) in other.items {
             var merged = items[id] ?? item

@@ -62,9 +62,21 @@ Humanist saves as you type. It also keeps:
 
 The project's books also appear in the library's sidebar under *Writing Projects*. Choose the project there and titles, *Inside Books* search and library chat all keep to its books.
 
+## Make it a book
+
+*Project* in the inspector says whether the project is written as an **essay** or a **book**. Until you choose, it is a book from a word target of 40,000 on.
+
+In a book, what is at the top of the outline is a chapter, and the chapters are numbered in the outline and in what you export. The numbers follow when you move something. Humanist reads some titles by itself: *Introduction*, *Preface*, *Conclusion*, *Appendix* and the like have no number, *Part One* is a part, and the chapters inside it count on from the part before. *In the book* in the inspector changes what a section is:
+
+- **Chapter** and **Part** have a number, which is left out if the title says it already.
+- **Without a Number** is for an introduction or a conclusion.
+- **Page without a Title** is for a dedication or an epigraph. It gets a page of its own before the contents.
+
+An exported book has a title page with your name, a list of contents, and every chapter on a new page with its notes counted from 1. In Word the pages are numbered, and Word keeps count of the chapters, so the numbers stay right if you move one there. Word asks to update the fields when it opens the file: answer *Yes*, and it fills in the page numbers of the contents. If you import the file again, the contents are left out.
+
 ## Export
 
-*Export* saves the whole project or one section as a Word file, with real headings and footnotes. For sections without text you can include the synopsis, only the title, or leave them out. Citations become ordinary text in the notes, and the bibliography follows the text if you want it.
+*Export* saves the whole project or one section as a Word file, with real headings and footnotes, or as an EPUB to read on any device or in Humanist. Google Docs, Scrivener and Ulysses open the Word file too. For sections without text you can include the synopsis, only the title, or leave them out. Citations become ordinary text in the notes, and the bibliography follows the text if you want it.
 
 ## Two Macs
 

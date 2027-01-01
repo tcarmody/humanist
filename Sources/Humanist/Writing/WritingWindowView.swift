@@ -214,7 +214,7 @@ struct WritingWindowView: View {
                     }
                 }
             } else {
-                let counts = counts(project)
+                let counts = counts(project), places = project.bookPlaces
                 List(selection: $selected) {
                     HStack {
                         Label("Whole Draft", systemImage: "doc.text")
@@ -226,7 +226,7 @@ struct WritingWindowView: View {
                     }
                     .tag(project.id)
                     ForEach(rows) { row in
-                        line(row, words: counts[row.id] ?? 0)
+                        line(row, place: places[row.id], words: counts[row.id] ?? 0)
                             .tag(row.id)
                             .contextMenu { menu(for: row.id, in: project) }
                     }
@@ -259,7 +259,7 @@ struct WritingWindowView: View {
         return out
     }
 
-    private func line(_ row: OutlineRow, words: Int) -> some View {
+    private func line(_ row: OutlineRow, place: BookPlace?, words: Int) -> some View {
         HStack(spacing: 6) {
             Button {
                 if collapsed.remove(row.id) == nil { collapsed.insert(row.id) }
@@ -280,6 +280,14 @@ struct WritingWindowView: View {
                 .foregroundStyle(row.item.status == .toDo ? .tertiary : .secondary)
                 .help(row.item.status.name)
                 .accessibilityLabel(row.item.status.name)
+            if let place, !place.isNumberInTitle, let label = place.label {
+                Text(place.shortNumber)
+                    .font(.callout)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .help(label)
+                    .accessibilityLabel(label)
+            }
             Text(row.item.title.value.isEmpty ? "Untitled" : row.item.title.value)
                 .fontWeight(row.depth == 0 ? .medium : .regular)
                 .lineLimit(2)
@@ -526,6 +534,17 @@ private struct BackupMenu: View {
             }
         }
         .disabled(days.isEmpty)
+    }
+}
+
+extension BookRole {
+    var name: String {
+        switch self {
+        case .part: "Part"
+        case .chapter: "Chapter"
+        case .unnumbered: "Without a Number"
+        case .page: "Page without a Title"
+        }
     }
 }
 
