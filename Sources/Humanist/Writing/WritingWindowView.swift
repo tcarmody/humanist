@@ -19,6 +19,8 @@ struct WritingWindowView: View {
     @State private var isFinding = false
     @State private var aside = Aside.section
     @SceneStorage("writing.inspector") private var showsInspector = true
+    @SceneStorage("writing.outline") private var outlineWidth = OutlineDivider.normal
+    @State private var lastToggle = Date.distantPast
     /// What was open before focus view.
     @State private var beforeFocus: (NavigationSplitViewVisibility, Bool)?
     @Environment(\.undoManager) private var undo
@@ -40,21 +42,25 @@ struct WritingWindowView: View {
     var body: some View {
         NavigationSplitView(columnVisibility: $columns) {
             projectList
-                .navigationSplitViewColumnWidth(min: Self.listWidth, ideal: 190, max: 280)
+                .navigationSplitViewColumnWidth(Self.listWidth)
         } detail: {
             // The outline isn't a column of the window, because SwiftUI
-            // can't hide the middle one of three for focus view.
-            HSplitView {
+            // can't hide the middle one of three for focus view. An
+            // HSplitView would take the keyboard from the text when the
+            // outline goes, and forget its width.
+            HStack(spacing: 0) {
                 if !isFocused {
                     outline
                         .listStyle(.inset)
-                        .frame(minWidth: Self.outlineWidth, idealWidth: 300, maxWidth: 460, maxHeight: .infinity)
+                        .frame(width: outlineWidth)
+                        .frame(maxHeight: .infinity)
+                    OutlineDivider(width: $outlineWidth)
                 }
                 detail
                     .frame(minWidth: Self.textWidth, maxWidth: .infinity, maxHeight: .infinity)
-                    .layoutPriority(1)
             }
-            // It doesn't get narrower with the window, so it has one width.
+            // The side columns don't get narrower with the window, so each
+            // has one width.
             .inspector(isPresented: $showsInspector) {
                 inspector.inspectorColumnWidth(Self.inspectorWidth)
             }
@@ -95,8 +101,7 @@ struct WritingWindowView: View {
         }
     }
 
-    private static let listWidth: CGFloat = 150
-    private static let outlineWidth: CGFloat = 240
+    private static let listWidth: CGFloat = 200
     private static let textWidth: CGFloat = 420
     private static let inspectorWidth: CGFloat = 290
 
@@ -104,7 +109,7 @@ struct WritingWindowView: View {
     private var narrowest: CGFloat {
         Self.textWidth + 20
             + (columns == .detailOnly ? 0 : Self.listWidth)
-            + (isFocused ? 0 : Self.outlineWidth)
+            + (isFocused ? 0 : outlineWidth)
             + (showsInspector ? Self.inspectorWidth : 0)
     }
 
@@ -204,8 +209,10 @@ struct WritingWindowView: View {
                 } description: {
                     Text("Add parts, chapters and sections, or import a draft and take its headings as the outline.")
                 } actions: {
-                    Button("Add Section") { addSection(inside: false) }
-                    Button("Import a Word File…") { chooseFile() }
+                    VStack {
+                        Button("Add Section") { addSection(inside: false) }
+                        Button("Import a Word File…") { chooseFile() }
+                    }
                 }
             } else {
                 let counts = counts(project)
@@ -230,6 +237,13 @@ struct WritingWindowView: View {
                     }
                 }
                 .onDeleteCommand { if let section { deleteSection(section) } }
+                // The command isn't sent for the key once the window has
+                // been closed and opened again.
+                .onKeyPress(keys: [.delete, .deleteForward, "\u{7F}"]) { _ in
+                    guard let section else { return .ignored }
+                    deleteSection(section)
+                    return .handled
+                }
             }
         } else {
             ContentUnavailableView(
@@ -432,6 +446,10 @@ struct WritingWindowView: View {
     private var isFocused: Bool { beforeFocus != nil }
 
     private func toggleFocus() {
+        // The inspector doesn't come back while it is still closing.
+        guard Date().timeIntervalSince(lastToggle) > 0.7 else { return }
+        lastToggle = Date()
+        defer { editor.takeKeyboard() }
         withAnimation {
             if let before = beforeFocus {
                 (columns, showsInspector) = before
@@ -485,7 +503,7 @@ struct WritingWindowView: View {
             }
             .help(isFocused ? "Show the outline and the inspector again (⇧⌘F)" : "Show only the text (⇧⌘F)")
             .keyboardShortcut("f", modifiers: [.command, .shift])
-            .disabled(project == nil)
+            .disabled(project?.outline.isEmpty != false && !isFocused)
             Button { showsInspector.toggle() } label: {
                 Label("Inspector", systemImage: "sidebar.right")
             }
@@ -531,5 +549,41 @@ extension OutlineItem.Status {
         case .revised: "circle.inset.filled"
         case .done: "checkmark.circle.fill"
         }
+    }
+}
+
+/// Between the outline and the text, to drag.
+private struct OutlineDivider: View {
+    static let normal: Double = 300
+    private static let range: ClosedRange<Double> = 240...460
+
+    @Binding var width: Double
+    @State private var start: Double?
+
+    var body: some View {
+        // Wide enough to grab: the views beside it take the clicks on them.
+        Color(nsColor: .textBackgroundColor)
+            .frame(width: 7)
+            .overlay { Divider() }
+            .contentShape(Rectangle())
+            .pointerStyle(.columnResize)
+            .gesture(
+                DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                    .onChanged { drag in
+                        let from = start ?? width
+                        start = from
+                        set(from + drag.translation.width)
+                    }
+                    .onEnded { _ in start = nil }
+            )
+            .onTapGesture(count: 2) { width = Self.normal }
+            .accessibilityElement()
+            .accessibilityLabel("Width of the outline")
+            .accessibilityValue(Int(width).formatted())
+            .accessibilityAdjustableAction { set(width + ($0 == .increment ? 20 : -20)) }
+    }
+
+    private func set(_ new: Double) {
+        width = min(max(new, Self.range.lowerBound), Self.range.upperBound)
     }
 }
