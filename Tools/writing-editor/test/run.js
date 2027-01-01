@@ -247,6 +247,7 @@ await test("copying keeps spaces and kinds", [{
 await test("spaces from other apps", [{ id: "a", depth: 0, title: "T", blocks: [p("ab")] }], async t => {
   await t.select("ab", "ab")
   await t.key("Home ArrowRight")
+  await t.tab.waitForFunction(() => window.draft.view.state.selection.empty && window.draft.view.state.selection.$from.parentOffset == 1)
   await t.draft("paste", "<html><body><!--StartFragment--><span> word&nbsp;</span><!--EndFragment--></body></html>", " word ", false)
   assert.deepEqual((await t.texts())[0], ["a word b"])
   await t.draft("paste", "", " plain ", true)
@@ -269,6 +270,14 @@ await test("clicking outside the text", two, async t => {
   assert.deepEqual((await t.texts())[0][0], ">First words.?")
 })
 
+await test("another section starts at its top", [{
+  id: "a", depth: 0, title: "T", blocks: Array.from({ length: 60 }, () => p("Long enough.")),
+}], async t => {
+  await t.tab.evaluate(() => scrollTo(0, 800))
+  await t.draft("load", [{ id: "b", depth: 0, title: "U", blocks: Array.from({ length: 60 }, () => p("Other.")) }])
+  assert.equal(await t.tab.evaluate(() => scrollY), 0)
+})
+
 await test("looks leave notes alone", [{
   id: "a", depth: 0, title: "T", blocks: [p("Some ", { n: [[{ t: "a " }, { t: "b", f: 2 }]] }, " text")],
 }], async t => {
@@ -279,6 +288,14 @@ await test("looks leave notes alone", [{
   assert.deepEqual((await t.blocks())[0][0].s[1], before[0][0].s[1])
   await t.key("ControlOrMeta+i")
   assert.deepEqual(await t.blocks(), before)
+  // A look is on when all of the text has it, as it is for the key.
+  await t.select("Some", "Some")
+  await t.key("ControlOrMeta+b")
+  assert.deepEqual((await t.sent("state")).at(-1).look, ["strong"])
+  await t.select("Some", "text")
+  assert.deepEqual((await t.sent("state")).at(-1).look, [])
+  await t.key("ControlOrMeta+b ControlOrMeta+b")
+  assert.deepEqual(await t.blocks(), before)
   assert.deepEqual((await t.sent("state")).at(-1).look, [])
   await t.draft("start", "a")
   await t.key("End")
@@ -286,7 +303,9 @@ await test("looks leave notes alone", [{
   assert.match((await t.texts())[0][0], /the ’90s and ‘so’$/)
 })
 
-const word = `<html xmlns:o="urn:schemas-microsoft-com:office:office"><head><style>p.MsoNormal{}</style></head><body lang=EN-US>
+const word = `<html xmlns:o="urn:schemas-microsoft-com:office:office"><head><style>p.MsoNormal{margin:0}
+p.MsoListParagraphCxSpFirst, p.MsoListParagraphCxSpLast, p.MsoQuote{margin-left:.5in;mso-add-space:auto}
+span.MsoFootnoteReference{mso-style-priority:99;vertical-align:super}</style></head><body lang=EN-US>
 <!--StartFragment--><h1>The  Title<o:p></o:p></h1>
 <p class=MsoNormal>Some <b style='mso-bidi-font-weight:normal'>bold</b> <i>and
 italic</i> words.<a style='mso-footnote-id:ftn1' href="#_ftn1" name="_ftnref1" title=""><span class=MsoFootnoteReference><span style='mso-special-character:footnote'><![if !supportFootnotes]><span class=MsoFootnoteReference><span style='font-size:12.0pt'>[1]</span></span><![endif]></span></span></a> After.<o:p></o:p></p>
