@@ -22,6 +22,9 @@ public enum DraftJSON {
         var a: String?
         /// The lines of a note.
         var n: [[Span]]?
+        /// The source of a citation, whose pages are `p`, and `t` its text.
+        var c: String?
+        var p: String?
     }
 
     public static func encode(_ blocks: [DraftBlock]) throws -> String {
@@ -54,11 +57,17 @@ public enum DraftJSON {
 
     private static func span(_ span: DraftSpan) -> Span {
         if let note = span.note { return Span(n: note.map { $0.map(self.span) }) }
+        if let citation = span.citation {
+            return Span(t: citation.text, c: citation.source.uuidString, p: citation.pages)
+        }
         return Span(t: span.text, f: span.look.isEmpty ? nil : span.look.rawValue, a: span.link)
     }
 
     private static func span(_ span: Span) -> DraftSpan {
         if let note = span.n { return .note(note.map { DraftSpan.joined($0.map(self.span)) }) }
+        if let source = span.c.flatMap(UUID.init) {
+            return .cite(Citation(source, pages: span.p ?? "", text: span.t ?? ""))
+        }
         return DraftSpan(span.t ?? "", .init(rawValue: span.f ?? 0), link: span.a)
     }
 }

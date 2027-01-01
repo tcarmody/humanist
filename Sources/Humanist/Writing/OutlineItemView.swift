@@ -63,7 +63,9 @@ struct OutlineItemView: View {
                 .foregroundStyle(.secondary)
             ForEach(desk.otherTexts(of: item.id), id: \.mac) { other in
                 DisclosureGroup("The other Mac\u{2019}s version, \(Self.size(of: other.text.blocks))") {
-                    DraftTextView(blocks: other.text.blocks).padding(.top, 6)
+                    DraftTextView(
+                        blocks: other.text.blocks.withCitations(from: desk.project(projectID)?.sources ?? [:])
+                    ).padding(.top, 6)
                 }
                 VStack(alignment: .leading) {
                     Button("Use the Other Version") {
@@ -263,7 +265,7 @@ struct DraftTextView: View {
         return (text, notes)
     }
 
-    private static func styled(_ span: DraftSpan) -> AttributedString {
+    static func styled(_ span: DraftSpan) -> AttributedString {
         var out = AttributedString(span.text)
         var intent: InlinePresentationIntent = []
         if span.look.contains(.bold) { intent.insert(.stronglyEmphasized) }

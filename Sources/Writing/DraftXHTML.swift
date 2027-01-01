@@ -80,6 +80,12 @@ public enum DraftXHTML {
                     out += "<a epub:type=\"noteref\" href=\"#fn\(number)\">\(number)</a>"
                     continue
                 }
+                if let citation = span.citation {
+                    // A link without words would be lost in an older version.
+                    let text = citation.text.isEmpty ? "[source]" : citation.text
+                    out += "<a href=\"\(DraftXHTML.escaped(citation.link))\">\(DraftXHTML.escaped(text))</a>"
+                    continue
+                }
                 var text = DraftXHTML.escaped(span.text).replacingOccurrences(of: "\n", with: "<br/>")
                 for (look, open, close) in DraftXHTML.elements where span.look.contains(look) {
                     text = "<\(open)>\(text)</\(close)>"
@@ -180,6 +186,9 @@ public enum DraftXHTML {
                         }
                         return [.note(note)]
                     }
+                    if let target, let citation = Citation(
+                        link: target, text: SpacedXML.text(child)
+                    ) { return [.cite(citation)] }
                     return spans(in: child, look: look, link: target ?? link)
                 }
                 var look = look

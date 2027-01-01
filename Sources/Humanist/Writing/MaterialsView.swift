@@ -115,6 +115,13 @@ struct MaterialsView: View {
             Button(editing == material.id ? "Finish Editing" : "Edit Note") { open(material) }
         } else {
             Button("Open Book") { open(material) }.disabled(entry(material) == nil)
+            if let source = material.sourceID, !project.outline.isEmpty {
+                Divider()
+                Button("Cite…") { cite(material, source, quote: nil) }
+                if material.kind == .mark, let quote = material.quote, !quote.isEmpty {
+                    Button("Quote and Cite") { cite(material, source, quote: quote) }
+                }
+            }
         }
         Menu("Move To") {
             SectionButtons(project: project) { item in
@@ -149,6 +156,23 @@ struct MaterialsView: View {
             } else {
                 // The mark was deleted since.
                 OpenRouter.open(entry.epubURL, openWindow: openWindow)
+            }
+        }
+    }
+
+    /// Where the cursor is in the draft. A quotation whose page is known
+    /// needs no questions.
+    private func cite(_ material: ProjectMaterial, _ source: UUID, quote: String?) {
+        Task {
+            var pages = ""
+            if let mark = material.markID, let entry = entry(material) {
+                pages = await desk.pages(of: mark, in: entry)
+            }
+            await desk.updateSources(of: projectID, onlyMissing: true)
+            if quote != nil, !pages.isEmpty {
+                desk.editor.cite(source, pages: pages, quote: quote)
+            } else {
+                desk.editor.citing = CiteRequest(source: source, pages: pages, quote: quote)
             }
         }
     }

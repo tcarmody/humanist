@@ -56,6 +56,11 @@ public struct DraftSpan: Equatable, Sendable {
     public var link: String?
     /// The paragraphs of a footnote. `text` is empty then.
     public var note: [[DraftSpan]]?
+    /// `text` is empty then too.
+    public var citation: Citation?
+
+    /// Not words, but something between them.
+    var isObject: Bool { note != nil || citation != nil }
 
     public init(_ text: String, _ look: Look = [], link: String? = nil) {
         self.text = text
@@ -69,14 +74,20 @@ public struct DraftSpan: Equatable, Sendable {
         return span
     }
 
+    public static func cite(_ citation: Citation) -> DraftSpan {
+        var span = DraftSpan("")
+        span.citation = citation
+        return span
+    }
+
     /// Neighbors that look the same as one, without empty ones.
     public static func joined(_ spans: [DraftSpan]) -> [DraftSpan] {
         spans.reduce(into: []) { out, span in
-            if span.note != nil {
+            if span.isObject {
                 out.append(span)
             } else if span.text.isEmpty {
                 return
-            } else if let last = out.last, last.note == nil,
+            } else if let last = out.last, !last.isObject,
                       last.look == span.look, last.link == span.link {
                 out[out.count - 1].text += span.text
             } else {
@@ -88,12 +99,12 @@ public struct DraftSpan: Equatable, Sendable {
     /// Without the white space at both ends.
     public static func trimmed(_ spans: [DraftSpan]) -> [DraftSpan] {
         var spans = joined(spans)
-        while let first = spans.first, first.note == nil {
+        while let first = spans.first, !first.isObject {
             spans[0].text = String(first.text.drop(while: \.isWhitespace))
             if !spans[0].text.isEmpty { break }
             spans.removeFirst()
         }
-        while let last = spans.last, last.note == nil {
+        while let last = spans.last, !last.isObject {
             var text = last.text
             while text.last?.isWhitespace == true { text.removeLast() }
             spans[spans.count - 1].text = text

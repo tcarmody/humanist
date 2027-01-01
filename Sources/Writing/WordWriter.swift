@@ -5,10 +5,12 @@ import ZIPFoundation
 /// Google Docs, Scrivener and Ulysses.
 public enum WordWriter {
 
+    /// `bibliography` has one reference to a paragraph, and follows the text.
     public static func write(
-        _ blocks: [DraftBlock], title: String?, author: String?, to url: URL
+        _ blocks: [DraftBlock], title: String?, author: String?,
+        bibliography: [[DraftSpan]] = [], to url: URL
     ) throws {
-        let parts = parts(blocks, title: title, author: author)
+        let parts = parts(blocks, title: title, author: author, bibliography: bibliography)
         // Beside the old file until it is complete.
         let new = url.deletingLastPathComponent()
             .appendingPathComponent(".\(UUID().uuidString).docx")
@@ -34,7 +36,7 @@ public enum WordWriter {
     }
 
     static func parts(
-        _ blocks: [DraftBlock], title: String?, author: String?
+        _ blocks: [DraftBlock], title: String?, author: String?, bibliography: [[DraftSpan]] = []
     ) -> [(path: String, text: String)] {
         var body = Body()
         if let title, !title.isEmpty {
@@ -44,6 +46,10 @@ public enum WordWriter {
             body.text += body.paragraph("Subtitle", [DraftSpan(author)])
         }
         for block in blocks { body.add(block) }
+        if !bibliography.isEmpty {
+            body.add(DraftBlock(.heading(1), "Bibliography"))
+            for entry in bibliography { body.text += body.paragraph("Bibliography", entry) }
+        }
         return [
             ("[Content_Types].xml", contentTypes),
             ("_rels/.rels", packageLinks),
@@ -101,6 +107,11 @@ public enum WordWriter {
         private mutating func runs(_ spans: [DraftSpan]) -> String {
             var out = ""
             for span in spans {
+                // Callers put the words of citations in place first.
+                if let citation = span.citation {
+                    out += run(DraftSpan(citation.text))
+                    continue
+                }
                 if let note = span.note {
                     guard !isInNote else { continue }
                     out += reference(to: note)
@@ -332,6 +343,10 @@ public enum WordWriter {
                 "<w:spacing w:before=\"120\" w:after=\"240\" \(single)/>"
                     + "<w:ind w:left=\"720\" w:right=\"720\" w:firstLine=\"0\"/>",
                 next: "Normal"
+            ))\
+            \(paragraph(
+                "Bibliography", "Bibliography",
+                "<w:spacing w:after=\"240\" \(single)/><w:ind w:left=\"720\" w:hanging=\"720\"/>"
             ))\
             \(paragraph("ListParagraph", "List Paragraph", "<w:ind w:left=\"720\" w:firstLine=\"0\"/>"))\
             \(paragraph(

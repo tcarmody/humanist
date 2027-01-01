@@ -14,8 +14,11 @@ struct ExportDraftSheet: View {
     let request: Request
     @State private var wholeProject: Bool
     @State private var unwritten = WritingProject.Unwritten.titleAndSynopsis
+    @State private var bibliography = Bibliography.cited
     @State private var failure: String?
     @Environment(\.dismiss) private var dismiss
+
+    private enum Bibliography { case none, cited, all }
 
     init(desk: WritingDesk, request: Request) {
         self.desk = desk
@@ -41,6 +44,13 @@ struct ExportDraftSheet: View {
                     Text("Title and synopsis").tag(WritingProject.Unwritten.titleAndSynopsis)
                     Text("Title only").tag(WritingProject.Unwritten.title)
                     Text("Leave out").tag(WritingProject.Unwritten.leaveOut)
+                }
+                if !request.project.sources.isEmpty {
+                    Picker("Bibliography", selection: $bibliography) {
+                        Text("What is cited").tag(Bibliography.cited)
+                        Text("All the project\u{2019}s sources").tag(Bibliography.all)
+                        Text("None").tag(Bibliography.none)
+                    }
                 }
             }
             Text("Google Docs, Scrivener and Ulysses open Word files too.")
@@ -69,12 +79,16 @@ struct ExportDraftSheet: View {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             let texts = try desk.store.texts(in: project.id).mapValues(\.blocks)
+            let draft = project.draft(
+                of: wholeProject ? nil : request.section, texts: texts, unwritten: unwritten
+            )
+            let sources = bibliography == .none ? []
+                : project.bibliography(of: draft.citations, isComplete: bibliography == .all)
             try WordWriter.write(
-                project.draft(
-                    of: wholeProject ? nil : request.section, texts: texts, unwritten: unwritten
-                ),
+                draft.withCitations(from: project.sources),
                 // A part begins with its own heading.
-                title: wholeProject ? title : nil, author: project.author.value, to: url
+                title: wholeProject ? title : nil, author: project.author.value,
+                bibliography: sources.map(\.text), to: url
             )
             dismiss()
         } catch {

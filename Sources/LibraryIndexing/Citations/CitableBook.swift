@@ -69,6 +69,16 @@ public struct CitableBook: Sendable {
         return pages.page(chapter: chapter, at: location).map { CitationPlace($0, to: nil) }
     }
 
+    /// The paragraph where a page begins, for the pages of a citation:
+    /// "201", "201–203" or "PDF p. 35".
+    public func passage(onPage text: String) -> (chapter: Int, paragraph: Int)? {
+        let isOfScan = text.hasPrefix("PDF")
+        let label = text.replacing(#/^PDF pp?\. /#, with: "").prefix { !"\u{2013}-,; ".contains($0) }
+        guard !label.isEmpty, let place = pages.place(of: String(label), isOfScan: isOfScan),
+              let xhtml = xhtml(place.chapter) else { return nil }
+        return (place.chapter, ParagraphExtractor.paragraph(in: xhtml, at: place.location))
+    }
+
     private func xhtml(_ chapter: Int) -> String? {
         chapters.indices.contains(chapter) ? chapters[chapter] : nil
     }

@@ -139,6 +139,9 @@ public struct WritingProject: Codable, Equatable, Sendable, Identifiable {
     public var isDeleted: Stamped<Bool>
     public private(set) var items: [UUID: OutlineItem] = [:]
     public private(set) var materials: [UUID: ProjectMaterial] = [:]
+    /// What the project cites or has gathered, as it is written in notes and
+    /// the bibliography.
+    public internal(set) var sources: [UUID: CitedSource] = [:]
 
     public init(title: String, author: String = "", by mac: String) {
         id = UUID()
@@ -156,7 +159,7 @@ public struct WritingProject: Codable, Equatable, Sendable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, title, author, target, isDeleted, items, materials
+        case id, title, author, target, isDeleted, items, materials, sources
     }
 
     public init(from decoder: any Decoder) throws {
@@ -169,6 +172,10 @@ public struct WritingProject: Codable, Equatable, Sendable, Identifiable {
         for item in try values.decode([OutlineItem].self, forKey: .items) { items[item.id] = item }
         for material in try values.decode([ProjectMaterial].self, forKey: .materials) {
             materials[material.id] = material
+        }
+        // Not in files from before there were citations.
+        for source in try values.decodeIfPresent([CitedSource].self, forKey: .sources) ?? [] {
+            sources[source.id] = source
         }
     }
 
@@ -183,6 +190,9 @@ public struct WritingProject: Codable, Equatable, Sendable, Identifiable {
         try values.encode(items.values.sorted { $0.id.uuidString < $1.id.uuidString }, forKey: .items)
         try values.encode(
             materials.values.sorted { $0.id.uuidString < $1.id.uuidString }, forKey: .materials
+        )
+        try values.encode(
+            sources.values.sorted { $0.id.uuidString < $1.id.uuidString }, forKey: .sources
         )
     }
 
@@ -202,6 +212,11 @@ public struct WritingProject: Codable, Equatable, Sendable, Identifiable {
             var merged = materials[id] ?? material
             merged.merge(material)
             materials[id] = merged
+        }
+        for (id, source) in other.sources {
+            var merged = sources[id] ?? source
+            merged.merge(source)
+            sources[id] = merged
         }
     }
 

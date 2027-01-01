@@ -40,6 +40,10 @@ final class DraftEditor: NSObject {
     var isFinding = false
     /// The link to change, while the user is asked for it.
     var link: String?
+    /// What is to be cited, while the user chooses it.
+    var citing: CiteRequest?
+    /// A citation whose book the user wants to see.
+    var opening: Citation?
 
     @ObservationIgnored let webView: DraftWebView
     @ObservationIgnored private unowned let desk: WritingDesk
@@ -57,6 +61,14 @@ final class DraftEditor: NSObject {
     @ObservationIgnored private var titles: [UUID: String] = [:]
     @ObservationIgnored private var savingTitles: Task<Void, Never>?
     @ObservationIgnored private var style: [String: String] = [:]
+    private struct Sources: Equatable {
+        var forms: [UUID: SourceForms] = [:]
+        /// Cited before what the page shows.
+        var earlier: Set<UUID> = []
+    }
+    @ObservationIgnored private var sources = Sources()
+    /// What the page has.
+    @ObservationIgnored private var givenSources: Sources?
     /// The section to put the cursor in once it is there.
     @ObservationIgnored private var start: UUID?
 
@@ -74,6 +86,7 @@ final class DraftEditor: NSObject {
 
     private func load() {
         isReady = false
+        givenSources = nil
         guard let url = Bundle.module.url(
             forResource: "editor", withExtension: "html", subdirectory: "Writing"
         ), let page = try? String(contentsOf: url, encoding: .utf8) else {
@@ -109,8 +122,62 @@ final class DraftEditor: NSObject {
         let nodes = part == nil ? project.outline : find(project.outline).map { [$0] } ?? []
         for node in nodes { add(node, depth: 0) }
         guard !wanted.isEmpty else { return }
+        sources = Sources(forms: project.sources.mapValues(\.forms))
+        if part != nil {
+            for item in project.itemsInOrder.prefix(while: { $0.id != wanted[0].id }) {
+                sources.earlier.formUnion((desk.cited[item.id] ?? []).map(\.source))
+            }
+        }
         guard isReady else { waiting = wanted; return }
         if wanted != shown { give(wanted) }
+        giveSources()
+    }
+
+    /// How the sources are written, for the words of the citations.
+    private func giveSources() {
+        guard isReady, sources != givenSources else { return }
+        struct Span: Encodable { let t: String, f: Int }
+        struct Forms: Encodable { let note: [Span], short: [Span] }
+        func spans(_ text: String) -> [Span] {
+            DraftSpan.marked(text).map { Span(t: $0.text, f: $0.look.rawValue) }
+        }
+        let forms = Dictionary(uniqueKeysWithValues: sources.forms.map {
+            ($0.key.uuidString, Forms(note: spans($0.value.note), short: spans($0.value.short)))
+        })
+        guard let json = try? JSONEncoder().encode(forms) else { return }
+        givenSources = sources
+        run("draft.sources(JSON.parse(forms), earlier)", [
+            "forms": String(decoding: json, as: UTF8.self),
+            "earlier": sources.earlier.map(\.uuidString),
+        ])
+    }
+
+    // MARK: - Citing
+
+    /// Cite a source where the cursor is, in a note of its own or in the one
+    /// that is open.
+    func cite(_ source: UUID, pages: String, quote: String? = nil) {
+        guard isReady else { return }
+        refreshSources()
+        takeKeyboard()
+        run("draft.cite(source, pages, quote)", [
+            "source": source.uuidString, "pages": pages, "quote": quote ?? "",
+        ])
+    }
+
+    /// Give the citation that was clicked another source or page.
+    func changeCitation(to source: UUID, pages: String) {
+        guard isReady else { return }
+        refreshSources()
+        takeKeyboard()
+        run("draft.setCitation(source, pages)", ["source": source.uuidString, "pages": pages])
+    }
+
+    /// A source that was just added may not have come through the window yet.
+    private func refreshSources() {
+        guard let project = desk.project(project) else { return }
+        sources.forms = project.sources.mapValues(\.forms)
+        giveSources()
     }
 
     private func give(_ sections: [Section]) {
@@ -208,6 +275,7 @@ final class DraftEditor: NSObject {
             isReady = true
             if !style.isEmpty { run("draft.style(values)", ["values": style]) }
             if let waiting { self.waiting = nil; give(waiting) }
+            giveSources()
         case "text":
             guard let id, let project, let json = message["blocks"] as? String,
                   let number = message["version"] as? Int else { return }
@@ -244,6 +312,14 @@ final class DraftEditor: NSObject {
             let isPlain = message["hasHTML"] as? Bool == false
                 && NSPasteboard.general.string(forType: .html) != nil
             paste(from: .general, isPlain: isPlain)
+        case "citation":
+            guard let source = (message["source"] as? String).flatMap(UUID.init) else { return }
+            let pages = message["pages"] as? String ?? ""
+            if message["opens"] as? Bool == true {
+                opening = Citation(source, pages: pages)
+            } else {
+                citing = CiteRequest(source: source, pages: pages, isChange: true)
+            }
         case "open":
             guard let url = (message["url"] as? String).flatMap(URL.init(string:)),
                   ["http", "https", "mailto"].contains(url.scheme?.lowercased()) else { return }

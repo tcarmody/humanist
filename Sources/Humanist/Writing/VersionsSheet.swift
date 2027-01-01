@@ -14,6 +14,11 @@ struct VersionsSheet: View {
 
     private var now: [DraftBlock] { desk.texts[item.id]?.blocks ?? [] }
 
+    /// With the words of the citations.
+    private func readable(_ blocks: [DraftBlock]) -> [DraftBlock] {
+        blocks.withCitations(from: desk.project(desk.openID)?.sources ?? [:])
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             HSplitView {
@@ -42,9 +47,9 @@ struct VersionsSheet: View {
                     if let version = versions.first(where: { $0.id == selected }) {
                         Group {
                             if showsChanges {
-                                Text(DraftChanges.shown(from: version.blocks, to: now)).lineSpacing(3)
+                                Text(DraftChanges.shown(from: readable(version.blocks), to: readable(now))).lineSpacing(3)
                             } else {
-                                DraftTextView(blocks: version.blocks)
+                                DraftTextView(blocks: readable(version.blocks))
                             }
                         }
                         .textSelection(.enabled)

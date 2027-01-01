@@ -35,6 +35,17 @@ Select a section to write in it. It is shown with everything inside it, so a cha
 - *Find* (⌘F) searches what is shown, with its titles and notes, and can replace.
 - *Focus* (⇧⌘F) hides everything but the text. Font and size are at the right of the bar and only for the screen.
 
+## Cite sources
+
+Humanist writes notes and the bibliography in Chicago style. A citation is tied to its source, so the first note gives the whole reference and later ones the short form, and that changes by itself when you move or delete sections.
+
+- *Cite a Source* (⌥⌘C) opens a list of the project's sources. Type an author or title to find any book in your library, add the page and press Return. In the text this makes a footnote; in an open footnote the citation goes where the cursor is, so you can write around it.
+- Right-click a source beside the text and choose *Cite…*, or *Quote and Cite* for a highlight. That puts the passage in quotation marks, or sets it off if it has a hundred words or more, and fills in the page if the book says where its pages are.
+- Click a citation in a note to change its source or page. Hold ⌘ and click to open the book there.
+- *Bibliography*, at the end of the outline, lists what you cite. *Edit…* corrects how a source is written in notes and in the list. For books you gathered from a bibliography of your own, Humanist keeps your wording.
+
+Humanist works out the notes for articles and chapters from your reference, so look those over. The year of a library book is often that of the e-book.
+
 ## Nothing gets lost
 
 Humanist saves as you type. It also keeps:
@@ -53,7 +64,7 @@ The project's books also appear in the library's sidebar under *Writing Projects
 
 ## Export
 
-*Export* saves the whole project or one section as a Word file, with real headings and footnotes. For sections without text you can include the synopsis, only the title, or leave them out.
+*Export* saves the whole project or one section as a Word file, with real headings and footnotes. For sections without text you can include the synopsis, only the title, or leave them out. Citations become ordinary text in the notes, and the bibliography follows the text if you want it.
 
 ## Two Macs
 

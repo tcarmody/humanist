@@ -58,6 +58,12 @@ export const schema = new Schema({
       group: "inline", inline: true, selectable: false,
       parseDOM: [{ tag: "br" }], toDOM: () => ["br"], leafText: () => "\n",
     },
+    // Its words aren't here: see cite.js.
+    citation: {
+      group: "inline", inline: true, atom: true, selectable: false, draggable: false,
+      attrs: { source: {}, pages: { default: "" }, text: { default: "" } },
+      parseDOM: [], toDOM: () => ["span", { class: "citation" }],
+    },
     footnote: {
       // Isolating, so that pasted text which ends with a note isn't joined
       // with what follows inside the note.
@@ -66,7 +72,7 @@ export const schema = new Schema({
       parseDOM: [{ tag: "span.note" }], toDOM: () => ["span", { class: "note" }, 0],
     },
     note_line: {
-      content: "(text | hard_break)*",
+      content: "(text | hard_break | citation)*",
       parseDOM: [{ tag: "span.note-line" }], toDOM: () => ["span", { class: "note-line" }, 0],
     },
   },

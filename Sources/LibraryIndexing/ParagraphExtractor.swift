@@ -92,6 +92,11 @@ public enum ParagraphExtractor {
         return chunks[paragraphIdx].range.location
     }
 
+    /// The paragraph that `location` is in, or the one before it.
+    static func paragraph(in xhtml: String, at location: Int) -> Int {
+        read(xhtml).chunks.lastIndex { $0.range.location <= location } ?? 0
+    }
+
     /// The same chunks as `paragraphs(in:)`, one for one, with text
     /// suited to exact matching and the id to scroll to.
     ///

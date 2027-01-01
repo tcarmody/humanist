@@ -1,6 +1,7 @@
 // Copying and pasting.
 import { Fragment, Slice } from "prosemirror-model"
 import { blockNode, linesOf, wordsBetween } from "./blocks.js"
+import { fill, spansIn } from "./cite.js"
 import { readHTML } from "./html.js"
 import { schema } from "./schema.js"
 import { tell } from "./tell.js"
@@ -9,7 +10,7 @@ const { nodes } = schema
 
 const clipboardSerializer = {
   serializeFragment(fragment, _options, target) {
-    const out = target ?? document.createDocumentFragment(), lines = []
+    const out = target ?? document.createDocumentFragment(), lines = [], cited = spansIn(new Set())
     const inline = (node, parent) => node.forEach(child => {
       let at = parent
       for (const mark of child.marks) {
@@ -21,6 +22,12 @@ const clipboardSerializer = {
       }
       if (child.isText) at.append(child.text)
       else if (child.type == nodes.hard_break) at.append(document.createElement("br"))
+      else if (child.type == nodes.citation) {
+        const span = at.appendChild(document.createElement("span"))
+        const { source, pages, text } = child.attrs
+        span.dataset.cite = JSON.stringify({ c: source, p: pages, t: text })
+        fill(span, cited(child))
+      }
       else {
         const sup = at.appendChild(document.createElement("sup"))
         lines.push(child)

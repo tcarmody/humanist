@@ -226,6 +226,49 @@ final class DraftEditorTests: XCTestCase {
         }
     }
 
+    func test_citing() async throws {
+        let desk = makeDesk()
+        var project = WritingProject(title: "Book", by: desk.mac)
+        let one = project.add("One", by: desk.mac), two = project.add("Two", by: desk.mac)
+        let ong = ProjectMaterial(
+            .source, for: nil, quote: "Ong, Walter J. Orality and Literacy. London: Methuen, 1982.", by: desk.mac
+        )
+        project.add(ong)
+        desk.add(project, texts: [one: [DraftBlock(.paragraph, "First.")], two: [DraftBlock(.paragraph, "Second.")]])
+        let editor = try await open(desk, project.id)
+        try await wait("the source") { desk.project(project.id)?.sources[ong.id] != nil }
+        for (section, page) in [(one, "3"), (two, "5-6")] {
+            editor.write(in: section)
+            editor.cite(ong.id, pages: Citation.tidied(page))
+            try await wait("the citation") { desk.cited[section]?.count == 1 }
+        }
+        func titles() async throws -> [String]? {
+            try await ask(editor, "[...document.querySelectorAll('.note')].map(one => one.title)") as? [String]
+        }
+        let notes = try await titles()
+        XCTAssertEqual(notes, [
+            "Walter J. Ong, Orality and Literacy (London: Methuen, 1982), 3.", "Ong, Orality and Literacy, 5–6.",
+        ])
+        // The second section by itself has the short form too, and the whole
+        // reference once the first is moved below it.
+        show(desk, project.id, part: two)
+        try await wait("one section") { try await titles() == ["Ong, Orality and Literacy, 5–6."] }
+        desk.change(project.id) { $0.move(two, .up, by: desk.mac) }
+        show(desk, project.id, part: two)
+        try await wait("the whole reference") {
+            try await titles() == ["Walter J. Ong, Orality and Literacy (London: Methuen, 1982), 5–6."]
+        }
+        desk.savePending()
+        XCTAssertEqual(
+            try desk.store.text(of: one, in: project.id)?.blocks.citations,
+            [Citation(ong.id, pages: "3", text: "Ong, Orality and Literacy, 3")]
+        )
+        let changed = try XCTUnwrap(desk.project(project.id))
+        XCTAssertEqual(changed.bibliography(of: desk.citations(in: project.id)).map(\.count), [2])
+        XCTAssertEqual(CiteSheet.matching("literacy ong", in: CiteSheet.sources(of: changed)).map(\.id), [ong.id])
+        XCTAssertTrue(CiteSheet.matching("hume", in: CiteSheet.sources(of: changed)).isEmpty)
+    }
+
     /// A book of 100,000 words with 1,000 notes, in one page.
     func test_typingInALongBook() async throws {
         let desk = makeDesk()

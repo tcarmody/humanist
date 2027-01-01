@@ -15,6 +15,7 @@ struct DraftPane: View {
     @State private var replacement = ""
     @State private var link = ""
     @FocusState private var isSearchFocused: Bool
+    @Environment(\.openWindow) private var openWindow
 
     enum Font: String, CaseIterable {
         case serif, sans, mono
@@ -62,6 +63,14 @@ struct DraftPane: View {
         }
         .onChange(of: editor.isFinding) {
             if editor.isFinding { isSearchFocused = true } else { editor.perform("find", "") }
+        }
+        .sheet(item: Binding(get: { editor.citing }, set: { editor.citing = $0 })) {
+            CiteSheet(desk: desk, project: project, request: $0)
+        }
+        .onChange(of: editor.opening) {
+            guard let citation = editor.opening else { return }
+            editor.opening = nil
+            desk.openSource(citation.source, pages: citation.pages, openWindow: openWindow)
         }
         .alert("Link", isPresented: Binding(
             get: { editor.link != nil }, set: { if !$0 { editor.link = nil } }
@@ -121,6 +130,8 @@ struct DraftPane: View {
             Divider().frame(height: 16).padding(.horizontal, 4)
             button("Footnote", "note.text.badge.plus", "⌥⌘F") { editor.perform("note") }
                 .disabled(editor.state.kind == "title" || editor.state.kind == "note")
+            button("Cite a Source", "quote.closing", "⌥⌘C") { editor.citing = CiteRequest() }
+                .disabled(editor.state.kind == "title")
             button("Link", "link", "⌘K", isOn: editor.state.look.contains("link")) { editor.askForLink() }
                 .disabled(editor.state.kind == "title")
             Spacer()
@@ -174,6 +185,7 @@ struct DraftPane: View {
     private var keys: some View {
         Group {
             Button("") { editor.isFinding = true; isSearchFocused = true }.keyboardShortcut("f", modifiers: .command)
+            Button("") { editor.citing = CiteRequest() }.keyboardShortcut("c", modifiers: [.command, .option])
             Button("") { editor.askForLink() }.keyboardShortcut("k", modifiers: .command)
             Button("") { editor.perform("next", focus: false) }.keyboardShortcut("g", modifiers: .command)
             Button("") { editor.perform("previous", focus: false) }

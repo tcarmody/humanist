@@ -412,6 +412,95 @@ await test("links and looks", two, async t => {
   assert.equal((await t.blocks())[0][1].k, "p")
 })
 
+const cite = (c, pages = "") => ({ c, p: pages, t: "" })
+const forms = {
+  ong: { note: [{ t: "Walter Ong, " }, { t: "Orality", f: 2 }, { t: " (Methuen, 1982)" }], short: [{ t: "Ong, " }, { t: "Orality", f: 2 }] },
+  goody: { note: [{ t: "Jack Goody, “Uses,” " }, { t: "Mind", f: 2 }, { t: " 1 (1968):" }], short: [{ t: "Goody, “Uses”" }] },
+}
+const notes = t => t.tab.$$eval(".note", all => all.map(one => one.title))
+
+await test("citations: first and later, as sections move", [
+  { id: "a", depth: 0, title: "One", blocks: [p("Word", { n: [[{ t: "See " }, cite("ong", "3"), { t: "." }]] }, ".")] },
+  { id: "b", depth: 0, title: "Two", blocks: [p("Word", { n: [[cite("goody", "45"), { t: "; " }, cite("ong", "9"), { t: "." }]] }, ".")] },
+], async t => {
+  await t.draft("sources", forms, [])
+  assert.deepEqual(await notes(t), ["See Walter Ong, Orality (Methuen, 1982), 3.", "Jack Goody, “Uses,” Mind 1 (1968): 45; Ong, Orality, 9."])
+  await t.tab.click("section:last-child .note")
+  assert.equal(await t.tab.$eval("#note", e => e.innerText.trim()), "Jack Goody, “Uses,” Mind 1 (1968): 45; Ong, Orality, 9.")
+  assert.equal(await t.tab.$eval("#note em", e => e.textContent), "Mind")
+  // The first one goes, so the next has the whole reference.
+  const first = (await t.blocks())[0]
+  await t.tab.evaluate(() => { const { view } = window.draft; view.dispatch(view.state.tr.delete(10, 20)) })
+  assert.notDeepEqual((await t.blocks())[0], first)
+  assert.deepEqual(await notes(t), ["Jack Goody, “Uses,” Mind 1 (1968): 45; Walter Ong, Orality (Methuen, 1982), 9."])
+  assert.match(await t.tab.$eval("#note", e => e.innerText), /Walter Ong/)
+  // Cited before what is shown.
+  await t.draft("sources", forms, ["ong", "goody"])
+  assert.deepEqual(await notes(t), ["Goody, “Uses”, 45; Ong, Orality, 9."])
+  // Unknown to Humanist.
+  await t.draft("sources", {}, [])
+  assert.deepEqual(await notes(t), ["[source]; [source]."])
+})
+
+await test("citing while writing", two, async t => {
+  await t.draft("sources", forms, [])
+  await t.draft("start", "a")
+  await t.draft("cite", "ong", "3", 'He said "yes"')
+  await t.type(" Then")
+  const note = { n: [[{ c: "ong", p: "3", t: "Ong, Orality, 3" }, { t: "." }]] }
+  assert.deepEqual((await t.blocks())[0][1].s, [{ t: "Second words. “He said ‘yes’”" }, note, { t: " Then" }])
+  // In a note the citation goes among its words.
+  await t.draft("note")
+  await t.type("See")
+  await t.draft("cite", "goody")
+  await t.type("; also")
+  await t.draft("cite", "ong", "5")
+  const after = (await t.blocks())[0][1].s.at(-1).n[0]
+  assert.deepEqual(after, [{ t: "See " }, { c: "goody", p: "", t: "Goody, “Uses”" }, { t: "; also " }, { c: "ong", p: "5", t: "Ong, Orality, 5" }])
+  assert.equal(await t.tab.$eval("#note", e => e.innerText.trim()), "See Jack Goody, “Uses,” Mind 1 (1968); also Ong, Orality, 5")
+  // Backspace takes all of it, and Undo brings it back.
+  await t.tab.waitForTimeout(600)
+  await t.key("Backspace")
+  assert.equal((await t.blocks())[0][1].s.at(-1).n[0].length, 3)
+  await t.draft("undo")
+  // A click asks Humanist, which changes it.
+  await t.tab.click("#note .citation")
+  assert.deepEqual((await t.sent("citation")).at(-1), { type: "citation", source: "goody", pages: "", opens: false })
+  await t.draft("setCitation", "goody", "47")
+  assert.deepEqual((await t.blocks())[0][1].s.at(-1).n[0][1], { c: "goody", p: "47", t: "Goody, “Uses”, 47" })
+  // Writing goes on after it.
+  await t.type(" x")
+  assert.deepEqual((await t.blocks())[0][1].s.at(-1).n[0][2], { t: " x; also " })
+})
+
+await test("a long quotation is set off", two, async t => {
+  await t.draft("sources", forms, [])
+  await t.draft("start", "b")
+  await t.draft("cite", "ong", "3", "word ".repeat(120))
+  const blocks = (await t.blocks())[1]
+  assert.deepEqual(blocks.map(b => b.k), ["p", "q"])
+  assert.equal(blocks[1].s[1].n[0][0].c, "ong")
+})
+
+await test("copying citations", [{ id: "a", depth: 0, title: "", blocks: [p("One", { n: [[cite("ong", "3"), { t: "." }]] }, " two", { n: [[cite("ong", "4"), { t: "." }]] }, " end")] }], async t => {
+  await t.draft("sources", forms, [])
+  const before = (await t.blocks())[0]
+  await t.select("One", "end")
+  const html = await t.tab.evaluate(() => {
+    const { view } = window.draft
+    return view.serializeForClipboard(view.state.selection.content()).dom.innerHTML
+  })
+  assert.match(html, /1\. <span[^>]*>Walter Ong, <em>Orality<\/em> \(Methuen, 1982\), 3<\/span>/)
+  assert.match(html, /2\. <span[^>]*>Ong, <em>Orality<\/em>, 4<\/span>/)
+  await t.key("Backspace")
+  await t.draft("paste", html, "", false)
+  assert.deepEqual((await t.blocks())[0], before)
+  await t.select("One", "end")
+  await t.key("Backspace")
+  await t.draft("paste", html.replace(/data-humanist="[^"]*"/, ""), "", false)
+  assert.deepEqual((await t.blocks())[0], before)
+})
+
 await browser.close()
 console.log(failed ? `${failed} failed` : "All passed")
 process.exit(failed ? 1 : 0)
