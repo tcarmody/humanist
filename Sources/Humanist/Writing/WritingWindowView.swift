@@ -237,13 +237,7 @@ struct WritingWindowView: View {
                     }
                 }
                 .onDeleteCommand { if let section { deleteSection(section) } }
-                // The command isn't sent for the key once the window has
-                // been closed and opened again.
-                .onKeyPress(keys: [.delete, .deleteForward, "\u{7F}"]) { _ in
-                    guard let section else { return .ignored }
-                    deleteSection(section)
-                    return .handled
-                }
+            }
             }
         } else {
             ContentUnavailableView(
