@@ -113,35 +113,59 @@ extension WritingProject {
     public func draft(
         of part: UUID? = nil, texts: [UUID: [DraftBlock]], unwritten: Unwritten
     ) -> [DraftBlock] {
-        func isWritten(_ node: Node) -> Bool {
+        let drafting = Drafting(texts: texts, unwritten: unwritten)
+        let nodes = part.map { node($0).map { [$0] } ?? [] } ?? outline
+        return nodes.flatMap { drafting.blocks($0, level: 1) }
+    }
+
+    func node(_ id: UUID) -> Node? {
+        func find(_ nodes: [Node]) -> Node? {
+            for node in nodes {
+                if node.id == id { return node }
+                if let found = find(node.children) { return found }
+            }
+            return nil
+        }
+        return find(outline)
+    }
+
+    /// Puts sections and their titles together.
+    struct Drafting {
+        let texts: [UUID: [DraftBlock]]
+        let unwritten: Unwritten
+
+        func includes(_ node: Node) -> Bool { unwritten != .leaveOut || isWritten(node) }
+
+        private func isWritten(_ node: Node) -> Bool {
             texts[node.id]?.isEmpty == false || node.children.contains(where: isWritten)
         }
+
+        /// The section with its title and everything inside it.
         func blocks(_ node: Node, level: Int) -> [DraftBlock] {
-            if unwritten == .leaveOut, !isWritten(node) { return [] }
-            var out = [DraftBlock(.heading(level), node.item.title.value)]
+            guard includes(node) else { return [] }
+            return [DraftBlock(.heading(level), node.item.title.value)]
+                + text(of: node, level: level) + children(of: node, level: level)
+        }
+
+        func children(of node: Node, level: Int) -> [DraftBlock] {
+            node.children.flatMap { blocks($0, level: min(level + 1, 6)) }
+        }
+
+        /// The section's own text. `level` is that of its title.
+        func text(of node: Node, level: Int) -> [DraftBlock] {
             let text = texts[node.id] ?? []
             let synopsis = node.item.synopsis.value
-            if text.isEmpty, unwritten == .titleAndSynopsis, !synopsis.isEmpty {
-                out += synopsis.split(separator: "\n").map {
+            if text.isEmpty, unwritten == .titleAndSynopsis {
+                return synopsis.split(separator: "\n").map {
                     DraftBlock(.paragraph, [DraftSpan(String($0), .italic)])
                 }
             }
             // Headings inside a section go below its own.
             let top = text.compactMap(\.headingLevel).min() ?? 1
-            out += text.map { block in
+            return text.map { block in
                 guard let own = block.headingLevel else { return block }
                 return DraftBlock(.heading(min(level + 1 + own - top, 6)), block.spans)
             }
-            return out + node.children.flatMap { blocks($0, level: min(level + 1, 6)) }
         }
-        func find(_ nodes: [Node]) -> Node? {
-            for node in nodes {
-                if node.id == part { return node }
-                if let found = find(node.children) { return found }
-            }
-            return nil
-        }
-        let nodes = part == nil ? outline : find(outline).map { [$0] } ?? []
-        return nodes.flatMap { blocks($0, level: 1) }
     }
 }

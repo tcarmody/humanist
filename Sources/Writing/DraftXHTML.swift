@@ -86,15 +86,21 @@ public enum DraftXHTML {
                     out += "<a href=\"\(DraftXHTML.escaped(citation.link))\">\(DraftXHTML.escaped(text))</a>"
                     continue
                 }
-                var text = DraftXHTML.escaped(span.text).replacingOccurrences(of: "\n", with: "<br/>")
-                for (look, open, close) in DraftXHTML.elements where span.look.contains(look) {
-                    text = "<\(open)>\(text)</\(close)>"
-                }
+                var text = DraftXHTML.look(span)
                 if let link = span.link { text = "<a href=\"\(DraftXHTML.escaped(link))\">\(text)</a>" }
                 out += text
             }
             return out
         }
+    }
+
+    /// The words in elements for what they look like, without the link.
+    static func look(_ span: DraftSpan) -> String {
+        var text = escaped(span.text).replacingOccurrences(of: "\n", with: "<br/>")
+        for (look, open, close) in elements where span.look.contains(look) {
+            text = "<\(open)>\(text)</\(close)>"
+        }
+        return text
     }
 
     private static let elements: [(DraftSpan.Look, String, String)] = [

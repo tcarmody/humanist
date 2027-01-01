@@ -2,7 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 import Writing
 
-/// Saves a project, or a part of it, as a Word file.
+/// Saves a project, or a part of it, as a Word file or an EPUB.
 struct ExportDraftSheet: View {
     struct Request: Identifiable {
         let id = UUID()
@@ -10,15 +10,23 @@ struct ExportDraftSheet: View {
         let section: UUID?
     }
 
+    enum FileFormat: String, CaseIterable {
+        case word, epub
+
+        var name: String { self == .word ? "Word" : "EPUB" }
+        var suffix: String { self == .word ? "docx" : "epub" }
+    }
+
     let desk: WritingDesk
     let request: Request
+    @AppStorage("writing.export.format") private var format = FileFormat.word
     @State private var wholeProject: Bool
     @State private var unwritten = WritingProject.Unwritten.titleAndSynopsis
-    @State private var bibliography = Bibliography.cited
+    @State private var bibliography = WritingProject.BibliographyChoice.cited
+    @AppStorage("writing.export.numbers") private var isNumbered = true
+    @AppStorage("writing.export.contents") private var hasContents = true
     @State private var failure: String?
     @Environment(\.dismiss) private var dismiss
-
-    private enum Bibliography { case none, cited, all }
 
     init(desk: WritingDesk, request: Request) {
         self.desk = desk
@@ -26,18 +34,25 @@ struct ExportDraftSheet: View {
         _wholeProject = State(initialValue: request.section == nil)
     }
 
+    private var project: WritingProject { request.project }
+    private var isBook: Bool { project.form == .book }
+
     private var sectionTitle: String? {
-        request.section.flatMap { request.project.items[$0]?.title.value }
+        request.section.flatMap { project.items[$0]?.title.value }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Export as a Word File").font(.headline)
+            Text("Export").font(.headline)
             Form {
+                Picker("File", selection: $format) {
+                    ForEach(FileFormat.allCases, id: \.self) { Text($0.name).tag($0) }
+                }
+                .pickerStyle(.segmented)
                 if let sectionTitle {
                     Picker("Export", selection: $wholeProject) {
                         Text("Whole project").tag(true)
-                        Text("\u{201C}\(sectionTitle)\u{201D}").tag(false)
+                        Text(sectionTitle.isEmpty ? "This section" : "\u{201C}\(sectionTitle)\u{201D}").tag(false)
                     }
                 }
                 Picker("Sections without text", selection: $unwritten) {
@@ -45,17 +60,22 @@ struct ExportDraftSheet: View {
                     Text("Title only").tag(WritingProject.Unwritten.title)
                     Text("Leave out").tag(WritingProject.Unwritten.leaveOut)
                 }
-                if !request.project.sources.isEmpty {
+                if !project.sources.isEmpty {
                     Picker("Bibliography", selection: $bibliography) {
-                        Text("What is cited").tag(Bibliography.cited)
-                        Text("All the project\u{2019}s sources").tag(Bibliography.all)
-                        Text("None").tag(Bibliography.none)
+                        Text("What is cited").tag(WritingProject.BibliographyChoice.cited)
+                        Text("All the project\u{2019}s sources").tag(WritingProject.BibliographyChoice.all)
+                        Text("None").tag(WritingProject.BibliographyChoice.none)
                     }
                 }
+                if isBook {
+                    Toggle("Number the chapters", isOn: $isNumbered)
+                    if wholeProject { Toggle("List of contents", isOn: $hasContents) }
+                }
             }
-            Text("Google Docs, Scrivener and Ulysses open Word files too.")
+            Text(hint)
                 .font(.callout)
                 .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             if let failure { Text(failure).foregroundStyle(.red) }
             HStack {
                 Spacer()
@@ -69,27 +89,34 @@ struct ExportDraftSheet: View {
         .frame(width: 440)
     }
 
+    private var hint: String {
+        switch format {
+        case .word where isBook && wholeProject && hasContents:
+            "Word asks to update the fields when it opens the file. Answer Yes, and it fills in the page numbers of the contents."
+        case .word: "Google Docs, Scrivener and Ulysses open Word files too."
+        case .epub: "For reading on a phone, a tablet or an e-reader, or in your Humanist library."
+        }
+    }
+
     private func export() {
-        let project = request.project
         let title = wholeProject ? project.title.value : sectionTitle ?? project.title.value
         let panel = NSSavePanel()
-        panel.allowedContentTypes = [UTType(filenameExtension: "docx") ?? .data]
-        panel.nameFieldStringValue = title.replacingOccurrences(of: "/", with: "-")
-            .replacingOccurrences(of: ":", with: "-") + ".docx"
+        panel.allowedContentTypes = [UTType(filenameExtension: format.suffix) ?? .data]
+        panel.nameFieldStringValue = (title.isEmpty ? "Untitled" : title)
+            .replacingOccurrences(of: "/", with: "-")
+            .replacingOccurrences(of: ":", with: "-") + "." + format.suffix
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
-            let texts = try desk.store.texts(in: project.id).mapValues(\.blocks)
-            let draft = project.draft(
-                of: wholeProject ? nil : request.section, texts: texts, unwritten: unwritten
+            let manuscript = project.manuscript(
+                of: wholeProject ? nil : request.section,
+                texts: try desk.store.texts(in: project.id).mapValues(\.blocks),
+                unwritten: unwritten, isNumbered: isNumbered, hasContents: hasContents,
+                bibliography: bibliography
             )
-            let sources = bibliography == .none ? []
-                : project.bibliography(of: draft.citations, isComplete: bibliography == .all)
-            try WordWriter.write(
-                draft.withCitations(from: project.sources),
-                // A part begins with its own heading.
-                title: wholeProject ? title : nil, author: project.author.value,
-                bibliography: sources.map(\.text), to: url
-            )
+            switch format {
+            case .word: try WordWriter.write(manuscript, to: url)
+            case .epub: try BookWriter.write(manuscript, to: url)
+            }
             dismiss()
         } catch {
             failure = error.localizedDescription

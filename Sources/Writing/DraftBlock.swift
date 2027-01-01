@@ -80,6 +80,15 @@ public struct DraftSpan: Equatable, Sendable {
         return span
     }
 
+    /// Whether a link leads anywhere outside the draft. Files can't have
+    /// links to what isn't an address.
+    static func isWebAddress(_ link: String) -> Bool {
+        guard let parts = URLComponents(string: link), let scheme = parts.scheme?.lowercased() else {
+            return false
+        }
+        return scheme == "mailto" || (["http", "https"].contains(scheme) && parts.host?.isEmpty == false)
+    }
+
     /// Neighbors that look the same as one, without empty ones.
     public static func joined(_ spans: [DraftSpan]) -> [DraftSpan] {
         spans.reduce(into: []) { out, span in
