@@ -142,7 +142,7 @@ enum ReadReference {
 
     /// An article, a chapter, a page or a thesis.
     private static func part(_ title: String, in rest: String) -> Work {
-        let end = title.last.map { ".,".contains($0) } == true ? String(title.dropLast()) : title
+        let end = title.last.map { ".,".contains($0) } == true && !title.hasSuffix(" Esq.") ? String(title.dropLast()) : title
         let comma = end.last.map { "?!".contains($0) } == true ? "" : ","
         let start = "\u{201C}\(SourceForms.escaped(end))\(comma)\u{201D}"
         let short = "\u{201C}\(SourceForms.escaped(shortTitle(end)))\u{201D}"
@@ -211,7 +211,7 @@ enum ReadReference {
                 .replacing(#/^Vol\. /#, with: "vol. ")
                 .replacing(#/^Rev\. ed$/#, with: "rev. ed")
                 .replacing(#/ ed$/#, with: " ed.")
-                .replacing(#/^(?:Translated|Edited|Revised|Selected|Compiled|Illustrated|Abridged|Introduced|With)\b/#) {
+                .replacing(#/^(?:Translat(?:ed|ion)|Edited|Revised|Selected|Compiled|Illustrated|Abridged|Introduced|With)\b/#) {
                     $0.output.lowercased()
                 })
     }
@@ -227,7 +227,7 @@ enum ReadReference {
             let core = word.dropLast(), before = part.dropLast().last
             let isEdition = core == "ed" && before?.contains(#/^(?:\d+(?:st|nd|rd|th|d)|[Rr]ev\.|[Ee]nlarged|[Ee]xpanded)$/#) == true
             // "The Autobiography of Malcolm X. Grove Press, 1965."
-            let isLast = before != nil && core.contains(#/^(?:[A-TV-Z]|[JS]r)$/#)
+            let isLast = before?.contains(#/^\p{Lu}\.$/#) == false && core.contains(#/^(?:[A-TV-Z]|[JS]r)$/#)
                 && words[(index + 1)...].joined(separator: " ").contains(#/^[^.]*, (?:\d{4}|forthcoming)\b/#)
             if !isEdition, !isLast, core.contains(#/^(?:\p{Lu}|[A-Z](?:\.[A-Z])+|[Vv]ols?|[Nn]os?|[Ee]ds?|[Tt]rans|[Rr]ev|[Ss]t|Dr|Mrs?|Ms|[JS]r|diss|Univ|Inc|Co|vs|[Pp]p?|[Cc]h(?:ap)?)$/#) {
                 continue
@@ -236,7 +236,7 @@ enum ReadReference {
             part = []
         }
         if !part.isEmpty { out.append(part.joined(separator: " ")) }
-        return out.map { $0.hasSuffix(".") && !$0.hasSuffix(" Jr.") && !$0.hasSuffix(" Sr.") ? String($0.dropLast()) : $0 }.filter { !$0.isEmpty }
+        return out.map { $0.hasSuffix(".") && !$0.hasSuffix(" Jr.") && !$0.hasSuffix(" Sr.") && !$0.hasSuffix(" Esq.") ? String($0.dropLast()) : $0 }.filter { !$0.isEmpty }
     }
 
     private static func italic(_ text: String) -> String { "*\(SourceForms.escaped(text))*" }
@@ -273,12 +273,20 @@ enum ReadReference {
         guard words.count > 4 else { return words.joined(separator: " ") }
         let small: Set = [
             "a", "an", "and", "as", "at", "but", "by", "for", "from", "in", "into", "is", "of", "on", "or",
-            "the", "through", "to", "under", "with", "without", "about", "after", "against", "before",
-            "between", "during", "its", "like", "over", "their", "toward", "towards",
+            "the", "through", "to", "under", "with", "without",
         ]
-        var end = words.indices.first { $0 >= 2 && small.contains(words[$0].lowercased()) } ?? 4
-        end = min(end, 4)
-        while end > 1, small.contains(words[end - 1].lowercased()) { end -= 1 }
+        // Words that a title doesn't stop at, and can go on with.
+        let open = small.union([
+            "after", "against", "before", "between", "during", "its", "over", "their", "toward", "towards",
+        ])
+        func end(before index: Int) -> Int {
+            var end = index
+            while end > 0, open.contains(words[end - 1].lowercased()) { end -= 1 }
+            return end
+        }
+        let cuts = words.indices.filter { $0 >= 2 && $0 < 4 && small.contains(words[$0].lowercased()) }
+            + (words.count > 5 ? [4] : [])
+        guard let end = cuts.map(end).first(where: { $0 >= 2 }) else { return words.joined(separator: " ") }
         return words[..<end].joined(separator: " ").trimmingCharacters(in: CharacterSet(charactersIn: ","))
     }
 }

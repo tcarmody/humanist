@@ -102,6 +102,15 @@ final class CitationTests: XCTestCase {
             "Bell, Ann. “Signs.” Translated with notes by Bo Lu. *Journal* 4 (1990): 3–9."
         )
         check(
+            "Lund, Ann. Paper Cities. 2nd ed. Translation revised by Bo Lu. New York: D. D. Harbour, 1999.",
+            "Ann Lund, *Paper Cities*, 2nd ed., translation revised by Bo Lu (New York: D. D. Harbour, 1999)",
+            "Lund, *Paper Cities*"
+        )
+        check(
+            "Lund, Ann. “A Visit from Cara Dean, Esq.” Journal 2 (1990): 1–3.",
+            "Ann Lund, “A Visit from Cara Dean, Esq.,” *Journal* 2 (1990):", "Lund, “Visit from Cara Dean”"
+        )
+        check(
             "Bell, Ann. Signs. Revised by Bo Lu. Yale U. Press, 1990.",
             "Ann Bell, *Signs*, revised by Bo Lu (Yale U. Press, 1990)", "Bell, *Signs*"
         )
@@ -132,6 +141,9 @@ final class CitationTests: XCTestCase {
         XCTAssertEqual(ReadReference.shortTitle("The Work of Art in the Age of Mechanical Reproduction"), "Work of Art")
         XCTAssertEqual(ReadReference.shortTitle("The Printing Press as an Agent of Change"), "Printing Press")
         XCTAssertEqual(ReadReference.shortTitle("The Order"), "The Order")
+        XCTAssertEqual(ReadReference.shortTitle("What We Talk About When We Swim"), "What We Talk About")
+        XCTAssertEqual(ReadReference.shortTitle("What Is It Like to Swim?"), "What Is It Like")
+        XCTAssertEqual(ReadReference.shortTitle("Swimming and the Otter’s Tail"), "Swimming and the Otter’s Tail")
     }
 
     func test_storingACitation() throws {
