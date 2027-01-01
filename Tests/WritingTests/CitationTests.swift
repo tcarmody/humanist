@@ -77,6 +77,41 @@ final class CitationTests: XCTestCase {
         )
     }
 
+    func test_harderReferences() {
+        check(
+            "Bell, Ann K., Bo Lu, Jill K. Stone, and Cara Dean. “Title.” Journal 3, no. 1 (2001): 1–9. (Confirm.)",
+            "Ann K. Bell et al., “Title,” *Journal* 3, no. 1 (2001):", "Bell et al., “Title”",
+            "Bell, Ann K., Bo Lu, Jill K. Stone, and Cara Dean. “Title.” *Journal* 3, no. 1 (2001): 1–9."
+        )
+        check(
+            "X, Malcolm, with Alex Haley. The Autobiography of Malcolm X. New York: Grove Press, 1965.",
+            "Malcolm X with Alex Haley, *The Autobiography of Malcolm X* (New York: Grove Press, 1965)",
+            "X, *Autobiography of Malcolm X*"
+        )
+        check(
+            "Bell, Ann. Signs. Translated by D. W. Smith Jr. Press, 1958.",
+            "Ann Bell, *Signs*, trans. D. W. Smith Jr. (Press, 1958)", "Bell, *Signs*"
+        )
+        check(
+            "Bell, Ann. “On Numbers.” Proceedings of the Society, ser. 2, 42 (1937): 230–65.",
+            "Ann Bell, “On Numbers,” *Proceedings of the Society*, ser. 2, 42 (1937):", "Bell, “On Numbers”"
+        )
+        check(
+            "Bell, Ann. “Signs.” Translated with notes by Bo Lu. Journal 4 (1990): 3–9.",
+            "Ann Bell, “Signs,” translated with notes by Bo Lu, *Journal* 4 (1990):", "Bell, “Signs”",
+            "Bell, Ann. “Signs.” Translated with notes by Bo Lu. *Journal* 4 (1990): 3–9."
+        )
+        check(
+            "Bell, Ann. Signs. Revised by Bo Lu. Yale U. Press, 1990.",
+            "Ann Bell, *Signs*, revised by Bo Lu (Yale U. Press, 1990)", "Bell, *Signs*"
+        )
+        check(
+            "Bell, Ann. “Margins.” PhD diss., Yale University, 2010. (Add pages.)",
+            "Ann Bell, “Margins” (PhD diss., Yale University, 2010)", "Bell, “Margins”",
+            "Bell, Ann. “Margins.” PhD diss., Yale University, 2010."
+        )
+    }
+
     func test_pages() {
         XCTAssertEqual(Citation.tidied(" pp. 45-46 "), "45–46")
         XCTAssertEqual(Citation.tidied("chap. 3"), "chap. 3")

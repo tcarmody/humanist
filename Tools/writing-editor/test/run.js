@@ -468,8 +468,9 @@ await test("citing while writing", two, async t => {
   assert.deepEqual((await t.sent("citation")).at(-1), { type: "citation", source: "goody", pages: "", opens: false })
   await t.draft("setCitation", "goody", "47")
   assert.deepEqual((await t.blocks())[0][1].s.at(-1).n[0][1], { c: "goody", p: "47", t: "Goody, “Uses”, 47" })
+  // Writing goes on after it.
   await t.type(" x")
-  assert.match(JSON.stringify((await t.blocks())[0][1].s.at(-1)), / x/)
+  assert.deepEqual((await t.blocks())[0][1].s.at(-1).n[0][2], { t: " x; also " })
 })
 
 await test("a long quotation is set off", two, async t => {

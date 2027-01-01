@@ -64,7 +64,11 @@ struct CiteSheet: View {
                     if !library.isEmpty { Section("In Your Library") { ForEach(library, content: row) } }
                 }
                 .onChange(of: chosen) { if let chosen { scroll.scrollTo(chosen) } }
-                .onAppear { if let chosen { scroll.scrollTo(chosen, anchor: .center) } }
+                .task {
+                    // The list has no rows to go to at first.
+                    try? await Task.sleep(for: .milliseconds(80))
+                    if let chosen { scroll.scrollTo(chosen, anchor: .center) }
+                }
             }
             .listStyle(.bordered)
             .frame(height: 250)
@@ -84,7 +88,8 @@ struct CiteSheet: View {
             }
             .fixedSize()
             HStack {
-                if request.isChange, let chosen {
+                if request.isChange, let chosen,
+                   OpenRouter.library?.entries.contains(where: { $0.id == chosen }) == true {
                     Button("Open Book") {
                         desk.openSource(chosen, pages: Citation.tidied(pages), openWindow: openWindow)
                         dismiss()

@@ -137,7 +137,9 @@ export function setCitation(source, pages) {
   const at = editing, node = at && !at.view.isDestroyed && at.view.state.doc.nodeAt(at.pos)
   editing = null
   if (node?.type != nodes.citation) return
-  at.view.dispatch(at.view.state.tr.setNodeMarkup(at.pos, null, make(source, pages).attrs))
+  const tr = at.view.state.tr.setNodeMarkup(at.pos, null, make(source, pages).attrs)
+  at.view.dispatch(tr.setSelection(TextSelection.create(tr.doc, at.pos + 1)))
+  at.view.focus()
 }
 
 const make = (source, pages) =>

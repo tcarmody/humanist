@@ -72,7 +72,7 @@ struct BibliographyView: View {
             text.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
         }
         let html = entries.map { entry in
-            "<p>" + entry.text.map {
+            "<p style=\"margin-left:.5in;text-indent:-.5in\">" + entry.text.map {
                 $0.look.contains(.italic) ? "<i>\(escaped($0.text))</i>" : escaped($0.text)
             }.joined() + "</p>"
         }.joined()
@@ -106,7 +106,7 @@ private struct SourceFormsSheet: View {
             field("First note", $forms.note)
             field("Later notes", $forms.short)
             field("Bibliography", $forms.entry)
-            Text("Put asterisks around what goes in italics: *Orality and Literacy*. Leave out the page and the last period of a note. If a colon comes before the page, as with a journal article, end the first note with it.")
+            Text(verbatim: "Put asterisks around what goes in italics: *Orality and Literacy*. Leave out the page and the last period of a note. If a colon comes before the page, as with a journal article, end the first note with it.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

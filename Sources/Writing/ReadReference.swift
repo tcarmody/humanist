@@ -10,7 +10,10 @@ enum ReadReference {
     }
 
     static func forms(of reference: String) -> SourceForms {
+        // A remark after the reference, such as "(Check the year.)", stays
+        // in the list of sources only.
         let text = reference.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            .replacing(#/(\.[”"]?) \([^()]*\)\.?$/#) { String($0.1) }
         let parts = authorAndRest(text)
         let people = People(parts.author)
         let work = work(parts.rest)
@@ -35,7 +38,8 @@ enum ReadReference {
                 // "Ong, Walter J. Orality", but not "Wolf, Maryanne, and
                 // Walter J. Ong", "Tolkien, J. R. R." or "Fitzgerald, F.
                 // Scott. The Great Gatsby".
-                guard before.contains(where: { $0.hasSuffix(",") }),
+                // Only the first name is inverted.
+                guard before.count(where: { $0.hasSuffix(",") }) == 1,
                       !before.contains(where: { $0 == "and" || $0 == "&" }),
                       !next.contains(#/^\p{Lu}\./#) else { continue }
                 if next.hasSuffix("."), next.dropLast().allSatisfy(\.isLetter), index + 2 < words.count,
@@ -67,6 +71,11 @@ enum ReadReference {
                 role = found.1.hasPrefix("ed") ? (found.1.hasSuffix("s") ? ", eds." : ", ed.") : ", trans."
                 text = String(text[..<found.range.lowerBound])
             }
+            var helper = ""
+            if let found = text.firstMatch(of: #/,? (with .+?)\.?$/#) {
+                helper = " " + found.1
+                text = String(text[..<found.range.lowerBound])
+            }
             let hasMore = text.contains(#/,? et al\.?$/#)
             text = text.replacing(#/,? et al\.?$/#, with: "")
             if text.hasSuffix("."), !text.contains(#/\p{Lu}\.$|\b[JS]r\.$/#) { text.removeLast() }
@@ -89,7 +98,7 @@ enum ReadReference {
             func list(_ names: [String]) -> String {
                 hasMore || names.count > 2 ? names[0] + " et al." : names.joined(separator: " and ")
             }
-            inNote = list(names.map(\.full)) + role + ", "
+            inNote = list(names.map(\.full)) + helper + role + ", "
             inShort = list(names.map(\.family)) + ", "
         }
 
@@ -137,10 +146,17 @@ enum ReadReference {
         let comma = end.last.map { "?!".contains($0) } == true ? "" : ","
         let start = "\u{201C}\(SourceForms.escaped(end))\(comma)\u{201D}"
         let short = "\u{201C}\(SourceForms.escaped(shortTitle(end)))\u{201D}"
-        let rest = rest.trimmingCharacters(in: CharacterSet(charactersIn: " .,"))
+        var rest = rest.trimmingCharacters(in: CharacterSet(charactersIn: " .,"))
+        // "Translated by Ann Smith. Journal 12 …"
+        var helpers = ""
+        while rest.contains(#/^(?:Translated|Edited|Introduced|Revised|With) /#), case let parts = sentences(rest), parts.count > 1 {
+            helpers += helper(parts[0]) + ", "
+            guard let end = rest.range(of: parts[0])?.upperBound else { break }
+            rest = rest[end...].trimmingCharacters(in: CharacterSet(charactersIn: " .,"))
+        }
         func work(_ note: String, _ italics: [String]) -> Work {
             Work(
-                note: note.isEmpty ? "\u{201C}\(SourceForms.escaped(end))\u{201D}" : "\(start) \(note)",
+                note: note.isEmpty ? "\u{201C}\(SourceForms.escaped(end))\u{201D}" : "\(start) \(helpers)\(note)",
                 short: short, italics: italics
             )
         }
@@ -155,7 +171,7 @@ enum ReadReference {
             return work("in " + italic(book) + Self.rest(others + parts), [book])
         }
         // "Journal 12, no. 3 (2010): 40–60. https://doi.org/…"
-        if let found = rest.firstMatch(of: #/^(.+?)(,? (?:\d|vol\.|no\.).*?)? ?(\([^()]*\d{4}[^()]*\))(?:: ?[^ ]+)?/#) {
+        if let found = rest.firstMatch(of: #/^(.+?)(,? (?:\d|vol\.|no\.|ser\.|n\.s\.|new ser).*?)? ?(\([^()]*\d{4}[^()]*\))(?:: ?[^ ]+)?/#) {
             let journal = String(found.1)
             let number = found.2.map(String.init) ?? ""
             return work("\(italic(journal))\(number) \(found.3):", [journal])
@@ -180,16 +196,24 @@ enum ReadReference {
         }
         let middle = parts.compactMap { part -> String? in
             if part.contains(#/^(?:Foreword|Introduc|Afterword|Preface|With |Original|First pub|Reprint)/#) { return nil }
-            return SourceForms.escaped(part
+            return helper(part)
+        }
+        return middle.map { ", " + $0 }.joined() + made
+    }
+
+    /// "Translated by Ann Smith" as a note has it.
+    private static func helper(_ part: String) -> String {
+        SourceForms.escaped(part
                 .replacing(#/^Edited and translated by /#, with: "ed. and trans. ")
                 .replacing(#/^Translated and edited by /#, with: "trans. and ed. ")
                 .replacing(#/^(?:Translated by|Trans\.) /#, with: "trans. ")
                 .replacing(#/^(?:Edited by|Ed\.|Eds\.) /#, with: "ed. ")
                 .replacing(#/^Vol\. /#, with: "vol. ")
                 .replacing(#/^Rev\. ed$/#, with: "rev. ed")
-                .replacing(#/ ed$/#, with: " ed."))
-        }
-        return middle.map { ", " + $0 }.joined() + made
+                .replacing(#/ ed$/#, with: " ed.")
+                .replacing(#/^(?:Translated|Edited|Revised|Selected|Compiled|Illustrated|Abridged|Introduced|With)\b/#) {
+                    $0.output.lowercased()
+                })
     }
 
     /// Parts that end with a period, without it. An abbreviation doesn't end
@@ -202,14 +226,17 @@ enum ReadReference {
             guard word.hasSuffix("."), index + 1 < words.count else { continue }
             let core = word.dropLast(), before = part.dropLast().last
             let isEdition = core == "ed" && before?.contains(#/^(?:\d+(?:st|nd|rd|th|d)|[Rr]ev\.|[Ee]nlarged|[Ee]xpanded)$/#) == true
-            if !isEdition, core.contains(#/^(?:\p{Lu}|[A-Z](?:\.[A-Z])+|[Vv]ols?|[Nn]os?|[Ee]ds?|[Tt]rans|[Rr]ev|[Ss]t|Dr|Mrs?|Ms|[JS]r|diss|Univ|Inc|Co|vs|[Pp]p?|[Cc]h(?:ap)?)$/#) {
+            // "The Autobiography of Malcolm X. Grove Press, 1965."
+            let isLast = before != nil && core.contains(#/^(?:[A-TV-Z]|[JS]r)$/#)
+                && words[(index + 1)...].joined(separator: " ").contains(#/^[^.]*, (?:\d{4}|forthcoming)\b/#)
+            if !isEdition, !isLast, core.contains(#/^(?:\p{Lu}|[A-Z](?:\.[A-Z])+|[Vv]ols?|[Nn]os?|[Ee]ds?|[Tt]rans|[Rr]ev|[Ss]t|Dr|Mrs?|Ms|[JS]r|diss|Univ|Inc|Co|vs|[Pp]p?|[Cc]h(?:ap)?)$/#) {
                 continue
             }
             out.append(part.joined(separator: " "))
             part = []
         }
         if !part.isEmpty { out.append(part.joined(separator: " ")) }
-        return out.map { $0.hasSuffix(".") ? String($0.dropLast()) : $0 }.filter { !$0.isEmpty }
+        return out.map { $0.hasSuffix(".") && !$0.hasSuffix(" Jr.") && !$0.hasSuffix(" Sr.") ? String($0.dropLast()) : $0 }.filter { !$0.isEmpty }
     }
 
     private static func italic(_ text: String) -> String { "*\(SourceForms.escaped(text))*" }
@@ -246,7 +273,8 @@ enum ReadReference {
         guard words.count > 4 else { return words.joined(separator: " ") }
         let small: Set = [
             "a", "an", "and", "as", "at", "but", "by", "for", "from", "in", "into", "is", "of", "on", "or",
-            "the", "through", "to", "under", "with", "without",
+            "the", "through", "to", "under", "with", "without", "about", "after", "against", "before",
+            "between", "during", "its", "like", "over", "their", "toward", "towards",
         ]
         var end = words.indices.first { $0 >= 2 && small.contains(words[$0].lowercased()) } ?? 4
         end = min(end, 4)
