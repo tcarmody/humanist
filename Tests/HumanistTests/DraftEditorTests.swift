@@ -161,16 +161,10 @@ final class DraftEditorTests: XCTestCase {
         let rich = NSMutableAttributedString(string: "Rich ")
         rich.append(NSAttributedString(string: "bold", attributes: [.font: NSFont.boldSystemFont(ofSize: 12)]))
         board.setData(rich.rtf(from: NSRange(location: 0, length: rich.length), documentAttributes: [:]), forType: .rtf)
-        let html = try rich.data(
-            from: NSRange(location: 0, length: rich.length),
-            documentAttributes: [.documentType: NSAttributedString.DocumentType.html]
-        )
-        print("TIME html", String(decoding: html, as: UTF8.self).replacingOccurrences(of: "\n", with: " "))
         editor.paste(from: board, isPlain: true)
-        try await Task.sleep(for: .seconds(1))
-        print("TIME blocks", desk.texts[one]?.blocks ?? [])
         try await wait("pasting") {
-            desk.texts[one]?.blocks.last?.spans.suffix(2) == [DraftSpan("Rich "), DraftSpan("bold", .bold)]
+            desk.texts[one]?.blocks.map(\.spans)
+                == [pasted[0].spans + [DraftSpan("Rich "), DraftSpan("bold", .bold)]]
         }
     }
 

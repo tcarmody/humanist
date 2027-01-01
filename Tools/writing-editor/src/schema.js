@@ -59,7 +59,9 @@ export const schema = new Schema({
       parseDOM: [{ tag: "br" }], toDOM: () => ["br"], leafText: () => "\n",
     },
     footnote: {
-      group: "inline", inline: true, atom: true, selectable: false, draggable: false,
+      // Isolating, so that pasted text which ends with a note isn't joined
+      // with what follows inside the note.
+      group: "inline", inline: true, atom: true, selectable: false, draggable: false, isolating: true,
       content: "note_line+",
       parseDOM: [{ tag: "span.note" }], toDOM: () => ["span", { class: "note" }, 0],
     },

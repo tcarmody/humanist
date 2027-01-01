@@ -233,6 +233,14 @@ await test("pasting from Word and Google Docs", [{ id: "a", depth: 0, title: "T"
     p("Plain ", { t: "both", f: 3 }, " ", { t: "link", a: "https://x.org/" }),
     { k: "l", o: false, n: 0, s: [{ t: "one" }] }, { k: "l", o: false, n: 1, s: [{ t: "two" }] },
   ])
+  // A note at either end stays closed.
+  await t.select("right", "right")
+  await t.key("ArrowLeft")
+  await t.draft("paste", `<p><sup data-note='[[{"t":"a"}]]'>1</sup>x<sup data-note='[[{"t":"b"}]]'>2</sup></p>`, "", false)
+  await t.type("y")
+  assert.deepEqual((await t.texts())[1], ["Left [a]x[b]yright"])
+  await t.key("ControlOrMeta+z ControlOrMeta+z")
+  assert.deepEqual((await t.texts())[1], ["Left right"])
   // One paragraph goes into the line it is pasted in.
   await t.select("right", "right")
   await t.draft("paste", "<p>new <script>1</script><img src=x onerror=alert(1)></p>", "", false)
