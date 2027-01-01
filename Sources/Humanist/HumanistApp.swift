@@ -241,7 +241,7 @@ struct HumanistApp: App {
                 .environmentObject(library)
                 .humanistChrome()
         }
-        .defaultSize(width: 1080, height: 700)
+        .defaultSize(width: 1280, height: 780)
         .commandsRemoved()
 
         // O-Diff. Single-instance window for the most-recent EPUB

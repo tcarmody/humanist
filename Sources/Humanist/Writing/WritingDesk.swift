@@ -36,6 +36,8 @@ final class WritingDesk {
 
     @ObservationIgnored let store: ProjectStore
     @ObservationIgnored private let sync: WritingSync?
+    /// Kept while the window is closed, with its Undo.
+    @ObservationIgnored private(set) lazy var editor = DraftEditor(desk: self)
     @ObservationIgnored private var arrivals: AnyCancellable?
     var mac: String { store.mac }
 
@@ -52,12 +54,14 @@ final class WritingDesk {
     func project(_ id: UUID?) -> WritingProject? { projects.first { $0.id == id } }
 
     func open(_ id: UUID?) {
+        savePending()
         openID = id
         readTexts()
     }
 
     /// After something arrived from another Mac.
     func reload() {
+        savePending()
         projects = store.projects()
         readTexts()
     }
@@ -79,6 +83,122 @@ final class WritingDesk {
     /// Words in an item and everything below it.
     func wordCount(of node: WritingProject.Node) -> Int {
         node.all.reduce(0) { $0 + (words[$1.id] ?? 0) }
+    }
+
+    // MARK: - Writing
+
+    private struct Pending {
+        let project: UUID
+        let blocks: [DraftBlock]
+        /// The saves the editor had seen.
+        let known: [String: Int]
+    }
+
+    /// What was typed and isn't in a file yet, for a second at most.
+    @ObservationIgnored private var pending: [UUID: Pending] = [:]
+    @ObservationIgnored private var saving: Task<Void, Never>?
+    private(set) var hasPending = false
+    /// The last save failed. What was typed is kept and tried again.
+    private(set) var cannotSave = false
+
+    /// Take a section's text from the editor, to be saved shortly.
+    func write(_ blocks: [DraftBlock], for item: UUID, in project: UUID, knowing known: [String: Int]) {
+        // Its own saves since then are known too.
+        let known = known.merging([mac: texts[item]?.saves[mac] ?? 0], uniquingKeysWith: max)
+        pending[item] = Pending(project: project, blocks: blocks, known: known)
+        if project == openID { texts[item, default: SectionText()].blocks = blocks }
+        if !hasPending { hasPending = true }
+        guard saving == nil else { return }
+        saving = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(self?.cannotSave == true ? 10 : 1))
+            guard !Task.isCancelled else { return }
+            self?.savePending()
+        }
+    }
+
+    /// Save now what was typed. Before anything else touches the texts, and
+    /// before the window or the app closes.
+    func savePending() {
+        saving?.cancel()
+        saving = nil
+        guard !pending.isEmpty else { return }
+        var isShown = false
+        for (item, change) in pending {
+            do {
+                let title = self.project(change.project)?.items[item]?.title.value ?? ""
+                let saved = try store.save(
+                    change.blocks, for: item, in: change.project, title: title, knowing: change.known
+                )
+                pending[item] = nil
+                if change.project == openID {
+                    texts[item] = saved
+                    words[item] = saved.blocks.wordCount
+                    isShown = true
+                }
+            } catch {
+                if !cannotSave {
+                    cannotSave = true
+                    failure = "What you wrote couldn\u{2019}t be saved: \(error.localizedDescription) Humanist keeps it and tries again."
+                }
+            }
+        }
+        if pending.isEmpty {
+            cannotSave = false
+            hasPending = false
+        } else {
+            saving = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(10))
+                guard !Task.isCancelled else { return }
+                self?.savePending()
+            }
+        }
+        if isShown, let openID { undecided = store.itemsWithOtherTexts(in: openID) }
+        sync?.changed()
+    }
+
+    // MARK: - Earlier versions
+
+    func versions(of item: UUID) -> [SectionVersion] {
+        guard let openID else { return [] }
+        return store.versions(of: item, in: openID)
+    }
+
+    func keepVersion(of item: UUID, name: String) {
+        guard let openID else { return }
+        savePending()
+        attempt { try store.keep(texts[item]?.blocks ?? [], name: name, of: item, in: openID) }
+    }
+
+    /// Bring back an earlier text. The present one becomes a version.
+    func restore(_ version: SectionVersion, of item: UUID) {
+        guard let openID else { return }
+        savePending()
+        attempt {
+            if let now = texts[item]?.blocks, !now.isEmpty, now != version.blocks {
+                try store.keep(now, name: "Before going back", of: item, in: openID)
+            }
+            texts[item] = try store.save(
+                version.blocks, for: item, in: openID,
+                title: project(openID)?.items[item]?.title.value ?? "", knowing: texts[item]?.saves
+            )
+            words[item] = version.blocks.wordCount
+        }
+    }
+
+    /// Open a daily copy as a project of its own.
+    func openBackup(_ day: String, of id: UUID) -> UUID? {
+        savePending()
+        var new: UUID?
+        attempt {
+            new = try store.openBackup(day, of: id) { "\($0) (copy of \(Self.name(ofDay: day)))" }
+            projects = store.projects()
+        }
+        return new
+    }
+
+    static func name(ofDay day: String) -> String {
+        let style = Date.ISO8601FormatStyle(timeZone: .current).year().month().day()
+        return (try? Date(day, strategy: style))?.formatted(date: .long, time: .omitted) ?? day
     }
 
     // MARK: - Changes
@@ -118,7 +238,8 @@ final class WritingDesk {
     func add(
         _ sections: [DraftSection], to id: UUID, under parent: UUID?, asSynopses: Bool
     ) -> Bool {
-        attempt {
+        savePending()
+        return attempt {
             guard var project = store.project(id) else { return }
             var sections = sections
             var opening: [DraftBlock]?
@@ -161,6 +282,7 @@ final class WritingDesk {
     /// Settle on one of two versions of a section's text.
     func settle(on blocks: [DraftBlock], for item: UUID) {
         guard let openID else { return }
+        savePending()
         attempt {
             try store.settle(
                 on: blocks, for: item, in: openID,

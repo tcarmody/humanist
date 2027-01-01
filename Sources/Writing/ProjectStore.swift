@@ -13,6 +13,9 @@ import Foundation
 /// writes only files of its own, `Outline.<Mac>.json` and
 /// `Text/<section>.<Mac>.xhtml`, and reads everyone's.
 ///
+/// Earlier texts of a section are in `Versions/<section>/`, and a copy of
+/// the whole project for each of the last days in a folder beside this one.
+///
 /// A file that can't be read is never written over.
 public final class ProjectStore: Sendable {
 
@@ -31,7 +34,10 @@ public final class ProjectStore: Sendable {
     /// This Mac's name in stamps and shared files.
     public let mac: String
     /// Held while a file is read, changed and written back.
-    private let lock = NSRecursiveLock()
+    let lock = NSRecursiveLock()
+    /// The day each project was last copied, so that files aren't looked at
+    /// with every save. Used only while `lock` is held.
+    nonisolated(unsafe) var backedUp: [UUID: String] = [:]
 
     public init(directory: URL, mac: String) {
         self.directory = directory
@@ -40,11 +46,11 @@ public final class ProjectStore: Sendable {
 
     // MARK: - Projects
 
-    private func folder(_ project: UUID) -> URL {
+    func folder(_ project: UUID) -> URL {
         directory.appendingPathComponent(project.uuidString, isDirectory: true)
     }
 
-    private func outlineFile(_ project: UUID) -> URL {
+    func outlineFile(_ project: UUID) -> URL {
         folder(project).appendingPathComponent("Outline.json")
     }
 
@@ -95,7 +101,10 @@ public final class ProjectStore: Sendable {
             guard var project = try stored(id) else { return nil }
             let before = project
             change(&project)
-            if project != before { try write(project) }
+            if project != before {
+                try? backUp(id)
+                try write(project)
+            }
             return project
         }
     }
@@ -112,7 +121,7 @@ public final class ProjectStore: Sendable {
 
     // MARK: - Text
 
-    private func textFolder(_ project: UUID) -> URL {
+    func textFolder(_ project: UUID) -> URL {
         folder(project).appendingPathComponent("Text", isDirectory: true)
     }
 
@@ -125,15 +134,32 @@ public final class ProjectStore: Sendable {
         try lock.withLock { try Self.text(at: textFile(item, in: project)) }
     }
 
+    /// Returns the text as it is stored now. `known` are the saves the writer
+    /// had seen. If a text that came from another Mac since then isn't among
+    /// them, it is put beside this one, as when two Macs wrote at once.
+    @discardableResult
     public func save(
-        _ blocks: [DraftBlock], for item: UUID, in project: UUID, title: String
-    ) throws {
+        _ blocks: [DraftBlock], for item: UUID, in project: UUID, title: String,
+        knowing known: [String: Int]? = nil
+    ) throws -> SectionText {
         try lock.withLock {
-            var text = try text(of: item, in: project) ?? SectionText()
-            guard text.blocks != blocks else { return }
+            let stored = try text(of: item, in: project)
+            var text = stored ?? SectionText()
+            guard text.blocks != blocks else { return text }
+            if let stored {
+                try? backUp(project)
+                if let known, let writer = stored.unknownWriter(knowing: known, besides: mac) {
+                    try Self.write(stored.page(title: title), to: otherFile(item, writer, in: project))
+                    text.saves = known
+                    text.saves[mac] = max(known[mac] ?? 0, stored.saves[mac] ?? 0)
+                } else {
+                    try keepBefore(blocks, old: stored, of: item, in: project)
+                }
+            }
             text.blocks = blocks
             text.saves[mac, default: 0] += 1
             try Self.write(text.page(title: title), to: textFile(item, in: project))
+            return text
         }
     }
 
@@ -229,6 +255,7 @@ public final class ProjectStore: Sendable {
                     if try exchangeOutline(of: id, with: folder, isWaiting: isWaiting) {
                         changed.insert(id)
                     }
+                    try exchangeVersions(of: id, with: folder, isWaiting: isWaiting)
                 } catch {
                     // Tried again next time.
                     NSLog("Humanist: project not shared: %@", error.localizedDescription)
@@ -338,13 +365,13 @@ public final class ProjectStore: Sendable {
 
     // MARK: - Files
 
-    private static func names(in folder: URL) -> [String] {
+    static func names(in folder: URL) -> [String] {
         ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [])
             .filter { !$0.hasPrefix(".") }.sorted()
     }
 
     /// Nil when there is no file.
-    private static func data(at url: URL) throws -> Data? {
+    static func data(at url: URL) throws -> Data? {
         do {
             return try Data(contentsOf: url)
         } catch CocoaError.fileReadNoSuchFile {
@@ -352,7 +379,7 @@ public final class ProjectStore: Sendable {
         }
     }
 
-    private static func text(at url: URL) throws -> SectionText? {
+    static func text(at url: URL) throws -> SectionText? {
         guard let data = try data(at: url) else { return nil }
         guard let text = try? SectionText(page: data) else {
             throw Failure.unreadable(url.lastPathComponent)
@@ -360,7 +387,7 @@ public final class ProjectStore: Sendable {
         return text
     }
 
-    private static func write(_ data: Data, to url: URL) throws {
+    static func write(_ data: Data, to url: URL) throws {
         try FileManager.default.createDirectory(
             at: url.deletingLastPathComponent(), withIntermediateDirectories: true
         )

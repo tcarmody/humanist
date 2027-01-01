@@ -130,6 +130,8 @@ let package = Package(
                 // Sources/Humanist/Resources/Help/ and are loaded
                 // at runtime via Bundle.module by HelpTopic.
                 .copy("Resources/Help"),
+                // The page for writing drafts, made by Tools/writing-editor.
+                .copy("Resources/Writing"),
             ]
         ),
         // Command-line interface to the conversion pipeline.

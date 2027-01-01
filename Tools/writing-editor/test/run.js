@@ -1,0 +1,314 @@
+// Runs the built page in Chromium. Playwright isn't a dependency: install it
+// where you run this (`npm install --no-save playwright`).
+import { createRequire } from "node:module"
+import assert from "node:assert/strict"
+
+const { chromium } = createRequire(import.meta.url)("playwright")
+const page = new URL("../../../Sources/Humanist/Resources/Writing/editor.html", import.meta.url).href
+const browser = await chromium.launch()
+const only = process.argv[2]
+let failed = 0
+
+const p = (...s) => ({ k: "p", s: s.map(t => typeof t == "string" ? { t } : t) })
+const two = [
+  { id: "a", depth: 0, title: "One", hint: "", blocks: [p("First words."), p("Second words.")] },
+  { id: "b", depth: 1, title: "Two", hint: "About two", blocks: [p("Third words.")] },
+]
+
+async function test(name, sections, run) {
+  if (only && !name.includes(only)) return
+  const context = await browser.newContext({ permissions: ["clipboard-read", "clipboard-write"] })
+  const tab = await context.newPage(), errors = []
+  tab.on("pageerror", error => errors.push(error.message))
+  await tab.addInitScript(() => {
+    window.sent = []
+    window.webkit = { messageHandlers: { draft: { postMessage: m => window.sent.push(m) } } }
+  })
+  await tab.goto(page)
+  await tab.evaluate(sections => window.draft.load(sections), sections)
+  const t = {
+    tab, key: keys => keys.split(" ").reduce((last, key) => last.then(() => tab.keyboard.press(key)), Promise.resolve()),
+    type: text => tab.keyboard.type(text),
+    blocks: () => tab.evaluate(() => window.draft.blocks()),
+    draft: (name, ...args) => tab.evaluate(([name, args]) => window.draft[name](...args), [name, args]),
+    /// Select by words: from the start of one to the end of another.
+    select: (from, to) => tab.evaluate(([from, to]) => {
+      const { view } = window.draft, places = []
+      for (const [i, word] of [from, to].entries()) view.state.doc.descendants((node, pos) => {
+        const at = node.isText ? node.text.indexOf(word) : -1
+        if (at >= 0) places[i] ??= pos + at + (i ? word.length : 0)
+      })
+      const Selection = view.state.selection.constructor
+      view.focus()
+      view.dispatch(view.state.tr.setSelection(Selection.between(view.state.doc.resolve(places[0]), view.state.doc.resolve(places[1]))))
+    }, [from, to]),
+    texts: async () => (await tab.evaluate(() => window.draft.blocks())).map(blocks => blocks.map(b => b.s.map(s => s.n ? `[${s.n.map(l => l.map(s => s.t).join("")).join("|")}]` : s.t).join(""))),
+    titles: () => tab.$$eval("h1.title", all => all.map(one => one.textContent)),
+    sent: type => tab.evaluate(async type => { await new Promise(r => setTimeout(r, 130)); return window.sent.filter(m => m.type == type) }, type),
+  }
+  try {
+    await run(t)
+    assert.deepEqual(errors, [])
+  } catch (error) {
+    failed++
+    console.log(`FAILED ${name}\n  ${error.message.replace(/\n/g, "\n  ")}`)
+  }
+  await context.close()
+}
+
+await test("typing is reported, and empty text is none", two, async t => {
+  await t.draft("start", "b")
+  await t.type(" \"Fourth\" -- it's...")
+  assert.equal((await t.texts())[1][0], "Third words. “Fourth” — it’s…")
+  const sent = await t.sent("text")
+  assert.equal(sent.at(-1).id, "b")
+  assert.deepEqual(JSON.parse(sent.at(-1).blocks), (await t.blocks())[1])
+  assert.ok(sent.every(m => m.id == "b"))
+  await t.select("Third", "it’s…")
+  await t.key("Backspace")
+  assert.deepEqual((await t.blocks())[1], [])
+  assert.equal(await t.tab.$eval("section:last-child p", e => e.dataset.hint), "About two")
+  await t.type("x")
+  assert.deepEqual((await t.texts())[1], ["x"])
+})
+
+await test("deleting across sections keeps them and their titles", two, async t => {
+  await t.select("words.", "Third")
+  await t.key("Backspace")
+  assert.deepEqual(await t.texts(), [["First "], [" words."]])
+  assert.deepEqual(await t.titles(), ["One", "Two"])
+  await t.key("ControlOrMeta+z")
+  assert.deepEqual(await t.texts(), [["First words.", "Second words."], ["Third words."]])
+  await t.key("ControlOrMeta+a")
+  await t.type("New")
+  assert.deepEqual(await t.titles(), ["One", "Two"])
+  assert.deepEqual(await t.texts(), [["New"], []])
+})
+
+await test("selecting from a title into its text", two, async t => {
+  await t.select("One", "First")
+  await t.key("Delete")
+  assert.deepEqual(await t.titles(), ["One", "Two"])
+  assert.deepEqual((await t.texts())[0], [" words.", "Second words."])
+})
+
+await test("edges of a section", two, async t => {
+  await t.select("Third", "Third")
+  await t.key("ArrowLeft Backspace")
+  assert.deepEqual(await t.texts(), [["First words.", "Second words."], ["Third words."]])
+  await t.key("ArrowUp End Enter")
+  await t.type("Before. ")
+  assert.deepEqual((await t.texts())[1], ["Before. Third words."])
+  await t.draft("start", "a")
+  await t.key("Delete")
+  assert.deepEqual(await t.texts(), [["First words.", "Second words."], ["Before. Third words."]])
+})
+
+await test("titles", two, async t => {
+  await t.select("Two", "Two")
+  await t.type("New “name”")
+  const sent = await t.sent("title")
+  assert.deepEqual(sent.at(-1), { type: "title", id: "b", version: 0, title: "New “name”" })
+  assert.equal((await t.sent("text")).length, 0)
+  await t.key("ControlOrMeta+b")
+  await t.draft("paste", "<p>a</p><p>b</p>", "", false)
+  assert.equal((await t.titles())[1], "New “name”a b")
+})
+
+await test("lists and quotations", [{ id: "a", depth: 0, title: "T", blocks: [] }], async t => {
+  await t.draft("start", "a")
+  await t.type("- one")
+  await t.key("Enter Tab")
+  await t.type("two")
+  await t.key("Enter Shift+Tab")
+  await t.key("Enter")
+  await t.type("> said")
+  await t.key("Enter")
+  await t.type("more")
+  await t.key("Enter Enter")
+  await t.type("1. first")
+  await t.key("Enter")
+  await t.type("second")
+  await t.key("Enter Enter")
+  await t.type("# Head")
+  await t.key("Enter")
+  await t.type("end")
+  const blocks = (await t.blocks())[0]
+  assert.deepEqual(blocks.map(({ s, ...b }) => ({ ...b, t: s[0].t })), [
+    { k: "l", o: false, n: 0, t: "one" }, { k: "l", o: false, n: 1, t: "two" },
+    { k: "q", t: "said" }, { k: "q", t: "more" },
+    { k: "l", o: true, n: 0, t: "first" }, { k: "l", o: true, n: 0, t: "second" },
+    { k: "h", n: 1, t: "Head" }, { k: "p", t: "end" },
+  ])
+  await t.draft("load", [{ id: "a", depth: 0, title: "T", blocks }])
+  assert.deepEqual((await t.blocks())[0], blocks)
+})
+
+await test("footnotes", two, async t => {
+  await t.select("First", "First")
+  await t.draft("note")
+  await t.type("See Ong, ")
+  await t.key("ControlOrMeta+i")
+  await t.type("Orality")
+  await t.key("ControlOrMeta+i Enter")
+  await t.type("p. \"5\".")
+  assert.equal((await t.texts())[0][0], "First[See Ong, Orality|p. “5”.] words.")
+  await t.key("ControlOrMeta+z")
+  assert.match((await t.texts())[0][0], /^First\[\] /)
+  await t.key("ControlOrMeta+Shift+z")
+  await t.key("Escape")
+  await t.type(" also")
+  assert.equal((await t.texts())[0][0], "First[See Ong, Orality|p. “5”.] also words.")
+  // Going past a note, typing doesn't replace it.
+  await t.key("ArrowLeft ArrowLeft ArrowLeft ArrowLeft ArrowLeft ArrowLeft")
+  await t.type("!")
+  assert.equal((await t.texts())[0][0], "First![See Ong, Orality|p. “5”.] also words.")
+  await t.tab.click(".note")
+  await t.type(" More.")
+  assert.match((await t.texts())[0][0], /“5”. More.\]/)
+  const note = (await t.blocks())[0][0].s[1].n
+  assert.deepEqual(note[0], [{ t: "See Ong, " }, { t: "Orality", f: 2 }])
+  // A click in the text closes it.
+  await t.tab.click("section:last-child p")
+  assert.equal(await t.tab.$eval("#note", e => getComputedStyle(e).display), "none")
+  assert.equal((await t.sent("state")).at(-1).kind, "p")
+})
+
+await test("copying keeps everything", [{
+  id: "a", depth: 0, title: "T", blocks: [
+    p("Start ", { t: "both", f: 3 }, " and ", { t: "caps", f: 4 }, { n: [[{ t: "Note " }, { t: "it", f: 2 }], [{ t: "two" }]] }, { t: " link", a: "https://x.org/" }),
+    { k: "q", s: [{ t: "Quoted\nline" }] }, { k: "l", o: true, n: 0, s: [{ t: "one" }] }, { k: "l", o: true, n: 1, s: [{ t: "two" }] },
+    { k: "h", n: 1, s: [{ t: "Head" }] }, p("Finish"),
+  ],
+}, { id: "b", depth: 0, title: "U", blocks: [] }], async t => {
+  await t.select("Start", "Finish")
+  await t.key("ControlOrMeta+c")
+  await t.draft("start", "b")
+  await t.key("ControlOrMeta+v")
+  let [a, b] = await t.blocks()
+  assert.deepEqual(b, a)
+  const text = await t.tab.evaluate(() => navigator.clipboard.readText())
+  assert.match(text, /^Start both and caps link\n\nQuoted\nline/)
+  assert.equal((await t.sent("paste")).length, 0)
+  await t.select("both", "caps")
+  await t.key("ControlOrMeta+c")
+  await t.draft("start", "b")
+  await t.key("ControlOrMeta+v")
+  assert.deepEqual((await t.blocks())[1].at(-1).s.slice(1), [{ t: "both", f: 3 }, { t: " and " }, { t: "caps", f: 4 }])
+  await t.tab.evaluate(() => navigator.clipboard.writeText("plain"))
+  await t.key("ControlOrMeta+v")
+  assert.deepEqual((await t.sent("paste")).map(m => m.hasHTML), [false])
+  await t.select("Start", "Finish")
+  await t.key("ControlOrMeta+x")
+  assert.deepEqual((await t.blocks())[0], [])
+})
+
+const word = `<html xmlns:o="urn:schemas-microsoft-com:office:office"><head><style>p.MsoNormal{}</style></head><body lang=EN-US>
+<!--StartFragment--><h1>The  Title<o:p></o:p></h1>
+<p class=MsoNormal>Some <b style='mso-bidi-font-weight:normal'>bold</b> <i>and
+italic</i> words.<a style='mso-footnote-id:ftn1' href="#_ftn1" name="_ftnref1" title=""><span class=MsoFootnoteReference><span style='mso-special-character:footnote'><![if !supportFootnotes]><span class=MsoFootnoteReference><span style='font-size:12.0pt'>[1]</span></span><![endif]></span></span></a> After.<o:p></o:p></p>
+<p class=MsoNormal><o:p>&nbsp;</o:p></p>
+<p class=MsoListParagraphCxSpFirst style='text-indent:-.25in;mso-list:l0 level1 lfo1'><![if !supportLists]><span style='font-family:Symbol'><span style='mso-list:Ignore'>·<span style='font:7.0pt "Times New Roman"'>&nbsp;&nbsp; </span></span></span><![endif]>Dot<o:p></o:p></p>
+<p class=MsoListParagraphCxSpLast style='text-indent:-.25in;mso-list:l1 level2 lfo2'><![if !supportLists]><span style='mso-list:Ignore'>a.<span>&nbsp;&nbsp; </span></span><![endif]>Letter<o:p></o:p></p>
+<p class=MsoQuote>Said.<o:p></o:p></p><!--EndFragment-->
+<div style='mso-element:footnote-list'><![if !supportFootnotes]><br clear=all><hr align=left size=1 width="33%"><![endif]>
+<div style='mso-element:footnote' id=ftn1><p class=MsoFootnoteText><a style='mso-footnote-id:ftn1' href="#_ftnref1" name="_ftn1" title=""><span class=MsoFootnoteReference><span style='mso-special-character:footnote'>[1]</span></span></a> Ong, <i>Orality</i>, 5.<o:p></o:p></p></div></div></body></html>`
+
+const google = `<meta charset='utf-8'><b style="font-weight:normal;" id="docs-internal-guid-1"><h2 dir="ltr" style="line-height:1.38"><span style="font-size:16pt;font-weight:400;font-style:normal;text-decoration:none;vertical-align:baseline;white-space:pre-wrap;">Head</span></h2><p dir="ltr"><span style="font-weight:400;font-style:normal;white-space:pre-wrap;">Plain </span><span style="font-weight:700;font-style:italic;white-space:pre-wrap;">both</span><span style="font-weight:400;font-style:normal;white-space:pre-wrap;"> </span><a href="https://x.org/" style="text-decoration:none;"><span style="text-decoration:underline;font-weight:400">link</span></a></p><br><ul><li dir="ltr" aria-level="1"><p dir="ltr" role="presentation"><span style="font-weight:400">one</span></p></li><ul><li dir="ltr" aria-level="2"><p dir="ltr"><span>two</span></p></li></ul></ul></b>`
+
+await test("pasting from Word and Google Docs", [{ id: "a", depth: 0, title: "T", blocks: [] }, { id: "b", depth: 0, title: "U", blocks: [p("Left right")] }], async t => {
+  await t.draft("start", "a")
+  await t.draft("paste", word, "x", false)
+  const [blocks] = await t.blocks()
+  assert.deepEqual(blocks, [
+    { k: "h", n: 1, s: [{ t: "The Title" }] },
+    p("Some ", { t: "bold", f: 1 }, " ", { t: "and italic", f: 2 }, " words.", { n: [[{ t: "Ong, " }, { t: "Orality", f: 2 }, { t: ", 5." }]] }, " After."),
+    { k: "l", o: false, n: 0, s: [{ t: "Dot" }] }, { k: "l", o: true, n: 1, s: [{ t: "Letter" }] },
+    { k: "q", s: [{ t: "Said." }] },
+  ])
+  await t.key("ControlOrMeta+z")
+  await t.draft("paste", google, "x", false)
+  assert.deepEqual((await t.blocks())[0], [
+    { k: "h", n: 2, s: [{ t: "Head" }] },
+    p("Plain ", { t: "both", f: 3 }, " ", { t: "link", a: "https://x.org/" }),
+    { k: "l", o: false, n: 0, s: [{ t: "one" }] }, { k: "l", o: false, n: 1, s: [{ t: "two" }] },
+  ])
+  // A note at either end stays closed.
+  await t.select("right", "right")
+  await t.key("ArrowLeft")
+  await t.draft("paste", `<p><sup data-note='[[{"t":"a"}]]'>1</sup>x<sup data-note='[[{"t":"b"}]]'>2</sup></p>`, "", false)
+  await t.type("y")
+  assert.deepEqual((await t.texts())[1], ["Left [a]x[b]yright"])
+  await t.key("ControlOrMeta+z ControlOrMeta+z")
+  assert.deepEqual((await t.texts())[1], ["Left right"])
+  // One paragraph goes into the line it is pasted in.
+  await t.select("right", "right")
+  await t.draft("paste", "<p>new <script>1</script><img src=x onerror=alert(1)></p>", "", false)
+  assert.deepEqual((await t.texts())[1], ["Left new"])
+  await t.draft("paste", "", "one\n\ntwo", true)
+  assert.deepEqual((await t.texts())[1], ["Left newone", "two"])
+})
+
+await test("changes from the other Mac", two, async t => {
+  await t.draft("start", "b")
+  await t.type(" Mine.")
+  const sections = structuredClone(two)
+  sections[0].blocks[0] = p("First words, changed.")
+  sections[0].title = "Uno"
+  sections[1].blocks = (await t.blocks())[1]
+  await t.sent("text")
+  await t.tab.evaluate(() => { window.sent = [] })
+  await t.draft("load", sections)
+  assert.equal((await t.sent("text")).length, 0)
+  await t.type(" Still.")
+  assert.deepEqual(await t.texts(), [["First words, changed.", "Second words."], ["Third words. Mine. Still."]])
+  await t.key("ControlOrMeta+z ControlOrMeta+z")
+  assert.deepEqual((await t.texts())[0], ["First words, changed.", "Second words."])
+  assert.deepEqual(await t.titles(), ["Uno", "Two"])
+  // A section more: the cursor stays in its own.
+  sections.splice(1, 0, { id: "c", depth: 0, title: "New", blocks: [] })
+  sections[2].blocks = (await t.blocks())[1]
+  await t.draft("load", sections)
+  await t.type("#")
+  assert.match((await t.texts())[2][0], /#/)
+})
+
+await test("find and replace", [{ id: "a", depth: 0, title: "Print", blocks: [p("The print and ", { t: "pr", f: 2 }, "int’s end", { n: [[{ t: "On print." }]] }, ".")] }], async t => {
+  await t.draft("find", "print")
+  const now = async () => (await t.sent("state")).at(-1).find
+  assert.deepEqual(await now(), { count: 4, at: 1 })
+  await t.draft("next")
+  await t.draft("replace", "ink")
+  assert.deepEqual(await now(), { count: 3, at: 2 })
+  await t.draft("next")
+  assert.equal(await t.tab.$eval("#note", e => getComputedStyle(e).display), "block")
+  await t.draft("replaceAll", "ink")
+  assert.deepEqual(await t.texts(), [["The ink and ink’s end[On ink.]."]])
+  assert.deepEqual(await t.titles(), ["ink"])
+  await t.draft("find", "ink's")
+  assert.deepEqual(await now(), { count: 1, at: 1 })
+  await t.draft("find", "")
+  assert.equal(await t.tab.$$eval(".found", all => all.length), 0)
+})
+
+await test("links and looks", two, async t => {
+  await t.select("Second", "Second")
+  await t.draft("setLink", "https://x.org/")
+  assert.deepEqual((await t.blocks())[0][1].s[0], { t: "Second", a: "https://x.org/" })
+  assert.equal(await t.draft("link"), "https://x.org/")
+  await t.draft("look", "strong")
+  const state = (await t.sent("state")).at(-1)
+  assert.deepEqual(state.look, ["link", "strong"])
+  assert.equal(state.selectedWords, 1)
+  assert.equal(state.section, "a")
+  await t.draft("setLink", "")
+  assert.deepEqual((await t.blocks())[0][1].s[0], { t: "Second", f: 1 })
+  await t.draft("kind", "q")
+  assert.equal((await t.blocks())[0][1].k, "q")
+  await t.draft("kind", "q")
+  assert.equal((await t.blocks())[0][1].k, "p")
+})
+
+await browser.close()
+console.log(failed ? `${failed} failed` : "All passed")
+process.exit(failed ? 1 : 0)

@@ -1,23 +1,21 @@
 import SwiftUI
 import Writing
 
-/// What the user decides about a section, and the text it has.
+/// What the user decides about a section, and what is gathered for it.
 struct OutlineItemView: View {
     let desk: WritingDesk
     let projectID: UUID
     let item: OutlineItem
-    /// Set to the section when it was just made; its title gets the
-    /// keyboard.
-    @Binding var isNew: UUID?
+    @State private var showsVersions = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                SavedField("Title", text: item.title.value, isFocused: isNew == item.id) { new in
-                    change { $0.title.set(new, by: desk.mac) }
-                }
-                .font(.title2.weight(.semibold))
-                HStack(spacing: 20) {
+                Text(item.title.value.isEmpty ? "Untitled" : item.title.value)
+                    .font(.headline)
+                    .textSelection(.enabled)
+                if desk.undecided.contains(item.id) { versions }
+                VStack(alignment: .leading, spacing: 10) {
                     Picker("Status", selection: Binding(
                         get: { item.status },
                         set: { new in change { $0.statusName.set(new.rawValue, by: desk.mac) } }
@@ -38,39 +36,16 @@ struct OutlineItemView: View {
                     }
                 }
                 MaterialsView(desk: desk, projectID: projectID, itemID: item.id)
-                if desk.undecided.contains(item.id) { versions }
-                text
+                Button("Earlier Versions…") { showsVersions = true }
             }
-            .padding(20)
-            .frame(maxWidth: 720, alignment: .leading)
+            .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .onAppear {
-            if isNew == item.id { Task { isNew = nil } }
-        }
+        .sheet(isPresented: $showsVersions) { VersionsSheet(desk: desk, item: item) }
     }
 
     private func change(_ change: (inout OutlineItem) -> Void) {
         desk.change(projectID) { $0.change(item.id, change) }
-    }
-
-    @ViewBuilder
-    private var text: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Text").font(.headline)
-                Spacer()
-                if let blocks = desk.texts[item.id]?.blocks, !blocks.isEmpty {
-                    Text(Self.size(of: blocks)).font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            if let blocks = desk.texts[item.id]?.blocks, !blocks.isEmpty {
-                DraftTextView(blocks: blocks)
-            } else {
-                Text("Nothing written yet. To add text, import a Word file.")
-                    .foregroundStyle(.secondary)
-            }
-        }
     }
 
     private static func size(of blocks: [DraftBlock]) -> String {
@@ -84,7 +59,7 @@ struct OutlineItemView: View {
         VStack(alignment: .leading, spacing: 10) {
             Label("Two Macs changed this text", systemImage: "exclamationmark.triangle.fill")
                 .font(.headline)
-            Text("Both versions are kept until you choose. Below is this Mac\u{2019}s.")
+            Text("Both versions are kept until you choose. The draft shows this Mac\u{2019}s.")
                 .foregroundStyle(.secondary)
             ForEach(desk.otherTexts(of: item.id), id: \.mac) { other in
                 DisclosureGroup("The other Mac\u{2019}s version, \(Self.size(of: other.text.blocks))") {
