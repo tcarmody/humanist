@@ -1,5 +1,6 @@
 // Reads what other apps put on the clipboard: Word, Google Docs, web pages
 // and this editor itself. Only what a draft can have is kept.
+import { isObject } from "./blocks.js"
 import { looks } from "./schema.js"
 
 const blockTags = new Set(("address article aside blockquote center dd div dl dt figcaption figure "
@@ -24,8 +25,8 @@ export function readHTML(dom) {
       // Words out of a line, and not a paragraph of their own, may begin or
       // end with a space that was chosen with them.
       const first = block.s[0], last = block.s.at(-1)
-      if (isLoose && !out.length && first?.t && /^[ \u00a0]/.test(raw[0].t ?? "")) first.t = " " + first.t
-      if (isLoose && last?.t && /[ \u00a0]$/.test(raw.at(-1).t ?? "")) last.t += " "
+      if (isLoose && !out.length && first?.t && !first.c && /^[ \u00a0]/.test(raw[0].t ?? "")) first.t = " " + first.t
+      if (isLoose && last?.t && !last.c && /[ \u00a0]$/.test(raw.at(-1).t ?? "")) last.t += " "
       if (block.s.length) out.push(block)
     }
     block = null
@@ -49,6 +50,11 @@ export function readHTML(dom) {
     if (notes.has(node) || node.dataset?.note) {
       if (!block) open(kind)
       block.s.push({ n: notes.get(node) ?? parsed(node.dataset.note) })
+      return
+    }
+    if (node.dataset?.cite) {
+      if (!block) open(kind)
+      block.s.push(...parsed(`[[${node.dataset.cite}]]`)[0])
       return
     }
     if (tag == "br") {
@@ -79,7 +85,8 @@ export function readHTML(dom) {
 function parsed(json) {
   try {
     const lines = JSON.parse(json)
-    return Array.isArray(lines) ? lines.map(spans => spans.map(s => span(String(s.t), s.f, s.a))) : [[]]
+    return Array.isArray(lines) ? lines.map(spans => spans.map(
+      s => s.c ? { c: String(s.c), p: String(s.p ?? ""), t: String(s.t ?? "") } : span(String(s.t), s.f, s.a))) : [[]]
   } catch { return [[]] }
 }
 
@@ -195,20 +202,20 @@ function tidy(spans) {
   const out = []
   for (const span of spans) {
     const last = out[out.length - 1]
-    if (span.n) { out.push(span); continue }
-    if (last && !last.n && last.f === span.f && last.a === span.a) last.t += span.t
+    if (isObject(span)) { out.push(span); continue }
+    if (last && !isObject(last) && last.f === span.f && last.a === span.a) last.t += span.t
     else out.push({ ...span })
   }
   let space = true
   for (const span of out) {
-    if (span.n) { space = false; continue }
+    if (isObject(span)) { space = false; continue }
     span.t = span.t.replace(/ *\u00a0 +| +\u00a0 */g, " ").replace(/ +/g, " ").replace(/ ?\n ?/g, "\n")
     if (space) span.t = span.t.replace(/^[ \n]+/, "")
     if (span.t) space = /[ \n]$/.test(span.t)
   }
-  for (let i = out.length - 1; i >= 0 && !out[i].n; i--) {
+  for (let i = out.length - 1; i >= 0 && !isObject(out[i]); i--) {
     out[i].t = out[i].t.replace(/[\s\u00a0]+$/, "")
     if (out[i].t) break
   }
-  return out.filter(span => span.n || span.t)
+  return out.filter(span => isObject(span) || span.t)
 }

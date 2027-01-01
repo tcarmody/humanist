@@ -1,13 +1,14 @@
 // Footnotes. A note is a number in the text; its words are written in a
 // small editor of its own below the number, whose changes are made in the
 // draft, so that there is one Undo for both.
-import { baseKeymap } from "prosemirror-commands"
+import { baseKeymap, chainCommands } from "prosemirror-commands"
 import { closeHistory, redo, undo } from "prosemirror-history"
 import { inputRules, undoInputRule } from "prosemirror-inputrules"
 import { keymap } from "prosemirror-keymap"
 import { EditorState, TextSelection } from "prosemirror-state"
 import { StepMap } from "prosemirror-transform"
 import { Decoration, DecorationSet, EditorView } from "prosemirror-view"
+import { CitationView, noteText, removeAfter, removeBefore, showing } from "./cite.js"
 import { clipboard, pasteByHumanist } from "./clipboard.js"
 import { formatKeys, typography } from "./edit.js"
 import { schema } from "./schema.js"
@@ -26,15 +27,18 @@ export class NoteView {
     this.dom = Object.assign(document.createElement("span"), { className: "note" })
     this.dom.setAttribute("role", "button")
     this.dom.pmNote = this
-    this.label()
+    showing.add(this)
+    this.refresh()
     this.dom.addEventListener("mousedown", event => {
       event.preventDefault()
       if (openNote == this) this.close(true); else this.open()
     })
   }
 
-  label() {
-    this.dom.title = this.node.textBetween(0, this.node.content.size, "\n")
+  refresh() {
+    const pos = this.getPos()
+    if (pos == null) return
+    this.dom.title = noteText(this.node, pos)
     this.dom.setAttribute("aria-label", "Footnote: " + this.dom.title)
   }
 
@@ -52,7 +56,7 @@ export class NoteView {
               ...formatKeys,
               "Mod-z": () => undo(this.outer.state, this.outer.dispatch),
               "Mod-Shift-z": () => redo(this.outer.state, this.outer.dispatch),
-              Backspace: undoInputRule,
+              Backspace: chainCommands(undoInputRule, removeBefore), Delete: removeAfter,
               Escape: () => { this.close(true); return true },
               "Mod-Enter": () => { this.close(true); return true },
               "Shift-Enter": (state, dispatch) => {
@@ -64,6 +68,9 @@ export class NoteView {
           ],
         }),
         dispatchTransaction: tr => this.change(tr),
+        nodeViews: {
+          citation: (node, view, getPos) => new CitationView(node, view, getPos, () => this.getPos() + 1),
+        },
         decorations: ({ doc }) => this.found && this.found.to <= doc.content.size
           ? DecorationSet.create(doc, [Decoration.inline(this.found.from, this.found.to, { class: "found now" })])
           : null,
@@ -134,7 +141,7 @@ export class NoteView {
   update(node) {
     if (!node.sameMarkup(this.node)) return false
     this.node = node
-    this.label()
+    this.refresh()
     if (this.inner) {
       const { state } = this.inner, start = node.content.findDiffStart(state.doc.content)
       if (start != null) {
@@ -147,7 +154,7 @@ export class NoteView {
     return true
   }
 
-  destroy() { this.close() }
+  destroy() { showing.delete(this); this.close() }
   stopEvent() { return true }
   ignoreMutation() { return true }
 }

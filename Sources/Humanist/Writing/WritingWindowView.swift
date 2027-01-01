@@ -234,6 +234,9 @@ struct WritingWindowView: View {
                         guard let first = from.first else { return }
                         move { $0.move(rows[first].id, before: to, in: rows, by: desk.mac) }
                     }
+                    if !project.sources.isEmpty {
+                        Label("Bibliography", systemImage: "books.vertical").tag(BibliographyView.rowID)
+                    }
                 }
                 .onDeleteCommand { if let section { deleteSection(section) } }
             }
@@ -394,7 +397,9 @@ struct WritingWindowView: View {
 
     @ViewBuilder
     private var detail: some View {
-        if let project, !project.outline.isEmpty {
+        if let project, selected == BibliographyView.rowID, !project.outline.isEmpty {
+            BibliographyView(desk: desk, project: project)
+        } else if let project, !project.outline.isEmpty {
             DraftPane(
                 desk: desk, editor: editor, project: project, part: section
             )

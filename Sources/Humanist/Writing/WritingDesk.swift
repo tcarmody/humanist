@@ -25,6 +25,8 @@ final class WritingDesk {
     private(set) var texts: [UUID: SectionText] = [:]
     /// Words in each section's own text.
     private(set) var words: [UUID: Int] = [:]
+    /// What each section cites, in order.
+    private(set) var cited: [UUID: [Citation]] = [:]
     /// Sections that two Macs wrote without knowing of each other.
     private(set) var undecided: Set<UUID> = []
     private(set) var openID: UUID?
@@ -57,6 +59,13 @@ final class WritingDesk {
         savePending()
         openID = id
         readTexts()
+        if let id { Task { await updateSources(of: id) } }
+    }
+
+    /// Everything a project cites, in the order it is read.
+    func citations(in id: UUID) -> [Citation] {
+        guard id == openID, let project = project(id) else { return [] }
+        return project.itemsInOrder.flatMap { cited[$0.id] ?? [] }
     }
 
     /// After something arrived from another Mac.
@@ -68,7 +77,7 @@ final class WritingDesk {
 
     private func readTexts() {
         guard let openID, project(openID) != nil else {
-            texts = [:]; words = [:]; undecided = []
+            texts = [:]; words = [:]; cited = [:]; undecided = []
             return
         }
         do {
@@ -77,6 +86,7 @@ final class WritingDesk {
             failure = error.localizedDescription
         }
         words = texts.mapValues { $0.blocks.wordCount }
+        cited = texts.mapValues(\.blocks.citations)
         undecided = store.itemsWithOtherTexts(in: openID)
     }
 
@@ -107,7 +117,14 @@ final class WritingDesk {
         // Its own saves since then are known too.
         let known = known.merging([mac: texts[item]?.saves[mac] ?? 0], uniquingKeysWith: max)
         pending[item] = Pending(project: project, blocks: blocks, known: known)
-        if project == openID { texts[item, default: SectionText()].blocks = blocks }
+        if project == openID {
+            texts[item, default: SectionText()].blocks = blocks
+            let now = blocks.citations
+            if now != cited[item] ?? [] {
+                cited[item] = now
+                adoptSources(for: now, in: project)
+            }
+        }
         if !hasPending { hasPending = true }
         guard saving == nil else { return }
         saving = Task { [weak self] in
@@ -183,6 +200,7 @@ final class WritingDesk {
                 title: project(openID)?.items[item]?.title.value ?? "", knowing: texts[item]?.saves
             )
             words[item] = version.blocks.wordCount
+            cited[item] = version.blocks.citations
         }
     }
 
@@ -220,6 +238,7 @@ final class WritingDesk {
         change(id) { project in
             for material in materials where !project.has(material) { project.add(material) }
         }
+        Task { await updateSources(of: id, onlyMissing: true) }
     }
 
     /// Returns whether it was saved.

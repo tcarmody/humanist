@@ -1,9 +1,11 @@
 // The editor in the Writing window. Humanist calls the functions of
 // `draft`, and gets messages through `tell`.
 import { history, redo, undo } from "prosemirror-history"
+import { keymap } from "prosemirror-keymap"
 import { EditorState, Plugin, TextSelection } from "prosemirror-state"
 import { Decoration, DecorationSet, EditorView } from "prosemirror-view"
 import { blocksOf, sectionNode, titleOf, wordsBetween } from "./blocks.js"
+import { CitationView, cite, count, removeAfter, removeBefore, setCitation, setSources } from "./cite.js"
 import { clipboard, pasteByHumanist } from "./clipboard.js"
 import {
   acrossSections, keepsSections, keys, kindAt, linkAt, setKind, setLink, textIn, toggle, typing,
@@ -113,19 +115,25 @@ function tellState() {
 function newState(sections) {
   return EditorState.create({
     doc: nodes.doc.create(null, sections.map(sectionNode)),
-    plugins: [keepsSections, acrossSections, typing, ...keys, history(), hints, finding],
+    plugins: [
+      keepsSections, acrossSections, typing, keymap({ Backspace: removeBefore, Delete: removeAfter }), ...keys, history(), hints, finding,
+    ],
   })
 }
 
 function makeView(state) {
   view = new EditorView(document.getElementById("page"), {
     state,
-    nodeViews: { footnote: (node, view, getPos) => new NoteView(node, view, getPos) },
+    nodeViews: {
+      footnote: (node, view, getPos) => new NoteView(node, view, getPos),
+      citation: (node, view, getPos) => new CitationView(node, view, getPos),
+    },
     dispatchTransaction(tr) {
       const before = view.state.doc
       view.updateState(view.state.apply(tr))
       if (tr.docChanged) {
         if (!tr.getMeta("load")) noteChanges(before, view.state.doc)
+        count(view.state.doc)
         placeNote()
       }
       tellState()
@@ -189,6 +197,7 @@ window.draft = {
     const at = view?.hasFocus() && view.state.selection.$from
     const caret = at && at.depth && { id: at.node(1).attrs.id, offset: at.pos - at.before(1) }
     if (view) view.updateState(newState(sections)); else makeView(newState(sections))
+    count(view.state.doc)
     const home = caret && sectionWith(caret.id)
     if (home) {
       const pos = Math.min(home.pos + caret.offset, home.pos + home.node.nodeSize - 1)
@@ -211,6 +220,14 @@ window.draft = {
   kind: name => { closeNote(true); run(setKind(name)) },
   look: name => run(toggle(name)),
   note() { closeNote(true); addNote(view.state, view.dispatch, view) },
+  /// How the sources are written, by id, and which are cited before this.
+  sources(forms, earlier) { setSources(forms, earlier, view?.state.doc) },
+  cite(source, pages = "", quote = "") {
+    const target = active()
+    cite(target, source, pages, quote)
+    target.focus()
+  },
+  setCitation: (source, pages = "") => setCitation(source, pages),
   undo: () => undo(view.state, view.dispatch),
   redo: () => redo(view.state, view.dispatch),
   link: () => linkAt(active().state)?.href ?? null,

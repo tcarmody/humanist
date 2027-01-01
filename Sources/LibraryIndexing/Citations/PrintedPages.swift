@@ -61,6 +61,16 @@ public struct PrintedPages: Sendable {
         return before
     }
 
+    /// Where a page begins.
+    func place(of label: String, isOfScan: Bool) -> (chapter: Int, location: Int)? {
+        for (chapter, markers) in chapters.enumerated() {
+            if let marker = markers.first(where: {
+                $0.page.isOfScan == isOfScan && $0.page.label.caseInsensitiveCompare(label) == .orderedSame
+            }) { return (chapter, marker.location) }
+        }
+        return nil
+    }
+
     // MARK: - Finding markers
 
     private static func markers(

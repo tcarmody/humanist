@@ -218,6 +218,18 @@ final class CitationTests: XCTestCase {
         XCTAssertNil(pages.page(chapter: 5, at: 0))
     }
 
+    func test_whereAPageBegins() {
+        let xhtml = "<body><p>one</p><p>two <span epub:type=\"pagebreak\" title=\"12\"/>three</p>"
+            + "<span epub:type=\"pagebreak\" title=\"xiii\"/><p>four</p></body>"
+        let pages = pages(xhtml)
+        for (label, paragraph) in [("12", 1), ("XIII", 1)] {
+            let place = pages.place(of: label, isOfScan: false)
+            XCTAssertEqual(place.map { ParagraphExtractor.paragraph(in: xhtml, at: $0.location) }, paragraph)
+        }
+        XCTAssertNil(pages.place(of: "12", isOfScan: true))
+        XCTAssertNil(pages.place(of: "99", isOfScan: false))
+    }
+
     func test_aChapterBetweenTwoPages() {
         let marks = { (page: Int) in "<body><span epub:type=\"pagebreak\" title=\"\(page)\"/>x</body>" }
         func page(before: Int, after: Int) -> String? {

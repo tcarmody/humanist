@@ -1,6 +1,7 @@
 // Between the editor's document and the blocks Humanist stores.
 // A block is {k, n?, o?, s}: kind (p, h, q, l), level, numbered, spans.
-// A span is {t, f?, a?} (text, look, link) or {n} (the lines of a note).
+// A span is {t, f?, a?} (text, look, link), {n} (the lines of a note) or
+// {c, p, t} (a citation: source, pages, and words for where that is unknown).
 import { Fragment } from "prosemirror-model"
 import { schema, looks } from "./schema.js"
 
@@ -18,6 +19,10 @@ export function inlineNodes(spans, notes = true) {
   for (const span of spans) {
     if (span.n) {
       if (notes) out.push(nodes.footnote.create(null, noteLines(span.n)))
+      continue
+    }
+    if (span.c) {
+      out.push(nodes.citation.create({ source: span.c, pages: span.p ?? "", text: span.t ?? "" }))
       continue
     }
     const set = marksOf(span)
@@ -51,10 +56,17 @@ export function sectionNode({ id, depth, title, hint, blocks }) {
   ])
 }
 
+/// A note or a citation, and not words.
+export const isObject = span => !!(span.n || span.c)
+
 export function spansOf(node) {
   const out = []
   node.forEach(child => {
     if (child.type == nodes.footnote) return out.push({ n: linesOf(child) })
+    if (child.type == nodes.citation) {
+      const { source, pages, text } = child.attrs
+      return out.push({ c: source, p: pages, t: text })
+    }
     const span = { t: child.isText ? child.text : "\n" }
     let look = 0
     for (const mark of child.marks) {
@@ -63,7 +75,7 @@ export function spansOf(node) {
     }
     if (look) span.f = look
     const last = out[out.length - 1]
-    if (last && !last.n && last.f === span.f && last.a === span.a) last.t += span.t
+    if (last && !isObject(last) && last.f === span.f && last.a === span.a) last.t += span.t
     else out.push(span)
   })
   return out

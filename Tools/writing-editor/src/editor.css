@@ -66,3 +66,5 @@ p.empty::before {
 }
 #note .ProseMirror { max-height: 14em; overflow-y: auto; min-height: 1.5em }
 .note-line { display: block; min-height: 1.45em }
+.citation { cursor: pointer; border-radius: 3px; background: light-dark(rgb(0 0 0 / .055), rgb(255 255 255 / .1)); box-shadow: 0 0 0 1.5px light-dark(rgb(0 0 0 / .055), rgb(255 255 255 / .1)) }
+.citation:hover { background: color-mix(in srgb, var(--accent) 18%, transparent) }
