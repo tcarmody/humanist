@@ -147,6 +147,8 @@ final class DraftEditor: NSObject {
         run("draft.start(id)", ["id": section.uuidString])
     }
 
+    func takeKeyboard() { webView.window?.makeFirstResponder(webView) }
+
     /// `draft.name(argument)`, for buttons and menus.
     func perform(_ name: String, _ argument: String? = nil, focus: Bool = true) {
         guard isReady else { return }

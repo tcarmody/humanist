@@ -96,6 +96,7 @@ final class WritingDesk {
 
     /// What was typed and isn't in a file yet, for a second at most.
     @ObservationIgnored private var pending: [UUID: Pending] = [:]
+    @ObservationIgnored private weak var undoManager: UndoManager?
     @ObservationIgnored private var saving: Task<Void, Never>?
     private(set) var hasPending = false
     /// The last save failed. What was typed is kept and tried again.
@@ -264,6 +265,21 @@ final class WritingDesk {
     func rename(_ id: UUID, to title: String) {
         change(id) { $0.title.set(title, by: mac) }
         projects = store.projects()
+    }
+
+    typealias Step = @MainActor @Sendable (WritingDesk) -> Void
+
+    /// Let a change that was just made be undone, and made again.
+    func register(_ name: String, in undo: UndoManager?, back: @escaping Step, again: @escaping Step) {
+        undoManager = undo
+        undo?.registerUndo(withTarget: self) { desk in
+            MainActor.assumeIsolated {
+                back(desk)
+                // While undoing, this is what Redo does.
+                desk.register(name, in: desk.undoManager, back: again, again: back)
+            }
+        }
+        undo?.setActionName(name)
     }
 
     func setDeleted(_ isDeleted: Bool, _ id: UUID) {
