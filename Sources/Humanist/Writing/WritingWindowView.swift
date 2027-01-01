@@ -43,7 +43,7 @@ struct WritingWindowView: View {
                 .navigationSplitViewColumnWidth(min: 150, ideal: 190, max: 280)
         } content: {
             outline
-                .navigationSplitViewColumnWidth(min: 220, ideal: 290)
+                .navigationSplitViewColumnWidth(min: 260, ideal: 300)
         } detail: {
             detail
                 .frame(minWidth: 420)
@@ -268,6 +268,7 @@ struct WritingWindowView: View {
                 } ?? words.formatted())
                     .font(.caption)
                     .monospacedDigit()
+                    .fixedSize()
                     .foregroundStyle(.secondary)
                     .accessibilityLabel(Self.words(words, of: row.item.target.value))
             }

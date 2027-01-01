@@ -37,7 +37,7 @@ final class ZZPicturesTests: XCTestCase {
         var i = text.startIndex, n = 0
         while i < text.endIndex {
             let j = text.index(i, offsetBy: 3000, limitedBy: text.endIndex) ?? text.endIndex
-            print("PIC \(name) \(n) \(text[i..<j])"); i = j; n += 1
+            print("PIC \(name) \(n) \(text[i..<j])"); fflush(stdout); i = j; n += 1
         }
         window.orderOut(nil)
     }
@@ -77,7 +77,7 @@ final class ZZPicturesTests: XCTestCase {
         desk.change(project.id) { $0.change(first) { $0.title.set("1. Another Title", by: "a") } }
         print("TIME change", Date().timeIntervalSince(start))
         start = Date(); desk.reload(); print("TIME reload", Date().timeIntervalSince(start))
-        let size = CGSize(width: 1080, height: 700)
+        let size = CGSize(width: 1280, height: 760)
         shoot("section", WritingWindowView(desk: desk, selected: first), size)
         shoot("project-dark", WritingWindowView(desk: desk), size, dark: true)
         desk.keepVersion(of: first, name: "Sent to Ann")
