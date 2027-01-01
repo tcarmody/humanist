@@ -203,6 +203,89 @@ await test("copying keeps everything", [{
   assert.deepEqual((await t.blocks())[0], [])
 })
 
+const item = (n, t) => ({ k: "l", o: false, n, s: [{ t }] })
+await test("copying keeps spaces and kinds", [{
+  id: "a", depth: 0, title: "T", blocks: [p("one two three"), item(0, "first"), item(0, "second"), p("end")],
+}, { id: "b", depth: 0, title: "U", blocks: [p("ab")] }], async t => {
+  const html = () => t.tab.evaluate(async () => {
+    const [all] = await navigator.clipboard.read()
+    return (await all.getType("text/html")).text()
+  })
+  // A word with its spaces, there and back, and for other apps.
+  await t.select(" two ", " two ")
+  await t.key("ControlOrMeta+c")
+  await t.draft("start", "b")
+  await t.key("Home ArrowRight ControlOrMeta+v")
+  assert.deepEqual((await t.texts())[1], ["a two b"])
+  assert.match(await html(), /<span data-humanist=[^>]*> two <\/span>/)
+  assert.equal(await t.tab.evaluate(() => navigator.clipboard.readText()), " two ")
+  await t.select(" two ", " two ")
+  await t.key("ControlOrMeta+x ControlOrMeta+v")
+  assert.deepEqual((await t.texts())[0][0], "one two three")
+  // A whole line with its end, cut and put back.
+  await t.select("one two", "one two")
+  await t.key("Home Shift+ArrowDown Shift+Home")
+  await t.key("ControlOrMeta+x")
+  await t.key("ControlOrMeta+v")
+  assert.deepEqual((await t.blocks())[0], [p("one two three"), item(0, "first"), item(0, "second"), p("end")])
+  // Into a note, and from it.
+  await t.select(" two ", " two ")
+  await t.key("ControlOrMeta+c")
+  await t.select("end", "end")
+  await t.key("End")
+  await t.draft("note")
+  await t.type("x")
+  await t.key("ControlOrMeta+v")
+  await t.type("y")
+  await t.key("ControlOrMeta+a ControlOrMeta+c Escape")
+  assert.equal((await t.texts())[0].at(-1), "end[x two y]")
+  await t.draft("start", "b")
+  await t.key("End ControlOrMeta+v")
+  assert.match((await t.texts())[1][0], /x two y$/)
+})
+
+await test("spaces from other apps", [{ id: "a", depth: 0, title: "T", blocks: [p("ab")] }], async t => {
+  await t.select("ab", "ab")
+  await t.key("Home ArrowRight")
+  await t.draft("paste", "<html><body><!--StartFragment--><span> word&nbsp;</span><!--EndFragment--></body></html>", " word ", false)
+  assert.deepEqual((await t.texts())[0], ["a word b"])
+  await t.draft("paste", "", " plain ", true)
+  assert.deepEqual((await t.texts())[0], ["a word  plain b"])
+})
+
+await test("clicking outside the text", two, async t => {
+  await t.tab.mouse.click(600, 690)
+  await t.type("!")
+  assert.deepEqual((await t.texts()).at(-1), ["Third words.!"])
+  const at = await t.tab.evaluate(() => {
+    const box = document.querySelector("section p").getBoundingClientRect()
+    return { left: box.left, right: box.right, y: (box.top + box.bottom) / 2 }
+  })
+  await t.tab.mouse.click(at.right + 60, at.y)
+  await t.type("?")
+  assert.deepEqual((await t.texts())[0][0], "First words.?")
+  await t.tab.mouse.click(at.left - 60, at.y)
+  await t.type(">")
+  assert.deepEqual((await t.texts())[0][0], ">First words.?")
+})
+
+await test("looks leave notes alone", [{
+  id: "a", depth: 0, title: "T", blocks: [p("Some ", { n: [[{ t: "a " }, { t: "b", f: 2 }]] }, " text")],
+}], async t => {
+  const before = await t.blocks()
+  await t.select("Some", "text")
+  await t.key("ControlOrMeta+i")
+  assert.deepEqual((await t.sent("state")).at(-1).look, ["em"])
+  assert.deepEqual((await t.blocks())[0][0].s[1], before[0][0].s[1])
+  await t.key("ControlOrMeta+i")
+  assert.deepEqual(await t.blocks(), before)
+  assert.deepEqual((await t.sent("state")).at(-1).look, [])
+  await t.draft("start", "a")
+  await t.key("End")
+  await t.type(" the '90s and 'so'")
+  assert.match((await t.texts())[0][0], /the ’90s and ‘so’$/)
+})
+
 const word = `<html xmlns:o="urn:schemas-microsoft-com:office:office"><head><style>p.MsoNormal{}</style></head><body lang=EN-US>
 <!--StartFragment--><h1>The  Title<o:p></o:p></h1>
 <p class=MsoNormal>Some <b style='mso-bidi-font-weight:normal'>bold</b> <i>and
@@ -236,6 +319,7 @@ await test("pasting from Word and Google Docs", [{ id: "a", depth: 0, title: "T"
   // A note at either end stays closed.
   await t.select("right", "right")
   await t.key("ArrowLeft")
+  await t.tab.waitForFunction(() => window.draft.view.state.selection.empty)
   await t.draft("paste", `<p><sup data-note='[[{"t":"a"}]]'>1</sup>x<sup data-note='[[{"t":"b"}]]'>2</sup></p>`, "", false)
   await t.type("y")
   assert.deepEqual((await t.texts())[1], ["Left [a]x[b]yright"])

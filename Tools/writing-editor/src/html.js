@@ -18,7 +18,14 @@ export function readHTML(dom) {
   const open = kind => { close(); block = { ...kind, s: [] } }
   const close = () => {
     if (block) {
-      block.s = tidy(block.s)
+      const raw = block.s, { isLoose } = block
+      delete block.isLoose
+      block.s = tidy(raw)
+      // Words out of a line, and not a paragraph of their own, may begin or
+      // end with a space that was chosen with them.
+      const first = block.s[0], last = block.s.at(-1)
+      if (isLoose && !out.length && first?.t && /^[ \u00a0]/.test(raw[0].t ?? "")) first.t = " " + first.t
+      if (isLoose && last?.t && /[ \u00a0]$/.test(raw.at(-1).t ?? "")) last.t += " "
       if (block.s.length) out.push(block)
     }
     block = null
@@ -29,9 +36,10 @@ export function readHTML(dom) {
       let text = node.nodeValue
       if (!pre) text = text.replace(/[ \t\r\n\f]+/g, " ")
       if (!block) {
-        if (!text.trim()) return
+        if (!text.trim() && !(text && !/[\r\n]/.test(node.nodeValue) && !out.length)) return
         open(kind)
-      }
+        block.isLoose = true
+      } else if (block.isLoose && /^[ \t]*[\r\n]\s*$/.test(node.nodeValue)) return
       block.s.push(span(text, look, link))
       return
     }

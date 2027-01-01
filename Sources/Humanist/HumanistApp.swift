@@ -442,6 +442,10 @@ struct EditorFindCommands: Commands {
         // @CommandsBuilder 10-element cap. See
         // feedback_swiftui_commandsbuilder_cap.md.
         CommandGroup(after: .pasteboard) {
+            Button("Paste and Match Style") {
+                NSApp.sendAction(#selector(NSTextView.pasteAsPlainText(_:)), to: nil, from: nil)
+            }
+            .keyboardShortcut("v", modifiers: [.command, .option, .shift])
             Divider()
             FindMenuSearchCommands()
             Divider()

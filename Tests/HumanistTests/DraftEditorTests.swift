@@ -124,7 +124,12 @@ final class DraftEditorTests: XCTestCase {
         XCTAssertNil(desk.texts[one].flatMap { $0.blocks == old ? nil : $0 })
         try await wait("undo") { editor.webView.undoManager?.canUndo == true }
         XCTAssertEqual(editor.webView.undoManager?.undoMenuItemTitle, "Undo")
-        editor.webView.undoManager?.undo()
+        let item = NSMenuItem(title: "Undo Move Section", action: Selector(("undo:")), keyEquivalent: "")
+        XCTAssertTrue(editor.webView.validateUserInterfaceItem(item))
+        XCTAssertEqual(item.title, "Undo")
+        let redo = NSMenuItem(title: "Redo", action: Selector(("redo:")), keyEquivalent: "")
+        XCTAssertFalse(editor.webView.validateUserInterfaceItem(redo))
+        XCTAssertTrue(NSApplication.shared.sendAction(Selector(("undo:")), to: editor.webView, from: item))
         try await wait("undo") { desk.project(project.id)?.items[one]?.title.value == "" }
 
         let new = [DraftBlock(.paragraph, "New.")]
@@ -135,6 +140,24 @@ final class DraftEditorTests: XCTestCase {
         desk.restore(version, of: one)
         XCTAssertEqual(desk.texts[one]?.blocks, old)
         XCTAssertEqual(desk.versions(of: one).map(\.blocks), [new, old])
+    }
+
+    /// The page tells of a change a moment later, and the files get it a
+    /// second after that.
+    func test_quittingSavesTheLastWords() async throws {
+        let desk = makeDesk()
+        var project = WritingProject(title: "Book", by: desk.mac)
+        let one = project.add("One", by: desk.mac)
+        desk.add(project)
+        let editor = try await open(desk, project.id)
+        editor.write(in: one)
+        _ = try await ask(editor, "draft.view.dispatch(draft.view.state.tr.insertText('First.'))")
+        _ = try await ask(editor, "draft.view.dispatch(draft.view.state.tr.insertText(' Last.'))")
+        let isSaved = await editor.finish()
+        XCTAssertTrue(isSaved)
+        XCTAssertEqual(
+            try desk.store.text(of: one, in: project.id)?.blocks, [DraftBlock(.paragraph, "First. Last.")]
+        )
     }
 
     func test_pastingFromTheClipboard() async throws {

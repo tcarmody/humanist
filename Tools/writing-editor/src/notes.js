@@ -5,25 +5,24 @@ import { baseKeymap } from "prosemirror-commands"
 import { closeHistory, redo, undo } from "prosemirror-history"
 import { inputRules, undoInputRule } from "prosemirror-inputrules"
 import { keymap } from "prosemirror-keymap"
-import { Fragment, Slice } from "prosemirror-model"
 import { EditorState, TextSelection } from "prosemirror-state"
 import { StepMap } from "prosemirror-transform"
 import { Decoration, DecorationSet, EditorView } from "prosemirror-view"
-import { inlineNodes } from "./blocks.js"
+import { clipboard, pasteByHumanist } from "./clipboard.js"
 import { formatKeys, typography } from "./edit.js"
-import { readHTML } from "./html.js"
 import { schema } from "./schema.js"
 
 const { nodes } = schema
 const box = Object.assign(document.createElement("div"), { id: "note" })
 box.setAttribute("role", "dialog")
+box.setAttribute("aria-label", "Footnote")
 let openNote = null
 
 export const noteView = () => openNote?.inner ?? null
 
 export class NoteView {
-  constructor(node, outer, getPos, paste) {
-    Object.assign(this, { node, outer, getPos, paste })
+  constructor(node, outer, getPos) {
+    Object.assign(this, { node, outer, getPos })
     this.dom = Object.assign(document.createElement("span"), { className: "note" })
     this.dom.setAttribute("role", "button")
     this.dom.pmNote = this
@@ -68,13 +67,9 @@ export class NoteView {
         decorations: ({ doc }) => this.found && this.found.to <= doc.content.size
           ? DecorationSet.create(doc, [Decoration.inline(this.found.from, this.found.to, { class: "found now" })])
           : null,
-        transformPastedHTML: withoutSlice,
-        clipboardParser: {
-          parseSlice: dom => Slice.maxOpen(Fragment.from(readHTML(dom).map(block =>
-            nodes.note_line.create(null, inlineNodes(block.s, false))))),
-        },
+        ...clipboard(nodes.note_line),
         handleDOMEvents: {
-          paste: this.paste,
+          paste: pasteByHumanist,
           focus: () => { this.outer.someProp("onNoteState", f => f()); return false },
           blur: () => {
             // Not when the whole window loses the keyboard.
@@ -175,5 +170,3 @@ export function openNoteAt(view, pos, at) {
 
 export function placeNote() { openNote?.place() }
 export function closeNote(returns) { openNote?.close(returns) }
-
-export const withoutSlice = html => html.replace(/\sdata-pm-slice=("[^"]*"|'[^']*')/g, "")

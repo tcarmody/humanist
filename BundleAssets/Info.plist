@@ -30,8 +30,9 @@
     <string>NSApplication</string>
     <key>NSSupportsAutomaticTermination</key>
     <true/>
+    <!-- Humanist saves what was just typed when it quits. -->
     <key>NSSupportsSuddenTermination</key>
-    <true/>
+    <false/>
     <key>CFBundleURLTypes</key>
     <array>
         <dict>

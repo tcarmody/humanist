@@ -33,6 +33,9 @@ final class DraftEditor: NSObject {
         var blocks: [DraftBlock]
     }
 
+    /// The one in the Writing window, once it has been open.
+    fileprivate(set) static weak var onScreen: DraftEditor?
+
     private(set) var state = State()
     /// The link to change, while the user is asked for it.
     var link: String?
@@ -64,7 +67,7 @@ final class DraftEditor: NSObject {
         configuration.userContentController.add(Receiver(self), name: "draft")
         webView.navigationDelegate = self
         webView.setValue(false, forKey: "drawsBackground")
-        webView.undo.editor = self
+        webView.draftUndo.editor = self
         load()
     }
 
@@ -149,6 +152,26 @@ final class DraftEditor: NSObject {
         guard isReady else { return }
         if focus { webView.window?.makeFirstResponder(webView) }
         run("draft[name](argument)", ["name": name, "argument": argument ?? NSNull()])
+    }
+
+    /// Save everything, with what the page hasn't reported yet. False if
+    /// something couldn't be saved. A page that doesn't answer isn't waited
+    /// for long.
+    func finish() async -> Bool {
+        if isReady {
+            await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+                var waiting: CheckedContinuation<Void, Never>? = done
+                func go() { waiting?.resume(); waiting = nil }
+                webView.callAsyncJavaScript("draft.send()", arguments: [:], in: nil, in: .page) { _ in go() }
+                Task {
+                    try? await Task.sleep(for: .seconds(2))
+                    go()
+                }
+            }
+        }
+        saveTitles()
+        desk.savePending()
+        return !desk.hasPending
     }
 
     func askForLink() {
@@ -283,10 +306,27 @@ extension DraftEditor: WKNavigationDelegate {
 }
 
 /// The web view, with the editor's own Undo in the Edit menu instead of the
-/// browser's, which knows nothing of the draft.
+/// browser's, which knows nothing of the draft, or the window's, which has
+/// the changes to the outline.
 final class DraftWebView: WKWebView {
-    let undo = DraftUndo()
-    override var undoManager: UndoManager? { undo }
+    let draftUndo = DraftUndo()
+    override var undoManager: UndoManager? { draftUndo }
+
+    @objc func undo(_ sender: Any?) { draftUndo.undo() }
+    @objc func redo(_ sender: Any?) { draftUndo.redo() }
+
+    override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+        switch item.action {
+        case #selector(undo(_:)):
+            (item as? NSMenuItem)?.title = draftUndo.undoMenuItemTitle
+            return draftUndo.canUndo
+        case #selector(redo(_:)):
+            (item as? NSMenuItem)?.title = draftUndo.redoMenuItemTitle
+            return draftUndo.canRedo
+        default:
+            return super.validateUserInterfaceItem(item)
+        }
+    }
 }
 
 final class DraftUndo: UndoManager {
@@ -309,7 +349,10 @@ struct DraftPage: NSViewRepresentable {
     let texts: [UUID: SectionText]
     let style: [String: String]
 
-    func makeNSView(context: Context) -> DraftWebView { editor.webView }
+    func makeNSView(context: Context) -> DraftWebView {
+        DraftEditor.onScreen = editor
+        return editor.webView
+    }
 
     func updateNSView(_ view: DraftWebView, context: Context) {
         editor.set(style: style)
