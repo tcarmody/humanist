@@ -23,6 +23,7 @@ struct HumanistApp: App {
     /// of an @Observable class is plain @State.
     @State private var coverCache = CoverImageCache()
     @State private var librarySearch: LibrarySearchModel
+    @StateObject private var conversionDesk: ConversionDesk
 
     init() {
         let store = JobStore()
@@ -43,6 +44,9 @@ struct HumanistApp: App {
         // Set here rather than when the launcher window appears: opening
         // a book from Finder can start the app without that window.
         OpenRouter.library = lib
+        let desk = ConversionDesk(queue: vm, library: lib)
+        _conversionDesk = StateObject(wrappedValue: desk)
+        ConversionDesk.shared = desk
         ReadingSync.shared.start()
         LibraryShelves.shared.follow(lib)
         PaperShelf.shared.follow(lib)
@@ -135,12 +139,19 @@ struct HumanistApp: App {
         // Files opened from Finder go to `FileOpenDelegate`. Without
         // this, SwiftUI also opens a window of its own: the first scene
         // here that accepts files, so every scene has to decline.
-        scenes.handlesExternalEvents(matching: [])
+        //
+        // `OpenWindows` opens what was open the last time, or else the
+        // Library, so no scene opens a window by itself.
+        scenes
+            .handlesExternalEvents(matching: [])
+            .defaultLaunchBehavior(.suppressed)
+            .restorationBehavior(.disabled)
     }
 
     @SceneBuilder
     private var scenes: some Scene {
-        // Launcher window: queue panel + drop zone for PDFs / folders.
+        // Launcher window: queue panel + drop zone for PDFs / folders. It
+        // opens with ⌘1, not at the start.
         // All menu-bar commands attach here — the items appear in the
         // global menu bar regardless of which window is focused, and
         // the Save / Save As items use `EditorCommandRouter` (driven
@@ -161,23 +172,9 @@ struct HumanistApp: App {
                 .environment(jobStore)
                 .environmentObject(jobRunner)
                 .environmentObject(library)
+                .environmentObject(conversionDesk)
                 .frame(minWidth: 620, minHeight: 520)
                 .humanistChrome()
-                .task(priority: .utility) {
-                    // Pre-warm the LibraryConceptGraph in the
-                    // background so the Topics sheet opens
-                    // instantly when the user clicks the tag
-                    // toolbar button. Build is ~40s on a 2k-book
-                    // library; the on-demand path would otherwise
-                    // run that on every fresh launch + every time
-                    // the user closes and reopens the sheet
-                    // (cache is process-lifetime in-memory only).
-                    // Utility priority keeps it off the launcher
-                    // critical path; the actor in the cache
-                    // serializes against any concurrent on-demand
-                    // call so we never double-build.
-                    await prewarmConceptGraph(library: library)
-                }
         }
         .commands {
             FileOpenCommands()
@@ -202,6 +199,7 @@ struct HumanistApp: App {
             QueueWindowView()
                 .environment(jobStore)
                 .environmentObject(jobRunner)
+                .modifier(TwoUpSheet(host: .queue, desk: conversionDesk))
                 .humanistChrome()
         }
         .commandsRemoved()  // no per-window menu items beyond what the launcher already attaches
@@ -214,15 +212,19 @@ struct HumanistApp: App {
                 .environmentObject(library)
                 .environmentObject(queueVM)
                 .environmentObject(jobRunner)
+                .environmentObject(conversionDesk)
                 .environment(coverCache)
                 .environment(librarySearch)
+                .remembered(.library)
                 .humanistChrome()
         }
+        .defaultSize(width: 1100, height: 720)
         .commandsRemoved()
 
         Window(NotesWindowView.title, id: NotesWindowView.windowID) {
             NotesWindowView()
                 .environmentObject(library)
+                .remembered(.notes)
                 .humanistChrome()
         }
         .defaultSize(width: 760, height: 640)
@@ -231,6 +233,7 @@ struct HumanistApp: App {
         Window(PapersWindowView.title, id: PapersWindowView.windowID) {
             PapersWindowView()
                 .environmentObject(library)
+                .remembered(.papers)
                 .humanistChrome()
         }
         .defaultSize(width: 860, height: 720)
@@ -239,6 +242,7 @@ struct HumanistApp: App {
         Window(WritingWindowView.title, id: WritingWindowView.windowID) {
             WritingWindowView()
                 .environmentObject(library)
+                .remembered(.writing)
                 .humanistChrome()
         }
         .defaultSize(width: 1280, height: 780)
@@ -246,10 +250,8 @@ struct HumanistApp: App {
 
         // O-Diff. Single-instance window for the most-recent EPUB
         // comparison. Tools → Compare EPUBs… stashes a diff on
-        // EPUBDiffPresenter and posts `humanistShowEPUBDiff`; the
-        // launcher picks up that notification (it's the only scene
-        // that can openWindow from a notification callback) and
-        // brings the window forward.
+        // EPUBDiffPresenter and posts `humanistShowEPUBDiff`;
+        // `ConversionDesk` listens for it and brings the window forward.
         Window("Compare EPUBs", id: "epub-diff") {
             EPUBDiffWindow()
                 .humanistChrome()
@@ -268,6 +270,7 @@ struct HumanistApp: App {
             if let url {
                 ReaderView(epubURL: url)
                     .frame(minWidth: 720, minHeight: 560)
+                    .remembered(.reader, file: url)
             } else {
                 _StaleWindowDismisser()
             }
@@ -280,6 +283,7 @@ struct HumanistApp: App {
             if let url {
                 EditorView(epubURL: url)
                     .frame(minWidth: 900, minHeight: 600)
+                    .remembered(.editor, file: url)
                     .humanistChrome()
             } else {
                 // nil URL means macOS tried to restore an editor window
@@ -326,6 +330,7 @@ struct HumanistApp: App {
             if let url {
                 SourceViewerView(sourceURL: url)
                     .environmentObject(library)
+                    .remembered(.original, file: url)
                     .humanistChrome()
             } else {
                 Text("No document loaded.")
@@ -371,6 +376,7 @@ private struct FileOpenCommands: Commands {
     var body: some Commands {
         // The menu bar is built at launch whichever windows open, so this
         // is where files opened from Finder get a way to open a window.
+        let _ = OpenWindows.shared.connect(openWindow)
         let _ = FileOpenQueue.shared.connect { [openWindow] url in
             if let link = BookLink(url) {
                 OpenRouter.open(link, openWindow: openWindow)
@@ -714,9 +720,7 @@ private struct ConvertCommand: View {
             panel.canChooseFiles = true
             guard panel.runModal() == .OK, let url = panel.url else { return }
             RecentsStore.add(url)
-            // The launcher window owns the conversion ViewModel; route
-            // the URL to it. (We can't reach a SwiftUI ViewModel from
-            // an App-scope command directly.)
+            // `ConversionDesk` listens for it.
             NotificationCenter.default.post(
                 name: .humanistConvertPDF,
                 object: nil,
@@ -1084,7 +1088,7 @@ private struct ShowWritingButton: View {
 /// is a UX optimization, not a load-bearing path. Failure here
 /// just degrades to the original on-demand behavior.
 @MainActor
-private func prewarmConceptGraph(library: LibraryStore) async {
+func prewarmConceptGraph(library: LibraryStore) async {
     guard !library.entries.isEmpty else { return }
     let resolution = await BackendResolver.resolveForChat()
     guard let backend = resolution.backend else { return }
@@ -1222,7 +1226,7 @@ private struct _StaleWindowDismisser: View {
 }
 
 extension Notification.Name {
-    /// The launcher window listens for this and starts a conversion.
+    /// `ConversionDesk` listens for this and starts a conversion.
     static let humanistConvertPDF = Notification.Name("humanistConvertPDF")
     /// Editor windows listen for this and show the correction-trail
     /// sheet. Posted by the Document menu item, which lives on the
@@ -1230,12 +1234,12 @@ extension Notification.Name {
     static let humanistShowCorrectionTrail = Notification.Name(
         "humanistShowCorrectionTrail"
     )
-    /// Launcher window listens for this and re-opens the first-run
+    /// `ConversionDesk` listens for this and re-opens the first-run
     /// welcome sheet. Posted by the Help menu item.
     static let humanistShowWelcome = Notification.Name(
         "humanistShowWelcome"
     )
-    /// Launcher window listens for this and opens the EPUB diff
+    /// `ConversionDesk` listens for this and opens the EPUB diff
     /// window. Posted by Tools → Compare EPUBs… after the differ
     /// has populated the presenter.
     static let humanistShowEPUBDiff = Notification.Name(

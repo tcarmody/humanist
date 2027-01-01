@@ -2,11 +2,12 @@
 
 Humanist accepts PDFs, Word documents, RTF, HTML, ODT, plain text, Markdown, and existing EPUBs (the last gets imported into the library without re-OCR).
 
-## Three ways to start a conversion
+## Four ways to start a conversion
 
-- **Drag-drop onto the launcher** — files or whole folders. Folders walk recursively.
-- **File → Open** (⌘O) — single file picker.
-- **Auto-scan** — Settings → Conversion → Auto-scan Input folder. Anything dropped into `<output folder>/Input/` while the launcher runs is enqueued with the current defaults. `Scripts/auto-scan-input.sh` is the headless companion for cron.
+- **Drop a file on the Library window** — Humanist asks whether to convert a PDF or keep it. Word files and other documents are converted without asking. The finished EPUB appears in the library.
+- **Drop files or folders on the converter** (⌘1), also called the launcher. It has the options for each book. PDFs in folders inside a folder are found too.
+- **File → Convert PDF to EPUB…** (⇧⌘O) — choose one PDF.
+- **Auto-scan** — Settings → Conversion → Auto-scan Input folder. Anything dropped into `<output folder>/Input/` while Humanist is open is enqueued with the current defaults. `Scripts/auto-scan-input.sh` is the headless companion for cron.
 
 The queue (⌘4) shows progress per job; Pause/Resume is always visible in the launcher toolbar.
 

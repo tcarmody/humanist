@@ -9,6 +9,22 @@ final class FileOpenDelegate: NSObject, NSApplicationDelegate {
         FileOpenQueue.shared.receive(urls)
     }
 
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        OpenWindows.shared.appLaunched()
+    }
+
+    /// The app goes on without windows, whichever scene comes first.
+    func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { false }
+
+    func applicationShouldHandleReopen(_ app: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        OpenWindows.shared.reopen(hasVisibleWindows: hasVisibleWindows)
+    }
+
+    /// Not when the app is asked to quit, which can still be called off.
+    func applicationWillTerminate(_ notification: Notification) {
+        OpenWindows.shared.save()
+    }
+
     /// The draft's page reports what is typed a moment later, so it is asked
     /// for the last of it first.
     func applicationShouldTerminate(_ app: NSApplication) -> NSApplication.TerminateReply {
@@ -39,9 +55,12 @@ final class FileOpenQueue {
 
     private var waiting: [URL] = []
     private var open: ((URL) -> Void)?
+    private(set) var hasReceived = false
 
     func receive(_ urls: [URL]) {
-        waiting += urls.filter { $0.isFileURL || BookLink($0) != nil }
+        let files = urls.filter { $0.isFileURL || BookLink($0) != nil }
+        hasReceived = hasReceived || !files.isEmpty
+        waiting += files
         flush()
     }
 

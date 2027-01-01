@@ -6,9 +6,10 @@ The Library window (⌘2) is a primary surface, not a sidebar. Every conversion 
 
 - **From a conversion** — every PDF/DOCX/etc. job auto-catalogs on completion.
 - **Auto-catalog on editor open** — opening any `.epub` (even one not yet in the catalog) adds it.
+- **Drop Word files and other documents** on the Library window — they are converted to EPUB and appear when they are ready.
 - **Import existing EPUBs** (⇧⌘I) — multi-select picker. Folders work too (walked recursively). Drag-drop on the Library window accepts both files and folders.
 
-- **Add PDFs as they are** (⇧⌘I, or drag them onto the Library window) — no conversion. See *PDFs in your library* below.
+- **Add PDFs as they are** (⇧⌘I, or drop them on the Library window and choose *Keep as PDF*) — no conversion. PDFs in a dropped folder are always added this way. See *PDFs in your library* below.
 
 When an EPUB is imported it is opened, paragraph anchors are injected, the on-device AFM metadata extractor populates title/author/year/publisher/ISBN from the front matter (when Apple Intelligence is enabled and the toggle is on), the chapter classifier labels each `<body>` with the matching `epub:type`, the result is repacked into the configured Books folder, catalogued, and its embedding sidecar is built so library chat sees it immediately.
 

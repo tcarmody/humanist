@@ -79,7 +79,7 @@ struct ConversionSettingsView: View {
                         isOn: $autoScanInputFolder
                     )
                     helpText("""
-                        When on, the launcher watches `Input/` under the output folder. \
+                        When on, Humanist watches `Input/` under the output folder. \
                         Drop PDFs in and they get converted automatically with the launcher's current settings — output lands in `Books/`, `Searchable PDFs/`, `Text Files/`, etc. just like a drag-drop conversion. A PDF is skipped once its output EPUB exists; delete the EPUB to re-run.
                         """)
                 }
