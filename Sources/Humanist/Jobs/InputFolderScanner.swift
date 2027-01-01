@@ -4,7 +4,7 @@ import EPUB  // canonicalForFile
 
 /// Auto-scan watcher for the configured `<outputRoot>/Input/` folder.
 /// When the user enables "Automatically scan Input folder for new
-/// PDFs" in Settings, the launcher starts one of these; it watches
+/// PDFs" in Settings, `ConversionDesk` starts one of these; it watches
 /// the directory for file-system events, picks up any `.pdf` that
 /// doesn't already have a corresponding `<outputRoot>/Books/<stem>
 /// .epub` (or queue entry), and enqueues it through the existing

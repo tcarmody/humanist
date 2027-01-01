@@ -9,10 +9,8 @@ import OCR
 /// back to). Help > Show Welcome reopens it on demand without
 /// resetting the flag.
 ///
-/// Content is intentionally short: the app is mostly self-evident
-/// (drop PDFs, get EPUBs), so the sheet's job is to point out the
-/// non-obvious bits — Cloud-mode trade-offs, where output goes,
-/// the queue's ability to process whole folders.
+/// Content is intentionally short: what Humanist is for, where to
+/// start, and the optional parts to set up.
 struct WelcomeSheet: View {
     /// `@AppStorage` key the sheet flips on dismiss. Same key is
     /// used by `HumanistApp` to decide whether to present on launch.
@@ -54,7 +52,7 @@ struct WelcomeSheet: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Welcome to Humanist")
                 .font(.largeTitle.bold())
-            Text("PDF → EPUB conversion for academic books, with optional cloud models for the hard cases.")
+            Text("Read, search and annotate your books and papers, and write with them beside you.")
                 .font(.title3)
                 .foregroundStyle(.secondary)
         }
@@ -65,24 +63,29 @@ struct WelcomeSheet: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Quick start").font(.headline)
             bullet(
-                systemImage: "doc.fill.badge.plus",
-                title: "Drop a PDF (or a folder of PDFs)",
-                detail: "Anywhere on the launcher window. Folders enumerate recursively. Each PDF becomes a queued job."
+                systemImage: "books.vertical",
+                title: "Fill your library",
+                detail: "Drop EPUBs, PDFs, Word files or whole folders on the Library window. A PDF can stay as it is or become an EPUB."
             )
             bullet(
-                systemImage: "rectangle.split.2x1",
-                title: "Two-up scans get auto-split",
-                detail: "When the queue detects facing pages on one PDF page, it'll prompt to split before OCR."
+                systemImage: "book",
+                title: "Read and take notes",
+                detail: "Double-click a book to read it. Your highlights and notes from all books are together in Notes and Highlights (\u{2318}6)."
             )
             bullet(
-                systemImage: "globe",
-                title: "Language auto-detect",
-                detail: "The queue samples each PDF and picks the right language for OCR — overrides the picker when confident."
+                systemImage: "magnifyingglass",
+                title: "Search and ask",
+                detail: "Search inside all your books (\u{21E7}\u{2318}L), or chat about one of them or all of them."
             )
             bullet(
-                systemImage: "doc.richtext",
-                title: "Output lands next to the source",
-                detail: "book.pdf → book.epub. Open in any EPUB reader (Books, Calibre, Thorium); also opens in Humanist's own editor for review."
+                systemImage: "pencil.and.outline",
+                title: "Write",
+                detail: "Plan and write essays and books in the Writing window (\u{2318}7), with your sources beside the text."
+            )
+            bullet(
+                systemImage: "doc.text.viewfinder",
+                title: "Convert many books at once",
+                detail: "The converter (\u{2318}1) has the options for scans, languages and output files."
             )
         }
     }

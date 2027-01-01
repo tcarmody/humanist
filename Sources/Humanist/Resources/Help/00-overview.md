@@ -1,6 +1,6 @@
 # Welcome to Humanist
 
-Humanist turns PDFs and other documents into well-formatted EPUBs you can read, edit, search, and chat with. It runs entirely on your Mac by default; the cloud is used only if you turn it on.
+Humanist is a library for your books and papers. Read, annotate, search and chat with them, write with them beside you, and turn PDFs and other documents into well-formatted EPUBs. It runs entirely on your Mac by default; the cloud is used only if you turn it on.
 
 This help is structured around the surfaces you'll use most:
 
@@ -10,12 +10,16 @@ This help is structured around the surfaces you'll use most:
 - **Library** — your catalog, collections, multi-Mac sync
 - **CLI** — `humanist-cli` for scripting
 
+## What opens at the start
+
+Humanist opens the windows that were open when you quit: your books, your writing project, the Library. If none were, it opens the Library. A book you open from Finder comes up alone. The converter opens when you ask for it (⌘1).
+
 ## First-launch checklist
 
 1. **Choose a Books folder.** Settings → Conversion → Output folder. Everything imported or converted lands here.
-2. **Optional: install Surya 2.5.** Worth it for scans with columns or tables. Pick it in the launcher's OCR Engine menu and Humanist shows how to install it.
+2. **Optional: install Surya 2.5.** Worth it for scans with columns or tables. Pick it in the OCR Engine menu of the converter (⌘1) and Humanist shows how to install it.
 3. **Optional: enable Cloud.** Settings → AI → Mode → Cloud, then add an Anthropic or Google key in Settings → API Keys.
-4. **Drop a PDF or EPUB on the launcher.** A PDF runs through the conversion pipeline; an EPUB is imported into the library.
+4. **Drop a PDF or EPUB on the Library window.** Humanist asks whether to convert a PDF or keep it as it is; an EPUB is added to the library.
 
 ## What gets stored where
 
