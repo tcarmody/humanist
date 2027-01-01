@@ -135,17 +135,19 @@ struct SavedField: View {
     let label: String
     let text: String
     var isLong = false
+    let isFocusedAtFirst: Bool
     let onSave: (String) -> Void
     @State private var draft: String
     @FocusState private var isFocused: Bool
 
     init(
-        _ label: String, text: String, isLong: Bool = false,
+        _ label: String, text: String, isLong: Bool = false, isFocused: Bool = false,
         onSave: @escaping (String) -> Void
     ) {
         self.label = label
         self.text = text
         self.isLong = isLong
+        isFocusedAtFirst = isFocused
         self.onSave = onSave
         _draft = State(initialValue: text)
     }
@@ -156,6 +158,7 @@ struct SavedField: View {
             .textFieldStyle(.roundedBorder)
             .lineLimit(isLong ? 4...20 : 1...1)
             .focused($isFocused)
+            .onAppear { if isFocusedAtFirst { isFocused = true } }
             .onSubmit(save)
             .task(id: draft) {
                 do { try await Task.sleep(for: .milliseconds(600)) } catch { return }
