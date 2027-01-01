@@ -100,7 +100,9 @@ public enum DraftXHTML {
 
     static func escaped(_ text: String) -> String {
         // XML has no way to write most control characters.
-        String(text.unicodeScalars.filter { $0.value >= 32 || $0 == "\n" || $0 == "\t" })
+        String(text.unicodeScalars.filter {
+            ($0.value >= 32 || $0 == "\n" || $0 == "\t") && $0.value != 0xFFFE && $0.value != 0xFFFF
+        })
         .replacingOccurrences(of: "&", with: "&amp;")
         .replacingOccurrences(of: "<", with: "&lt;")
         .replacingOccurrences(of: ">", with: "&gt;")

@@ -1,0 +1,68 @@
+:root {
+  color-scheme: light dark;
+  --font: ui-serif, "New York", Georgia, serif;
+  --size: 17px;
+  --ink: light-dark(#1d1d1f, #e8e8ea);
+  --quiet: light-dark(#6e6e73, #98989d);
+  --faint: light-dark(#a1a1a6, #6c6c70);
+  --line: light-dark(#d2d2d7, #424245);
+  --paper: light-dark(#ffffff, #1e1e1e);
+  --raised: light-dark(#ffffff, #2a2a2c);
+  --accent: AccentColor;
+}
+* { box-sizing: border-box }
+html { background: var(--paper); scrollbar-gutter: stable }
+body {
+  margin: 0; color: var(--ink); font: var(--size)/1.6 var(--font);
+  -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
+}
+#page { max-width: 38em; margin: 0 auto; padding: 40px 32px 50vh; counter-reset: note }
+.ProseMirror { outline: none; white-space: pre-wrap; word-wrap: break-word; position: relative }
+.ProseMirror p { margin: 0 0 .8em }
+section { margin-bottom: 2.4em }
+h1.title, h2 { font-family: -apple-system, system-ui, sans-serif; line-height: 1.25; text-wrap: balance }
+h1.title { font-size: 1.15em; font-weight: 650; margin: 0 0 .7em; scroll-margin-top: 24px }
+section[data-depth="0"] > h1.title { font-size: 1.65em }
+section[data-depth="1"] > h1.title { font-size: 1.3em }
+h2 { font-size: 1em; font-weight: 650; margin: 1.4em 0 .5em }
+.ProseMirror p.quotation { margin-inline: 2em }
+.ProseMirror p.item { margin-bottom: .35em; margin-inline-start: calc(1.6em + var(--level) * 1.6em); position: relative }
+p.item::before { position: absolute; right: 100%; margin-right: .5em; white-space: nowrap; color: var(--quiet) }
+p.bullet::before { content: "•" }
+p.numbered { counter-increment: n0 }
+:not(.numbered) + p.numbered, p.numbered:first-child { counter-reset: n0 n1 n2 n3 n4 n5 }
+p.numbered::before { content: counter(n0) "." }
+p.numbered[data-level="0"] { counter-set: n1 0 n2 0 n3 0 n4 0 }
+p.numbered[data-level="1"] { counter-set: n2 0 n3 0 n4 0; counter-increment: n1 }
+p.numbered[data-level="1"]::before { content: counter(n1, lower-alpha) "." }
+p.numbered[data-level="2"] { counter-set: n3 0 n4 0; counter-increment: n2 }
+p.numbered[data-level="2"]::before { content: counter(n2, lower-roman) "." }
+p.numbered[data-level="3"] { counter-increment: n3 }
+p.numbered[data-level="3"]::before { content: counter(n3) ")" }
+p.numbered[data-level="4"], p.numbered[data-level="5"] { counter-increment: n4 }
+p.numbered[data-level="4"]::before, p.numbered[data-level="5"]::before { content: counter(n4, lower-alpha) ")" }
+.small-caps { font-variant-caps: small-caps }
+sup, sub, .note { line-height: 0 }
+a[href] { color: inherit; text-decoration-color: var(--accent); text-underline-offset: .15em }
+.empty::before { content: attr(data-hint); color: var(--faint); float: left; height: 0; pointer-events: none; white-space: pre-wrap }
+p.empty { position: relative }
+p.empty.long { min-height: 4.8em }
+p.empty::before {
+  position: absolute; inset: 0 0 auto; float: none; height: auto; white-space: normal;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
+}
+.note {
+  counter-increment: note; cursor: pointer; vertical-align: super; font-size: .72em;
+  color: var(--accent); padding: 0 .15em; border-radius: 3px; user-select: none; -webkit-user-select: none;
+}
+.note::after { content: counter(note) }
+.note.open { background: var(--accent); color: AccentColorText }
+.found { background: light-dark(#fff3a8, #5d5212) }
+.found.now { background: #ffb340; color: #000 }
+#note {
+  position: absolute; display: none; width: min(26em, calc(100vw - 40px)); z-index: 2;
+  background: var(--raised); border: 1px solid var(--line); border-radius: 8px;
+  box-shadow: 0 6px 24px rgb(0 0 0 / .18); padding: 10px 12px; font-size: .88em; line-height: 1.45;
+}
+#note .ProseMirror { max-height: 14em; overflow-y: auto; min-height: 1.5em }
+.note-line { display: block; min-height: 1.45em }

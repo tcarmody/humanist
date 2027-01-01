@@ -18,6 +18,11 @@ public struct SectionText: Equatable, Sendable {
         other.saves.allSatisfy { mac, count in (saves[mac] ?? 0) >= count }
     }
 
+    /// The other Mac whose newest text isn't among these saves.
+    func unknownWriter(knowing known: [String: Int], besides mac: String) -> String? {
+        saves.filter { $0.key != mac && $0.value > known[$0.key] ?? 0 }.keys.min()
+    }
+
     /// The saves of both.
     static func union(_ a: [String: Int], _ b: [String: Int]) -> [String: Int] {
         a.merging(b, uniquingKeysWith: max)
@@ -34,6 +39,11 @@ public struct SectionText: Equatable, Sendable {
             blocks, title: title,
             head: "\n<meta name=\"\(Self.metaName)\" content=\"\(DraftXHTML.escaped(list))\"/>"
         ).utf8)
+    }
+
+    static func title(ofPage page: Data) -> String? {
+        DraftXHTML.document(page)?.rootElement()?.child("head")?.child("title")
+            .map { SpacedXML.text($0) }
     }
 
     init(page: Data) throws {

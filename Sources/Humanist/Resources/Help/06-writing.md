@@ -1,6 +1,6 @@
 # Writing Projects
 
-A writing project holds the outline of an essay or a book: its parts, chapters and sections, with a synopsis, a status and a word count for each. Open the window with *Window → Show Writing* (⌘7).
+A writing project holds an essay or a book: its outline of parts, chapters and sections, the text of each, and the sources gathered for it. Open the window with *Window → Show Writing* (⌘7).
 
 ## Start a project
 
@@ -20,9 +20,27 @@ You can also import a file into a project you have, or inside the selected secti
 - Drag a section to move it with everything inside it. It takes the level of the section it is dropped in front of. *Move* in the toolbar moves it up, down, inside the one above, or out (⌃⌘ and an arrow key).
 - Moving and deleting can be undone with ⌘Z.
 - The number beside a section counts its words and those of the sections inside it. Notes don't count. With a word target it shows both.
-- With no section selected, the right side shows the project: author, word target and progress.
+- The inspector on the right has the synopsis, status, word target and sources of the section you are writing in. *Project* shows the author, the target and the progress of the whole.
 
-Text can be read here but not yet edited. For now, write in Word or Google Docs and import it.
+## Write
+
+Select a section to write in it. It is shown with everything inside it, so a chapter is one continuous text, and *Whole Draft* at the top of the outline is the whole book. The titles in the text are those of the outline: change one in either place. An empty section shows its synopsis until you write.
+
+- The bar above the text has paragraph styles (⌥⌘0 to ⌥⌘4), **bold**, *italic*, underline and more, links (⌘K) and footnotes (⌥⌘F).
+- A footnote is written in a small box below its number. Escape returns to the text. Click a number to open its note again.
+- At the start of a paragraph, type `- ` for a list, `1. ` for a numbered one, `> ` for a quotation or `# ` for a subheading. Tab moves a list item in, ⇧Tab out.
+- Quotation marks, dashes (`--`) and ellipses are set as you type. Press Delete right after to have what you typed.
+- Text pasted from Word keeps its footnotes, and text from Google Docs its formatting.
+- Deleting text never deletes a section. Do that in the outline.
+- *Find* (⌘F) searches what is shown, with its titles and notes, and can replace.
+- *Focus* (⇧⌘F) hides everything but the text. Font and size are at the right of the bar and only for the screen.
+
+## Nothing gets lost
+
+Humanist saves as you type. It also keeps:
+
+- **Earlier versions** of a section, from before the first change of each day and before much is deleted. *Earlier Versions…* in the inspector shows what changed since and brings one back. There you can also keep the present text under a name, for example before sending it to someone.
+- **A daily copy** of each project, for the last 30 days you worked on it. Right-click the project and choose *Open Daily Copy*. It opens as a project of its own.
 
 ## Gather sources
 

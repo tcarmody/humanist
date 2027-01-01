@@ -132,7 +132,7 @@ public struct ProjectMaterial: Codable, Equatable, Sendable, Identifiable {
 /// things, or the same thing, always end up with the same project.
 public struct WritingProject: Codable, Equatable, Sendable, Identifiable {
 
-    public let id: UUID
+    public private(set) var id: UUID
     public var title: Stamped<String>
     public var author: Stamped<String>
     public var target: Stamped<Int?>
@@ -146,6 +146,13 @@ public struct WritingProject: Codable, Equatable, Sendable, Identifiable {
         self.author = Stamped(author, by: mac)
         target = Stamped(nil, by: mac)
         isDeleted = Stamped(false, by: mac)
+    }
+
+    /// The same project as another one. What is in it keeps its ids.
+    func copy() -> WritingProject {
+        var copy = self
+        copy.id = UUID()
+        return copy
     }
 
     private enum CodingKeys: String, CodingKey {

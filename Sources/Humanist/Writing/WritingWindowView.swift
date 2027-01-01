@@ -1,8 +1,8 @@
 import SwiftUI
 import Writing
 
-/// Writing projects: the list of them, the outline of one, and the details
-/// of a section.
+/// Writing projects: the list of them, the outline of one, the text to write
+/// in, and beside it what is known of the section or the project.
 struct WritingWindowView: View {
     static let windowID = "writing"
     static let title = "Writing"
@@ -15,11 +15,22 @@ struct WritingWindowView: View {
     @State private var exporting: ExportDraftSheet.Request?
     @State private var renaming: UUID?
     @State private var name = ""
-    /// The section whose title should get the keyboard.
-    @State private var isNew: UUID?
+    @State private var columns = NavigationSplitViewVisibility.all
+    @State private var isFinding = false
+    @State private var aside = Aside.section
+    @SceneStorage("writing.inspector") private var showsInspector = true
+    /// What was open before focus view.
+    @State private var beforeFocus: (NavigationSplitViewVisibility, Bool)?
     @Environment(\.undoManager) private var undo
 
+    private enum Aside { case section, project }
+
+    private var editor: DraftEditor { desk.editor }
     private var project: WritingProject? { desk.project(desk.openID) }
+    /// The row for the whole draft has the project's own id.
+    private var section: UUID? {
+        selected.flatMap { project?.items[$0]?.isDeleted.value == false ? $0 : nil }
+    }
 
     init(desk: WritingDesk = .shared, selected: UUID? = nil) {
         self.desk = desk
@@ -27,23 +38,34 @@ struct WritingWindowView: View {
     }
 
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columns) {
             projectList
                 .navigationSplitViewColumnWidth(min: 150, ideal: 190, max: 280)
         } content: {
             outline
-                .navigationSplitViewColumnWidth(min: 280, ideal: 420)
+                .navigationSplitViewColumnWidth(min: 220, ideal: 290)
         } detail: {
-            detail.frame(minWidth: 320)
+            detail
+                .frame(minWidth: 420)
+                .inspector(isPresented: $showsInspector) {
+                    inspector.inspectorColumnWidth(min: 240, ideal: 290, max: 420)
+                }
         }
-        .frame(minWidth: 820, minHeight: 460)
+        .frame(minWidth: 860, minHeight: 460)
         .navigationTitle(project?.title.value ?? Self.title)
         .navigationSubtitle(subtitle)
         .toolbar { toolbar }
         .background { moveKeys }
-        .onAppear { desk.open(desk.openID ?? UUID(uuidString: storedProject)) }
+        .onAppear {
+            desk.open(desk.openID ?? UUID(uuidString: storedProject))
+            if selected == nil { selected = desk.openID }
+        }
+        .onChange(of: selected) {
+            aside = section == nil ? .project : .section
+            editor.saveTitles()
+        }
         .sheet(item: $importing) { file in
-            ImportDraftSheet(desk: desk, file: file, project: project, section: selected) {
+            ImportDraftSheet(desk: desk, file: file, project: project, section: section) {
                 open($0)
             }
         }
@@ -82,7 +104,8 @@ struct WritingWindowView: View {
 
     private func open(_ id: UUID?) {
         guard id != desk.openID else { return }
-        selected = nil
+        editor.saveTitles()
+        selected = id
         collapsed = []
         storedProject = id?.uuidString ?? ""
         desk.open(id)
@@ -104,6 +127,7 @@ struct WritingWindowView: View {
                                 open(project.id)
                                 exporting = .init(project: project, section: nil)
                             }
+                            BackupMenu(desk: desk, project: project.id) { open($0) }
                             Divider()
                             Button("Delete", role: .destructive) { delete(project) }
                         }
@@ -167,6 +191,15 @@ struct WritingWindowView: View {
             } else {
                 let counts = counts(project)
                 List(selection: $selected) {
+                    HStack {
+                        Label("Whole Draft", systemImage: "doc.text")
+                        Spacer()
+                        Text(project.outline.reduce(0) { $0 + (counts[$1.id] ?? 0) }.formatted())
+                            .font(.caption)
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+                    .tag(project.id)
                     ForEach(rows) { row in
                         line(row, words: counts[row.id] ?? 0)
                             .tag(row.id)
@@ -177,7 +210,7 @@ struct WritingWindowView: View {
                         move { $0.move(rows[first].id, before: to, in: rows, by: desk.mac) }
                     }
                 }
-                .onDeleteCommand { if let selected { deleteSection(selected) } }
+                .onDeleteCommand { if let section { deleteSection(section) } }
             }
         } else {
             ContentUnavailableView(
@@ -270,11 +303,11 @@ struct WritingWindowView: View {
     /// but doesn't listen for.
     @ViewBuilder
     private var moveKeys: some View {
-        if let project, let selected {
+        if let project, let section {
             ForEach(Self.steps, id: \.name) { step in
-                Button("") { move { $0.move(selected, step.step, by: desk.mac) } }
+                Button("") { move { $0.move(section, step.step, by: desk.mac) } }
                     .keyboardShortcut(step.key, modifiers: [.command, .control])
-                    .disabled(!project.canMove(selected, step.step))
+                    .disabled(!project.canMove(section, step.step))
             }
             .opacity(0)
             .accessibilityHidden(true)
@@ -283,7 +316,7 @@ struct WritingWindowView: View {
 
     private func addSection(inside: Bool, at id: UUID? = nil) {
         guard let project else { return }
-        let id = id ?? selected
+        let id = id ?? section
         var new: UUID?
         desk.change(project.id) { project in
             guard let id else { new = project.add("", by: desk.mac); return }
@@ -297,7 +330,8 @@ struct WritingWindowView: View {
         }
         if inside, let id { collapsed.remove(id) }
         selected = new
-        isNew = new
+        // The title is empty, so it gets the keyboard.
+        if let new { editor.write(in: new) }
     }
 
     /// Change the order, and let it be undone.
@@ -308,7 +342,7 @@ struct WritingWindowView: View {
         let moved = after.items.values.filter { before.items[$0.id]?.place != $0.place }.map(\.id)
         guard !moved.isEmpty else { return }
         // An item moved inside a closed one would seem gone.
-        if let selected, let parent = after.parent(of: selected) { collapsed.remove(parent) }
+        if let section, let parent = after.parent(of: section) { collapsed.remove(parent) }
         let mac = desk.mac
         undo?.registerUndo(withTarget: desk) { desk in
             MainActor.assumeIsolated {
@@ -322,7 +356,7 @@ struct WritingWindowView: View {
         guard let project else { return }
         let ids = project.below(id), mac = desk.mac
         desk.change(project.id) { $0.delete(id, by: mac) }
-        if let selected, ids.contains(selected) { self.selected = nil }
+        if let selected, ids.contains(selected) { self.selected = project.id }
         undo?.registerUndo(withTarget: desk) { desk in
             MainActor.assumeIsolated {
                 desk.change(project.id) { $0.restore(ids, by: mac) }
@@ -335,13 +369,58 @@ struct WritingWindowView: View {
 
     @ViewBuilder
     private var detail: some View {
-        if let project, let selected, let item = project.items[selected], !item.isDeleted.value {
-            OutlineItemView(desk: desk, projectID: project.id, item: item, isNew: $isNew)
-                .id(item.id)
-        } else if let project {
-            ProjectDetailView(desk: desk, project: project).id(project.id)
+        if let project, !project.outline.isEmpty {
+            DraftPane(
+                desk: desk, editor: editor, project: project, part: section, isFinding: $isFinding
+            )
         } else {
             Color.clear
+        }
+    }
+
+    /// Beside the text: the section the cursor is in, or the project.
+    @ViewBuilder
+    private var inspector: some View {
+        if let project {
+            VStack(spacing: 0) {
+                Picker("Show", selection: $aside) {
+                    Text("Section").tag(Aside.section)
+                    Text("Project").tag(Aside.project)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .padding(10)
+                Divider()
+                if aside == .section, let id = inspected(in: project), let item = project.items[id] {
+                    OutlineItemView(desk: desk, projectID: project.id, item: item).id(id)
+                } else if aside == .section {
+                    ContentUnavailableView("No Section", systemImage: "list.bullet.indent")
+                } else {
+                    ProjectDetailView(desk: desk, project: project).id(project.id)
+                }
+            }
+        } else {
+            Color.clear
+        }
+    }
+
+    private func inspected(in project: WritingProject) -> UUID? {
+        if let at = editor.state.section, project.items[at]?.isDeleted.value == false,
+           section.map({ project.below($0).contains(at) }) ?? true { return at }
+        return section
+    }
+
+    private var isFocused: Bool { beforeFocus != nil }
+
+    private func toggleFocus() {
+        withAnimation {
+            if let before = beforeFocus {
+                (columns, showsInspector) = before
+                beforeFocus = nil
+            } else {
+                beforeFocus = (columns, showsInspector)
+                (columns, showsInspector) = (.detailOnly, false)
+            }
         }
     }
 
@@ -351,17 +430,17 @@ struct WritingWindowView: View {
             Menu {
                 Button("New Section After") { addSection(inside: false) }
                 Button("New Section Inside") { addSection(inside: true) }
-                    .disabled(selected == nil)
+                    .disabled(section == nil)
             } label: {
                 Label("New Section", systemImage: "plus")
             } primaryAction: { addSection(inside: false) }
                 .help("Add a part, chapter or section")
                 .disabled(project == nil)
             Menu {
-                if let project, let selected {
+                if let project, let section {
                     ForEach(Self.steps, id: \.name) { step in
-                        Button(step.name) { move { $0.move(selected, step.step, by: desk.mac) } }
-                            .disabled(!project.canMove(selected, step.step))
+                        Button(step.name) { move { $0.move(section, step.step, by: desk.mac) } }
+                            .disabled(!project.canMove(section, step.step))
                             .keyboardShortcut(step.key, modifiers: [.command, .control])
                     }
                 }
@@ -369,19 +448,50 @@ struct WritingWindowView: View {
                 Label("Move", systemImage: "arrow.up.arrow.down")
             }
             .help("Move the section")
-            .disabled(project == nil || selected == nil)
+            .disabled(project == nil || section == nil)
             Button { chooseFile() } label: {
                 Label("Import", systemImage: "square.and.arrow.down")
             }
             .help("Import a Word file")
             Button {
-                if let project { exporting = .init(project: project, section: selected) }
+                if let project { exporting = .init(project: project, section: section) }
             } label: {
                 Label("Export", systemImage: "square.and.arrow.up")
             }
             .help("Export as a Word file")
             .disabled(project == nil)
+            Button { toggleFocus() } label: {
+                Label("Focus", systemImage: isFocused
+                    ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+            }
+            .help(isFocused ? "Show the outline and the inspector again (⇧⌘F)" : "Show only the text (⇧⌘F)")
+            .keyboardShortcut("f", modifiers: [.command, .shift])
+            .disabled(project == nil)
+            Button { showsInspector.toggle() } label: {
+                Label("Inspector", systemImage: "sidebar.right")
+            }
+            .help("Show or hide synopsis, status and sources")
+            .disabled(project == nil)
         }
+    }
+}
+
+/// The daily copies of a project.
+private struct BackupMenu: View {
+    let desk: WritingDesk
+    let project: UUID
+    let onOpen: (UUID) -> Void
+
+    var body: some View {
+        let days = desk.store.backups(of: project)
+        Menu("Open Daily Copy") {
+            ForEach(days, id: \.self) { day in
+                Button(WritingDesk.name(ofDay: day)) {
+                    if let new = desk.openBackup(day, of: project) { onOpen(new) }
+                }
+            }
+        }
+        .disabled(days.isEmpty)
     }
 }
 

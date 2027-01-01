@@ -12,3 +12,4 @@ TestDocuments/
 
 # Intermediate icon-build output — regenerated from source by Scripts/build-icon.sh
 BundleAssets/AppIcon.iconset/
+node_modules/
