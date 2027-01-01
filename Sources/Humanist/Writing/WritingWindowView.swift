@@ -40,16 +40,24 @@ struct WritingWindowView: View {
     var body: some View {
         NavigationSplitView(columnVisibility: $columns) {
             projectList
-                .navigationSplitViewColumnWidth(min: 150, ideal: 190, max: 280)
-        } content: {
-            outline
-                .navigationSplitViewColumnWidth(min: 240, ideal: 300)
+                .navigationSplitViewColumnWidth(min: Self.listWidth, ideal: 190, max: 280)
         } detail: {
-            detail
-                .frame(minWidth: Self.textWidth)
-                .inspector(isPresented: $showsInspector) {
-                    inspector.inspectorColumnWidth(min: 250, ideal: 290, max: 420)
+            // The outline isn't a column of the window, because SwiftUI
+            // can't hide the middle one of three for focus view.
+            HSplitView {
+                if !isFocused {
+                    outline
+                        .listStyle(.inset)
+                        .frame(minWidth: Self.outlineWidth, idealWidth: 300, maxWidth: 460, maxHeight: .infinity)
                 }
+                detail
+                    .frame(minWidth: Self.textWidth, maxWidth: .infinity, maxHeight: .infinity)
+                    .layoutPriority(1)
+            }
+            // It doesn't get narrower with the window, so it has one width.
+            .inspector(isPresented: $showsInspector) {
+                inspector.inspectorColumnWidth(Self.inspectorWidth)
+            }
         }
         .frame(minWidth: narrowest, minHeight: 460)
         .navigationTitle(project?.title.value ?? Self.title)
@@ -87,16 +95,17 @@ struct WritingWindowView: View {
         }
     }
 
+    private static let listWidth: CGFloat = 150
+    private static let outlineWidth: CGFloat = 240
     private static let textWidth: CGFloat = 420
+    private static let inspectorWidth: CGFloat = 290
 
     /// Room for what is open, which would be cut off otherwise.
     private var narrowest: CGFloat {
-        let lists: CGFloat = switch columns {
-        case .detailOnly: 0
-        case .doubleColumn: 240
-        default: 150 + 240
-        }
-        return lists + Self.textWidth + (showsInspector ? 250 : 0) + 10
+        Self.textWidth + 20
+            + (columns == .detailOnly ? 0 : Self.listWidth)
+            + (isFocused ? 0 : Self.outlineWidth)
+            + (showsInspector ? Self.inspectorWidth : 0)
     }
 
     private var subtitle: String {
@@ -169,10 +178,8 @@ struct WritingWindowView: View {
     private func delete(_ project: WritingProject) {
         if desk.openID == project.id { open(nil) }
         desk.setDeleted(true, project.id)
-        undo?.registerUndo(withTarget: desk) { desk in
-            MainActor.assumeIsolated { desk.setDeleted(false, project.id) }
-        }
-        undo?.setActionName("Delete Project")
+        let id = project.id
+        desk.register("Delete Project", in: undo) { $0.setDeleted(false, id) } again: { $0.setDeleted(true, id) }
     }
 
     private func chooseFile() {
@@ -357,12 +364,11 @@ struct WritingWindowView: View {
         // An item moved inside a closed one would seem gone.
         if let section, let parent = after.parent(of: section) { collapsed.remove(parent) }
         let mac = desk.mac
-        undo?.registerUndo(withTarget: desk) { desk in
-            MainActor.assumeIsolated {
-                desk.change(before.id) { $0.putBack(moved, as: before, by: mac) }
-            }
+        desk.register("Move Section", in: undo) { desk in
+            desk.change(before.id) { $0.putBack(moved, as: before, by: mac) }
+        } again: { desk in
+            desk.change(before.id) { $0.putBack(moved, as: after, by: mac) }
         }
-        undo?.setActionName("Move Section")
     }
 
     private func deleteSection(_ id: UUID) {
@@ -370,12 +376,12 @@ struct WritingWindowView: View {
         let ids = project.below(id), mac = desk.mac
         desk.change(project.id) { $0.delete(id, by: mac) }
         if let selected, ids.contains(selected) { self.selected = project.id }
-        undo?.registerUndo(withTarget: desk) { desk in
-            MainActor.assumeIsolated {
-                desk.change(project.id) { $0.restore(ids, by: mac) }
-            }
+        let projectID = project.id
+        desk.register("Delete Section", in: undo) { desk in
+            desk.change(projectID) { $0.restore(ids, by: mac) }
+        } again: { desk in
+            desk.change(projectID) { $0.delete(id, by: mac) }
         }
-        undo?.setActionName("Delete Section")
     }
 
     // MARK: - Details

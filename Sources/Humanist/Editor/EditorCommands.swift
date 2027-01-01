@@ -241,7 +241,8 @@ private struct ToolsMenuValidationCommands: View {
     var body: some View {
         RouterButton(
             "Validate EPUB…", shortcut: "v",
-            modifiers: [.command, .shift, .option]
+            // ⌥⇧⌘V is Paste and Match Style, as in other apps.
+            modifiers: [.command, .control]
         ) { $0.validateEPUB() }
         RouterButton("Customize Style…") { $0.showStyleSheet() }
     }

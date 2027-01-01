@@ -142,6 +142,32 @@ final class DraftEditorTests: XCTestCase {
         XCTAssertEqual(desk.versions(of: one).map(\.blocks), [new, old])
     }
 
+    func test_outlineChangesAreUndoneAndRedone() {
+        let desk = makeDesk()
+        var project = WritingProject(title: "Book", by: desk.mac)
+        let one = project.add("One", by: desk.mac)
+        desk.add(project)
+        let id = project.id, mac = desk.mac, undo = UndoManager()
+        undo.groupsByEvent = false
+        func isThere() -> Bool { desk.project(id)?.items[one]?.isDeleted.value == false }
+        undo.beginUndoGrouping()
+        desk.change(id) { $0.delete(one, by: mac) }
+        desk.register("Delete Section", in: undo) { desk in
+            desk.change(id) { $0.restore([one], by: mac) }
+        } again: { desk in
+            desk.change(id) { $0.delete(one, by: mac) }
+        }
+        undo.endUndoGrouping()
+        XCTAssertFalse(isThere())
+        for _ in 0..<2 {
+            undo.undo()
+            XCTAssertTrue(isThere())
+            XCTAssertEqual(undo.redoActionName, "Delete Section")
+            undo.redo()
+            XCTAssertFalse(isThere())
+        }
+    }
+
     /// The page tells of a change a moment later, and the files get it a
     /// second after that.
     func test_quittingSavesTheLastWords() async throws {
