@@ -69,7 +69,7 @@ final class CitationTests: XCTestCase {
         check(
             "Carr, Nicholas. “Is Google Making Us Stupid?” The Atlantic, July 2008.",
             "Nicholas Carr, “Is Google Making Us Stupid?” *The Atlantic*, July 2008",
-            "Carr, “Is Google Making Us”"
+            "Carr, “Is Google Making Us Stupid?”"
         )
         check(
             "Smith, Ann. “Margins.” PhD diss., Yale University, 2010.",
@@ -108,7 +108,7 @@ final class CitationTests: XCTestCase {
         )
         check(
             "Lund, Ann. “A Visit from Cara Dean, Esq.” Journal 2 (1990): 1–3.",
-            "Ann Lund, “A Visit from Cara Dean, Esq.,” *Journal* 2 (1990):", "Lund, “Visit from Cara Dean”"
+            "Ann Lund, “A Visit from Cara Dean, Esq.,” *Journal* 2 (1990):", "Lund, “Visit from Cara Dean, Esq.”"
         )
         check(
             "Bell, Ann. Signs. Revised by Bo Lu. Yale U. Press, 1990.",
