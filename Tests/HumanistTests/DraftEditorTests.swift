@@ -213,13 +213,16 @@ final class DraftEditorTests: XCTestCase {
         editor.paste(from: board, isPlain: false)
         let both = pasted[0].spans + [DraftSpan("Rich "), DraftSpan("bold", .bold)]
         try await wait("pasting") { desk.texts[one]?.blocks.map(\.spans) == [both] }
-        // Paste and Match Style. After bold text, the words are bold too.
-        editor.perform("undo")
-        try await wait("undo") { desk.texts[one]?.blocks == pasted }
-        board.setString("Rich bold", forType: .string)
+        // Paste and Match Style: an italic word is bold like the one before.
+        board.clearContents()
+        let italic = NSAttributedString(
+            string: "est", attributes: [.font: NSFontManager.shared.convert(.systemFont(ofSize: 12), toHaveTrait: .italicFontMask)]
+        )
+        board.setData(italic.rtf(from: NSRange(location: 0, length: 3), documentAttributes: [:]), forType: .rtf)
+        board.setString("est", forType: .string)
         editor.paste(from: board, isPlain: true)
         try await wait("pasting") {
-            desk.texts[one]?.blocks.map(\.spans) == [pasted[0].spans + [DraftSpan("Rich bold")]]
+            desk.texts[one]?.blocks.map(\.spans) == [both.dropLast() + [DraftSpan("boldest", .bold)]]
         }
     }
 
