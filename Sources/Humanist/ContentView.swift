@@ -14,23 +14,11 @@ struct ContentView: View {
     @EnvironmentObject private var queue: QueueViewModel
     @Environment(JobStore.self) private var store
     @EnvironmentObject private var runner: JobRunner
-    @EnvironmentObject private var library: LibraryStore
     @State private var isTargeted = false
-    @State private var showingWelcome = false
     @State private var showingSurya2Setup = false
     @State private var showingTesseractSetup = false
-    @StateObject private var twoUpProcessor = TwoUpProcessor()
+    @EnvironmentObject private var desk: ConversionDesk
 
-    /// Background scanner for the configured `<outputRoot>/Input/`
-    /// folder. Started when the `autoScanInputFolder` Settings
-    /// toggle is on; stopped when off. Idle by default — no
-    /// filesystem watcher running, no overhead for users who don't
-    /// opt in.
-    @StateObject private var inputScanner = InputFolderScanner()
-    @AppStorage(ConversionSettingsKeys.autoScanInputFolder)
-    private var autoScanInputFolder: Bool = false
-    @AppStorage(ConversionSettingsKeys.outputFolderPath)
-    private var outputFolderPath: String = ""
     /// History disclosure state. Defaults collapsed so a long
     /// bulk run doesn't push the active queue off-screen; users
     /// expand it to inspect past conversions or retry failures.
@@ -39,12 +27,6 @@ struct ContentView: View {
     /// app launches.
     @State private var historyExpanded: Bool = false
     @Environment(\.openWindow) private var openWindow
-    /// First-run flag. When false, `onAppear` flips
-    /// `showingWelcome` true so the welcome sheet presents
-    /// automatically. The sheet flips this true on dismiss
-    /// (regardless of whether the user clicked "Got it" or "Open
-    /// Settings"), so subsequent launches skip it.
-    @AppStorage(WelcomeSheet.welcomeShownKey) private var welcomeShown: Bool = false
     /// Per-user preference for whether the Advanced options
     /// (Force OCR pages, Output suffix) are expanded. Defaults
     /// collapsed so the launcher's default view stays uncluttered.
@@ -95,24 +77,7 @@ struct ContentView: View {
         .dropDestination(for: URL.self) { urls, _ in
             handleDrop(urls)
         } isTargeted: { isTargeted = $0 }
-        // File > Open menu deliveries that target a PDF go through here
-        // since the menu can't reach our viewmodel directly.
-        .onReceive(NotificationCenter.default.publisher(for: .humanistConvertPDF)) { note in
-            guard let url = note.userInfo?["url"] as? URL else { return }
-            handlePDFDrops([url])
-        }
-        // Two-up detection / split progress + decision UI. Bound to
-        // processor.phase != .idle so the sheet auto-dismisses when
-        // the processor returns to idle (success, cancel, or error).
-        .sheet(isPresented: Binding(
-            get: { twoUpProcessor.phase != .idle },
-            set: { _ in }
-        )) {
-            TwoUpProgressSheet(processor: twoUpProcessor)
-        }
-        .sheet(isPresented: $showingWelcome) {
-            WelcomeSheet(isPresented: $showingWelcome)
-        }
+        .modifier(TwoUpSheet(host: .converter, desk: desk))
         .sheet(isPresented: $showingSurya2Setup) {
             Surya2SetupSheet(isPresented: $showingSurya2Setup) {
                 ocrEngineBinding.wrappedValue = .surya2
@@ -122,57 +87,12 @@ struct ContentView: View {
             TesseractSetupSheet(isPresented: $showingTesseractSetup)
         }
         .onAppear {
-            if !welcomeShown { showingWelcome = true }
-            refreshInputScannerLifecycle()
+            desk.converters += 1
             // Re-read keychain so a key just pasted in Settings →
             // AI appears in the OCR Engine picker without a relaunch.
             queue.refreshAPIKeyAvailability()
         }
-        // Track the auto-scan toggle and the output-folder picker
-        // both — flipping the toggle starts/stops the watcher, and
-        // changing the output folder out from under an active
-        // watcher needs a restart so it points at the new
-        // `<root>/Input/`.
-        .onChange(of: autoScanInputFolder) { _, _ in
-            refreshInputScannerLifecycle()
-        }
-        .onChange(of: outputFolderPath) { _, _ in
-            refreshInputScannerLifecycle()
-        }
-        // Help menu's "Show Welcome…" posts this notification so a
-        // user who dismissed the first-run sheet can re-open it
-        // without resetting the flag manually.
-        .onReceive(NotificationCenter.default.publisher(
-            for: .humanistShowWelcome
-        )) { _ in
-            showingWelcome = true
-        }
-        // Tools → Compare EPUBs… stashes the diff on
-        // `EPUBDiffPresenter.shared` then posts this; we open the
-        // single-instance "epub-diff" Window scene here. Keeping
-        // the openWindow in this view (rather than the menu
-        // command) is the only place a SwiftUI menu callback can
-        // reach an `@Environment(\.openWindow)` reference.
-        .onReceive(NotificationCenter.default.publisher(
-            for: .humanistShowEPUBDiff
-        )) { _ in
-            openWindow(id: "epub-diff")
-        }
-    }
-
-    /// Start or stop the Input-folder scanner to match current
-    /// Settings. The scanner is idempotent on
-    /// `start(queue:library:)`, so calling this from multiple
-    /// `onAppear` / `onChange` paths is safe. The library is
-    /// threaded through so the scanner can consult catalog source
-    /// hashes (dedupe + rejection) before enqueuing.
-    private func refreshInputScannerLifecycle() {
-        let shouldRun = autoScanInputFolder && !outputFolderPath.isEmpty
-        if shouldRun {
-            inputScanner.start(queue: queue, library: library)
-        } else {
-            inputScanner.stop()
-        }
+        .onDisappear { desk.converters -= 1 }
     }
 
     /// Route dropped URLs: EPUBs open immediately; PDFs go through
@@ -212,21 +132,10 @@ struct ContentView: View {
             }
         }
         if !pdfBatch.isEmpty {
-            handlePDFDrops(pdfBatch)
+            desk.convert(pdfBatch, in: .converter)
             return true
         }
         return handledImmediately
-    }
-
-    /// Run the async two-up pipeline for a batch of PDF URLs and
-    /// queue whatever resolves. Cancelled/empty results no-op.
-    private func handlePDFDrops(_ pdfs: [URL]) {
-        Task {
-            let resolved = await twoUpProcessor.process(pdfs)
-            for url in resolved {
-                queue.addPDF(url)
-            }
-        }
     }
 
     // MARK: - Toolbar (U-HIG-Launcher-Toolbar β)

@@ -332,7 +332,7 @@ private struct SideBySideRowView: View {
 
 /// Singleton holding the most-recent EPUB diff. Tools → Compare
 /// EPUBs… runs the diff, stashes it here, then posts
-/// `humanistShowEPUBDiff` so the launcher opens the window.
+/// `humanistShowEPUBDiff` so `ConversionDesk` opens the window.
 @MainActor
 final class EPUBDiffPresenter: ObservableObject {
     static let shared = EPUBDiffPresenter()

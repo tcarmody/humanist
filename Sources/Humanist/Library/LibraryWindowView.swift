@@ -186,6 +186,7 @@ struct LibraryWindowView: View {
     @State private var importer = EPUBImporter()
     @State private var showImportProgress = false
     @State private var importError: String?
+    @State private var isDropTarget = false
 
     /// New-collection prompt state. Holds the staged name + the
     /// optional pending member set ("New Collection from
@@ -769,16 +770,7 @@ struct LibraryWindowView: View {
         .onChange(of: selection) { _, _ in
             updateLibraryRemoveBinding()
         }
-        // R-EPUB-Import: drag-drop entry point. Accepts individual
-        // `.epub` files and folders (walked recursively). The
-        // `EPUBImporter.expandSources` helper handles both shapes
-        // so the user can drop a single book, a flat batch, or a
-        // nested archive of folders — same code path through to
-        // the progress sheet.
-        .dropDestination(for: URL.self) { urls, _ in
-            runImport(picked: urls)
-            return true
-        }
+        .modifier(LibraryDropTarget(isTargeted: $isDropTarget) { runImport(picked: $0) })
         .sheet(isPresented: $showBulkEdit) {
             BulkEditSheet(
                 targets: selectedEPUBs,
@@ -2651,20 +2643,30 @@ struct LibraryWindowView: View {
 
     // MARK: - empty state
 
-    @ViewBuilder
     private var emptyState: some View {
-        VStack(spacing: 8) {
-            Image(systemName: "books.vertical")
-                .font(.system(size: 36))
+        VStack(spacing: 14) {
+            Image(systemName: isDropTarget ? "arrow.down.doc" : "books.vertical")
+                .font(.system(size: 56, weight: .light))
+                .foregroundStyle(isDropTarget ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                .frame(height: 64)
+            Text("Drop a PDF or EPUB here")
+                .font(.largeTitle)
+            Text("Word files, web pages and plain text work too. They become EPUBs.")
                 .foregroundStyle(.secondary)
-            Text("No books in your library yet")
-                .font(.headline)
-            Text("Drop EPUBs or PDFs here, or convert a book.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
+            Button("Add Books\u{2026}") { startImport() }
+                .controlSize(.large)
+                .padding(.top, 6)
         }
+        .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(40)
+        .background {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(
+                    isDropTarget ? AnyShapeStyle(.tint) : AnyShapeStyle(.quaternary),
+                    style: StrokeStyle(lineWidth: 2, dash: [8, 6])
+                )
+        }
+        .padding(28)
     }
 
     /// Empty state shown when the library has rows but the current
