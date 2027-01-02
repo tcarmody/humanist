@@ -211,7 +211,7 @@ public struct EditionMatcher: Sendable {
                     }
                 }
             }
-            for point in fixed { cells.append(Cell(left: Int32(point.left), right: Int32(point.right), gain: 1000)) }
+            for point in fixed { cells.append(Cell(left: Int32(point.left), right: Int32(point.right), gain: 100_000)) }
             return best(cells)
         }
 
@@ -264,15 +264,33 @@ public struct EditionMatcher: Sendable {
                 ours[cell.left] = max(ours[cell.left] ?? 0, cell.gain)
                 theirs[cell.right] = max(theirs[cell.right] ?? 0, cell.gain)
             }
+            let strong = chain.filter { $0.gain >= 0.4 * min(ours[$0.left]!, theirs[$0.right]!) }
+            let once = inOnePlace(strong, shared: \.left, place: \.right)
+            return inOnePlace(once, shared: \.right, place: \.left)
+        }
+
+        /// A paragraph may be divided over several, but not over places far
+        /// apart: of those, the one that shares the most is kept whole.
+        private func inOnePlace(
+            _ chain: [Cell], shared: KeyPath<Cell, Int32>, place: KeyPath<Cell, Int32>
+        ) -> [Cell] {
             var out: [Cell] = []
-            for cell in chain where cell.gain >= 0.4 * min(ours[cell.left]!, theirs[cell.right]!) {
-                // A paragraph isn't divided over places far apart.
-                if let last = out.last, last.left == cell.left && cell.right - last.right > 4
-                    || last.right == cell.right && cell.left - last.left > 4 {
-                    if last.gain >= cell.gain { continue }
-                    out.removeLast()
+            var at = 0
+            while at < chain.count {
+                let paragraph = chain[at][keyPath: shared]
+                var kept: Range<Int>?, most: Float = 0
+                while at < chain.count, chain[at][keyPath: shared] == paragraph {
+                    let start = at
+                    var gain = chain[at].gain
+                    at += 1
+                    while at < chain.count, chain[at][keyPath: shared] == paragraph,
+                          chain[at][keyPath: place] - chain[at - 1][keyPath: place] <= 4 {
+                        gain += chain[at].gain
+                        at += 1
+                    }
+                    if kept == nil || gain > most { (kept, most) = (start..<at, gain) }
                 }
-                out.append(cell)
+                out += chain[kept!]
             }
             return out
         }
