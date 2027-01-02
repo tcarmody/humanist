@@ -87,7 +87,7 @@ In a book, what is at the top of the outline is a chapter, and the chapters are 
 - **Without a Number** is for an introduction or a conclusion.
 - **Page without a Title** is for a dedication or an epigraph. It gets a page of its own before the contents.
 
-An exported book has a title page with your name, a list of contents, and every chapter on a new page with its notes counted from 1. In Word the pages are numbered, and Word keeps count of the chapters, so the numbers stay right if you move one there. Word asks to update the fields when it opens the file: answer *Yes*, and it fills in the page numbers of the contents. If you import the file again, the contents are left out.
+An exported book has a title page with your name, a list of contents, and every chapter on a new page with its notes counted from 1. In Word the pages are numbered, and Word keeps count of the chapters, so the numbers stay right if you move one there. If Word asks to update the fields when it opens the file, answer *Yes*, and it fills in the page numbers of the contents. If you import the file again, the contents are left out.
 
 ## Export
 

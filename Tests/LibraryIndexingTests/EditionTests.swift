@@ -42,6 +42,30 @@ final class EditionTests: XCTestCase {
         }
     }
 
+    /// A variorum has the same chapter several times: one copy is followed.
+    func test_staysInOneCopyOfARepeatedText() {
+        let front = (0..<30).map { "opening\($0) prelude\($0) overture\($0) threshold\($0)" }
+        let chapter = (0..<4).map { part in (0..<40).map { "word\(part)x\($0)" }.joined(separator: " ") }
+        let notes = (0..<30).map { "remark\($0) collation\($0) apparatus\($0)" }
+        let first = front + chapter
+        let pairs = EditionMatcher.match(first, front + chapter + notes + chapter + notes + chapter).filter(\.isPair)
+        XCTAssertEqual(pairs.map(\.left), first.indices.map { $0..<($0 + 1) })
+        XCTAssertEqual(pairs.map(\.right), pairs.map(\.left))
+    }
+
+    /// What only one of the books has isn't matched to a few like words.
+    func test_otherTextsAreNoMatch() {
+        func passage(_ name: String, _ number: Int) -> String {
+            (0..<5).map { "\(name)\($0)n\(number)" }.joined(separator: " ")
+        }
+        let common = (0..<100).map { passage("s", $0) }
+        let rows = EditionMatcher.match(
+            common + (0..<100).map { passage("l", $0) + " odd\($0)" },
+            common + (0..<100).map { passage("r", $0) + " odd\($0 * 37 % 100)" }
+        )
+        XCTAssertEqual(rows.filter { $0.isPair && $0.isSure }.map(\.left), common.indices.map { $0..<($0 + 1) })
+    }
+
     func test_keepsWhatTheUserMatched() {
         let rows = EditionMatcher.match(first, first, points: [.init(left: 1, right: 3)])
         XCTAssertTrue(rows.contains { $0.left.contains(1) && $0.right.contains(3) })

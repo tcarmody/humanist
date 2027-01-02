@@ -119,7 +119,7 @@ enum EditionsPage {
       if (!p || !getSelection().isCollapsed) return;
       send({ kind: 'click', side: p.id[0], at: +p.id.slice(1), top: p.getBoundingClientRect().top });
     });
-    let waiting = 0;
+    let waiting = 0, place;
     addEventListener('scroll', () => {
       if (waiting) return;
       waiting = setTimeout(() => {
@@ -127,10 +127,15 @@ enum EditionsPage {
         for (const [side, x] of [['l', innerWidth / 4], ['r', innerWidth * 3 / 4]]) {
           for (const y of [30, 70, 130, 220]) {
             const p = document.elementFromPoint(x, y)?.closest('p[id]');
-            if (p) { send({ kind: 'top', side, at: +p.id.slice(1) }); break; }
+            if (!p) continue;
+            if (side == 'l' || place?.at != scrollY) place = { id: p.id, top: p.getBoundingClientRect().top, at: scrollY };
+            send({ kind: 'top', side, at: +p.id.slice(1) });
+            break;
           }
         }
       }, 150);
     }, { passive: true });
+    // Another text size or window width keeps the passage in its place.
+    addEventListener('resize', () => { if (place) editions.show(place.id, place.top); });
     """
 }
