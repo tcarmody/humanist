@@ -82,124 +82,36 @@ public actor OllamaClient {
         }
     }
 
-    /// Streaming chat. Yields incremental `content` deltas as
-    /// Ollama emits them. Stream terminates after the daemon
-    /// signals `done: true`. Cancellation propagates: cancelling
-    /// the consuming Task terminates the URLSession bytes pull.
-    ///
-    /// Wire format is NDJSON — one JSON object per line; each
-    /// carries `{message: {content: "…"}, done: false}` for
-    /// deltas and `{done: true, …}` for the terminal frame.
-    /// Lines arrive incrementally so we can't decode the body
-    /// in one shot.
+    /// Streaming chat without tools. Yields the answer's text as it
+    /// arrives. Cancelling the consuming Task ends the request.
     public nonisolated func chatStream(
         model: String,
         system: String,
         history: [ChatHistoryMessage] = [],
-        userMessage: String
+        userMessage: String,
+        think: ChatThinking? = nil
     ) -> AsyncThrowingStream<String, Error> {
-        AsyncThrowingStream { continuation in
+        let messages = [.system(system)] + history.map { message -> AgenticMessage in
+            switch message.role {
+            case .user: .user(message.content)
+            case .assistant: .assistant(text: message.content, toolCalls: [])
+            }
+        } + [.user(userMessage)]
+        let events = chatAgenticStream(
+            model: model, messages: messages, tools: [], think: think
+        )
+        return AsyncThrowingStream { continuation in
             let task = Task {
-                await self.runChatStream(
-                    model: model,
-                    system: system,
-                    history: history,
-                    userMessage: userMessage,
-                    continuation: continuation
-                )
+                do {
+                    for try await event in events {
+                        if case .textDelta(let text) = event { continuation.yield(text) }
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
             }
             continuation.onTermination = { _ in task.cancel() }
-        }
-    }
-
-    private func runChatStream(
-        model: String,
-        system: String,
-        history: [ChatHistoryMessage],
-        userMessage: String,
-        continuation: AsyncThrowingStream<String, Error>.Continuation
-    ) async {
-        var messages: [Message] = [Message(role: "system", content: system)]
-        for m in history {
-            messages.append(Message(role: m.role.rawValue, content: m.content))
-        }
-        messages.append(Message(role: "user", content: userMessage))
-        let body = ChatRequestBody(
-            model: model,
-            messages: messages,
-            stream: true,
-            options: Options(characters: messages.reduce(0) { $0 + $1.content.count })
-        )
-        let request: URLRequest
-        do {
-            request = try buildRequest(path: "/api/chat", body: body)
-        } catch {
-            continuation.finish(throwing: error)
-            return
-        }
-        let bytes: URLSession.AsyncBytes
-        let response: URLResponse
-        do {
-            (bytes, response) = try await URLSession.shared.bytes(for: request)
-        } catch let urlError as URLError where urlError.code == .cannotConnectToHost
-                                             || urlError.code == .networkConnectionLost {
-            continuation.finish(throwing: OllamaError.daemonNotReachable)
-            return
-        } catch {
-            continuation.finish(throwing: OllamaError.network(error))
-            return
-        }
-        guard let http = response as? HTTPURLResponse else {
-            continuation.finish(throwing: OllamaError.decode("non-HTTP response"))
-            return
-        }
-        guard (200..<300).contains(http.statusCode) else {
-            // Drain the body to surface the error message — same
-            // posture as sendOnce for the non-streaming path.
-            var collected = Data()
-            do {
-                for try await byte in bytes { collected.append(byte) }
-            } catch { /* ignore — main error is the status code */ }
-            let bodyString = String(data: collected, encoding: .utf8) ?? ""
-            if http.statusCode == 404, bodyString.contains("not found") {
-                continuation.finish(throwing: OllamaError.modelNotPulled(name: model))
-            } else {
-                continuation.finish(throwing: OllamaError.serverError(
-                    status: http.statusCode,
-                    message: bodyString.isEmpty ? nil : bodyString
-                ))
-            }
-            return
-        }
-        // NDJSON pull. URLSession.AsyncBytes.lines gives us
-        // one NDJSON object per line; decode each and yield the
-        // content delta. Empty content (a heartbeat frame from
-        // the daemon, or the terminal `done: true` envelope
-        // with no message content) is skipped.
-        do {
-            for try await line in bytes.lines {
-                if Task.isCancelled {
-                    continuation.finish()
-                    return
-                }
-                guard !line.isEmpty,
-                      let lineData = line.data(using: .utf8) else {
-                    continue
-                }
-                let frame = try Self.decoder.decode(
-                    StreamFrame.self, from: lineData
-                )
-                if let content = frame.message?.content, !content.isEmpty {
-                    continuation.yield(content)
-                }
-                if frame.done == true {
-                    continuation.finish()
-                    return
-                }
-            }
-            continuation.finish()
-        } catch {
-            continuation.finish(throwing: OllamaError.network(error))
         }
     }
 
@@ -260,12 +172,8 @@ public actor OllamaClient {
     /// final-answer round is a follow-up; for v1 we mirror the
     /// cloud agentic path's non-streaming shape.
     ///
-    /// Models that don't support tool use (Gemma family, smaller
-    /// models without function-calling templates) will simply
-    /// respond with text and no `tool_calls` — the loop exits as if
-    /// the model had everything it needed. No capability detection
-    /// or graceful-fallback machinery is required for that case;
-    /// the absence of `tool_calls` IS the signal.
+    /// Ollama refuses a request with tools for a model that can't use
+    /// them. `chatAgenticStream` asks again without; this one throws.
     public func chatAgentic(
         model: String,
         messages: [AgenticMessage],
@@ -340,13 +248,13 @@ public actor OllamaClient {
     /// round, and intermediate tool-using rounds still feel
     /// responsive via the toolStatus indicator.
     ///
-    /// `think` says how long the model may think first ("low"). Models that
+    /// `think` says how long the model may think first. Models that
     /// don't take it are asked again without.
     public nonisolated func chatAgenticStream(
         model: String,
         messages: [AgenticMessage],
         tools: [ToolDescriptor],
-        think: String? = nil
+        think: ChatThinking? = nil
     ) -> AsyncThrowingStream<AgenticStreamEvent, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
@@ -366,7 +274,7 @@ public actor OllamaClient {
         model: String,
         messages: [AgenticMessage],
         tools: [ToolDescriptor],
-        think: String?,
+        think: ChatThinking?,
         continuation: AsyncThrowingStream<AgenticStreamEvent, Error>.Continuation
     ) async {
         let wireTools: [AgenticChatRequestBody.ToolWire]
@@ -413,7 +321,22 @@ public actor OllamaClient {
         }
         if let http = response as? HTTPURLResponse,
            !(200..<300).contains(http.statusCode) {
-            // Models that can't think, or not to order, refuse at once.
+            var collected = Data()
+            do {
+                for try await byte in bytes { collected.append(byte) }
+            } catch { /* the status says enough */ }
+            let message = String(data: collected, encoding: .utf8) ?? ""
+            // Models that can't use tools refuse at once. They can still
+            // answer from the passages in the question.
+            if http.statusCode == 400, !tools.isEmpty,
+               message.contains("does not support tools") {
+                await runChatAgenticStream(
+                    model: model, messages: messages, tools: [],
+                    think: think, continuation: continuation
+                )
+                return
+            }
+            // So do models that can't think, or not to order.
             if http.statusCode == 400, think != nil {
                 await runChatAgenticStream(
                     model: model, messages: messages, tools: tools,
@@ -421,8 +344,12 @@ public actor OllamaClient {
                 )
                 return
             }
+            if http.statusCode == 404, message.contains("not found") {
+                continuation.finish(throwing: OllamaError.modelNotPulled(name: model))
+                return
+            }
             continuation.finish(throwing: OllamaError.serverError(
-                status: http.statusCode, message: nil
+                status: http.statusCode, message: message.isEmpty ? nil : message
             ))
             return
         }
@@ -703,18 +630,6 @@ public actor OllamaClient {
         let done: Bool
     }
 
-    /// One NDJSON frame from `/api/chat` with `stream: true`. The
-    /// daemon emits both delta frames (`message.content` carries
-    /// the incremental text, `done: false`) and a terminal
-    /// envelope (`done: true`, often with no message content).
-    /// `message` is optional so the terminal frame parses
-    /// cleanly. `done` is optional so heartbeat frames (rare but
-    /// possible) don't break decode.
-    private struct StreamFrame: Codable {
-        let message: Message?
-        let done: Bool?
-    }
-
     private struct EmbedRequestBody: Codable {
         let model: String
         /// Ollama's `/api/embed` accepts either a single string or
@@ -744,11 +659,11 @@ public actor OllamaClient {
         let messages: [MessageWire]
         let tools: [ToolWire]
         let stream: Bool
-        /// "low", "medium" or "high". Left to the model when nil.
-        var think: String? = nil
+        /// Left to the model when nil.
+        var think: ChatThinking? = nil
         let options: Options?
 
-        init(model: String, messages: [MessageWire], tools: [ToolWire], stream: Bool, think: String? = nil) {
+        init(model: String, messages: [MessageWire], tools: [ToolWire], stream: Bool, think: ChatThinking? = nil) {
             self.model = model
             self.messages = messages
             self.tools = tools

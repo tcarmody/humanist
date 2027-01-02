@@ -1971,7 +1971,7 @@ Drivers for the current ordering:
 
     Shipped sub-items: ~~Ollama tool-use with capability
     detection~~ (`c1a7562` + default-model bump `1e82c1b` to
-    `qwen3.5:9b`); ~~per-book agentic loop with its own toolset
+    `qwen3.5:9b` then, `gemma4:12b-mlx` since 2027-01); ~~per-book agentic loop with its own toolset
     (`search_book`, `expand_chapter`, `list_chapter_titles`)~~
     (`546c75c`).
 

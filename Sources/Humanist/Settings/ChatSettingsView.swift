@@ -16,7 +16,7 @@ struct ChatSettingsView: View {
     @AppStorage("humanist.chat.backend")
     private var chatBackendRaw: String = ChatBackend.cloudHaiku.rawValue
     @AppStorage("humanist.chat.ollamaModel")
-    private var ollamaModel: String = "qwen3.5:9b"
+    private var ollamaModel: String = LocalChatSuggestion.standardModel
     /// Ollama embedding model tag. Independent from the chat model
     /// so users can run a small dedicated embedder (~300 MB) for
     /// retrieval and a heavier model for chat answers.
@@ -73,7 +73,6 @@ struct ChatSettingsView: View {
     /// Tracks whether the user has unsaved alias-editor changes
     /// so the Save button enables/disables.
     @State private var aliasEditorIsDirty: Bool = false
-    @State private var showingOllamaSetup = false
     /// Bytes used by all embedding sidecars across the user's
     /// library. Refreshed on appear and after a clear.
     @State private var embeddingsCacheBytes: Int = 0
@@ -150,6 +149,9 @@ struct ChatSettingsView: View {
     var body: some View {
         Form {
             bookChatSection
+            SeparateModelsSection(main: ChatModelChoice(
+                backend: chatBackendBinding.wrappedValue, ollamaModel: ollamaModel
+            ))
             chatAppearanceSection
             chatRetrievalSection
             AIAppConnectionSection()
@@ -215,27 +217,18 @@ struct ChatSettingsView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             case .localOllama:
-                HStack {
-                    Text("Model")
-                    TextField("ollama tag", text: $ollamaModel)
-                        .textFieldStyle(.roundedBorder)
-                }
-                Text("Runs locally via Ollama — no API key, no per-token cost, no network egress. Default \"qwen3.5:9b\" needs ~10 GB RAM and supports tool use, so library chat can call `search_topic` / `search_library` to broaden retrieval. Alternatives: \"gemma4:26b\" (~20 GB, better synthesis, no tool use), \"qwen3.5:4b\" (~5 GB, faster but unreliable tool use), \"qwen3.5:2b\" (~3 GB, no agentic retrieval). Pull with `ollama pull <tag>`.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button("Set Up Local Chat…") { showingOllamaSetup = true }
-                    .sheet(isPresented: $showingOllamaSetup) {
-                        OllamaSetupSheet(
-                            isPresented: $showingOllamaSetup,
-                            modelTag: ollamaModel
-                        )
-                    }
+                LocalModelPicker(model: $ollamaModel)
+            }
+            if chatBackendBinding.wrappedValue != .localOllama {
+                ThinkingPicker(
+                    backend: chatBackendBinding.wrappedValue,
+                    levels: ChatThinking.cloudLevels, standard: .off
+                )
             }
         } header: {
             Text("Chat Model")
         } footer: {
-            Text("Used by the chat with a book, with the library and with your draft.")
+            Text("Used by the chat with a book, with the library and with your draft, unless you give one of them its own model below.")
         }
     }
 

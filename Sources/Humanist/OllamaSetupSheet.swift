@@ -13,8 +13,7 @@ import AI
 ///      Ollama is installed but the daemon isn't running, prompt
 ///      to launch the .app or run `ollama serve`.
 ///   3. Model pulled — runs `ollama pull <model>` with live
-///      streamed output. Default tag is the current Gemma 4 26B
-///      MoE; the user can edit the model name from Settings.
+///      streamed output. The model is the one chosen in Settings.
 struct OllamaSetupSheet: View {
     @Binding var isPresented: Bool
     let modelTag: String
@@ -64,7 +63,7 @@ struct OllamaSetupSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Set Up Local Chat")
                 .font(.title2.bold())
-            Text("Local chat runs on your machine via Ollama — no API key, no per-token cost, no data leaves your Mac. The default is Qwen 3.5 9B: a dense 9 B-parameter model with built-in tool-call support, so library chat can fan out via `search_topic` / `search_library` to span the whole corpus on multi-author questions. Smaller siblings (`qwen3.5:4b`, `qwen3.5:2b`) trade tool-use reliability for speed and disk; the older `gemma4:26b` MoE has stronger synthesis but no tool use, so it answers from the initial retrieval slice only.")
+            Text("Local chat runs on your Mac through Ollama. It needs no API key, costs nothing per question, and sends nothing out. Settings → Chat lists the models you have and suggests others.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -72,25 +71,19 @@ struct OllamaSetupSheet: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 16) {
-                stat(systemImage: "arrow.down.circle",
-                     label: "Download",
-                     value: "~6.6 GB",
-                     detail: "Qwen 3.5 9B Q4")
-                stat(systemImage: "memorychip",
-                     label: "RAM",
-                     value: "~10 GB",
-                     detail: "comfortable on 16 GB Mac")
-                stat(systemImage: "clock",
-                     label: "Speed",
-                     value: "~40 tok/s",
-                     detail: "M-series Apple Silicon")
+            if let suggestion = LocalChatSuggestion.named(modelTag) {
+                HStack(spacing: 16) {
+                    stat(systemImage: "arrow.down.circle",
+                         label: "Download",
+                         value: "\(suggestion.downloadGB.formatted()) GB",
+                         detail: suggestion.name)
+                    stat(systemImage: "memorychip",
+                         label: "Memory",
+                         value: "\(suggestion.memoryGB) GB or more",
+                         detail: "in your Mac")
+                }
+                .padding(.top, 2)
             }
-            .padding(.top, 2)
-            Text("Alternative tags:  `qwen3.5:4b` (~3.4 GB, tool use unreliable on multi-author questions),  `qwen3.5:2b` (~2.7 GB, no agentic retrieval),  `gemma4:26b` (~18 GB, 20 GB RAM, no tool use). Pull any of these with `ollama pull <tag>`; pick the one in Settings → Chat → Ollama Model.")
-                .font(.caption)
-                .foregroundStyle(.tertiary)
-                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -186,7 +179,7 @@ struct OllamaSetupSheet: View {
             )
 
             if daemonReady && !modelInstalled && !installDone {
-                Text("Downloads the model weights into Ollama's local store. Default `qwen3.5:9b` is ~6.6 GB; takes 2–5 minutes depending on your connection. (Older default `gemma4:26b` was ~18 GB / 5–15 minutes.)")
+                Text("Downloads the model into Ollama. Most are several gigabytes, so this can take a while.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -232,7 +225,7 @@ struct OllamaSetupSheet: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Local chat is ready")
                     .font(.callout.weight(.semibold))
-                Text("Set the chat backend to \"Local (Ollama)\" in Settings → AI to use it. The chat pane will route queries through your local Ollama model instead of the Anthropic API.")
+                Text("Chat uses it while the model in Settings → Chat is \"Local (Ollama)\".")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

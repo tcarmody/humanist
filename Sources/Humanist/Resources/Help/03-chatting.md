@@ -66,7 +66,7 @@ The same data feeds the `search_topic` tool the library chat agentic loop can ca
 
 ## Agentic tool use
 
-Both library chat and per-book chat run an agentic loop on **Cloud Sonnet / Haiku** and on **Ollama** (with a tool-capable model — qwen3.5:9b is the default; gemma4:26b can't do tool calls).
+Both library chat and per-book chat run an agentic loop on **Cloud Sonnet / Haiku** and on **Ollama**, with a model that can use tools. Most recent ones can. One that can't still answers, from the passages Humanist finds for your question first.
 
 Per-book tools:
 
@@ -89,7 +89,11 @@ Choose one in Settings → Chat → Chat Model. Claude needs an Anthropic key (S
 
 - **Cloud (Haiku 5.5)** — fast, cheap (~$0.01/query at typical scope)
 - **Cloud (Sonnet 5.5)** — better on comparative questions (~$0.17/query)
-- **Local (Ollama)** — fully on-device. Default qwen3.5:9b. Tool-capable.
+- **Local (Ollama)** — on your Mac, free of charge. *Ollama model* lists what you have installed and says which models can't search your books or are too large for your Mac's memory. *Suggested models for this Mac* lists a few that suit chat; **Download** gets one and **Use** switches to it. They were chosen by a test: other small models answered sooner but made things up or didn't search. A model marked *cloud* runs on Ollama's servers, so your questions and passages are sent there.
+
+*Thinking* sets how long the model thinks before it answers. Each model keeps its own level, and the list shows only the levels that model takes. Thinking longer can help with questions that compare or weigh things. With a local model it can take several times as long; with a cloud model it also costs more. Cloud models don't think unless you choose a level.
+
+*Use a different model for each kind of chat* lets single books, the library and your writing each have their own model, for example a quick one for a book and a thorough one for the library. It is off at first. Two local models take a lot of memory. If your Mac can't keep both loaded, Ollama loads the other one each time you change chats, and with a large model that answer can take up to a minute longer.
 
 ## Other per-conversation features
 

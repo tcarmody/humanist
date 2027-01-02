@@ -75,24 +75,9 @@ final class BookBriefingService: ObservableObject {
         self.store = store
     }
 
-    /// Resolve the current chat backend the same way `BookChatViewModel`
-    /// does — single UserDefaults key shared across all chat surfaces.
-    /// Briefing follows the user's choice so an Ollama-only user gets
-    /// a local briefing rather than a missingAPIKey error.
-    private var resolvedBackend: ChatBackend {
-        if let raw = UserDefaults.standard.string(forKey: "humanist.chat.backend"),
-           let b = ChatBackend(rawValue: raw) {
-            return b
-        }
-        return UserDefaults.standard.bool(forKey: "humanist.chat.useSonnet")
-            ? .cloudSonnet : .cloudHaiku
-    }
-
-    private var resolvedOllamaModel: String {
-        let raw = UserDefaults.standard.string(forKey: "humanist.chat.ollamaModel")
-            ?? ""
-        return raw.isEmpty ? "qwen3.5:9b" : raw
-    }
+    /// The briefing comes from the model that chats about single books.
+    private var resolvedBackend: ChatBackend { ChatModelChoice.current(for: .book).backend }
+    private var resolvedOllamaModel: String { ChatModelChoice.current(for: .book).ollamaModel }
 
     deinit { task?.cancel() }
 
@@ -192,7 +177,8 @@ final class BookBriefingService: ObservableObject {
             case .cloudHaiku, .cloudSonnet:
                 try await runCloud(
                     userPrompt: userPrompt,
-                    model: backend == .cloudSonnet ? .sonnet5_5 : .haiku5_5
+                    model: backend == .cloudSonnet ? .sonnet5_5 : .haiku5_5,
+                    backend: backend
                 )
             case .localOllama:
                 try await runOllama(userPrompt: userPrompt)
@@ -237,13 +223,17 @@ final class BookBriefingService: ObservableObject {
         }
     }
 
-    private func runCloud(userPrompt: String, model: CloudModel) async throws {
+    private func runCloud(
+        userPrompt: String, model: CloudModel, backend: ChatBackend
+    ) async throws {
+        let depth = ChatThinking.cloudSettings(for: backend, answerTokens: 2600)
         let request = AnthropicMessageRequest(
             model: model,
-            maxTokens: 2600,
+            maxTokens: depth.maxTokens,
             system: .cached(Self.systemPrompt, ttl: .oneHour),
             messages: [Message(role: .user, content: .plain(userPrompt))],
-            thinking: .disabled
+            thinking: depth.thinking,
+            outputConfig: depth.outputConfig
         )
         let stream = client.sendStream(request)
         for try await event in stream {
@@ -262,7 +252,8 @@ final class BookBriefingService: ObservableObject {
             model: resolvedOllamaModel,
             system: Self.systemPrompt,
             history: [],
-            userMessage: userPrompt
+            userMessage: userPrompt,
+            think: ChatThinking.forOllama(resolvedOllamaModel)
         )
         for try await chunk in stream {
             try Task.checkCancellation()

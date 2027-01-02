@@ -156,7 +156,7 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test
 | Anthropic API key | Claude for chat and page reading | Get one at <https://console.anthropic.com>, then Settings → API Keys |
 | Google AI key | Gemini for page reading and the chat index | Get one at <https://aistudio.google.com>, then Settings → API Keys |
 | Voyage AI key | A chat index that is strong on academic English | Get one at <https://voyageai.com>, then Settings → Chat |
-| Ollama and `qwen3.5:9b` (about 6.6 GB) | Chat on your Mac | Settings → Chat → *Set Up Local Chat…* |
+| Ollama and a model, such as `gemma4:12b-mlx` (7.7 GB) | Chat on your Mac | Settings → Chat → *Set Up Local Chat…* |
 | Surya 2.5 (about 1.5 GB) | Better reading of columns and tables | Pick it in the converter's *OCR Engine* menu |
 | More Tesseract languages | English, ancient Greek, Latin and Hebrew are built in | `brew install tesseract-lang` |
 | epubcheck | Validating EPUBs | `brew install epubcheck` |
