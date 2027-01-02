@@ -181,6 +181,8 @@ public actor AnthropicAPIClient {
                         chars += name.count + json.count
                     case .toolResult(_, let content, _):
                         chars += content.count
+                    case .thinking(let json):
+                        chars += json.count
                     }
                 }
             }
