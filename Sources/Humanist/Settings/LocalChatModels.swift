@@ -70,7 +70,7 @@ final class LocalChatModels: ObservableObject {
     func memoryWarning(for names: [String]) -> String? {
         let used = names.compactMap(model(named:)).filter { !$0.isCloud }
         guard names.count > 1, used.count > 1 || installed.isEmpty else { return nil }
-        let advice = "When you go from one chat to another, Ollama may have to load the other model first, and the answer takes longer."
+        let advice = "When you go from one chat to another, Ollama may have to load the other model first. With a large model, that answer can take up to a minute longer."
         guard !used.isEmpty else {
             return "Two local models take a lot of memory. \(advice)"
         }

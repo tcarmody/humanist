@@ -50,7 +50,7 @@ public struct LocalChatSuggestion: Sendable, Identifiable, Equatable {
         ),
         .init(
             name: "inkling-2-mini",
-            note: "The most careful, and a little slower. Takes about 24 GB of memory while it runs.",
+            note: "The most careful, and a little slower. Takes about 24 GB of memory while it runs, and up to a minute to load before the first answer.",
             downloadGB: 20.2, memoryGB: 32, thinking: .low
         ),
         .init(

@@ -93,7 +93,7 @@ Choose one in Settings → Chat → Chat Model. Claude needs an Anthropic key (S
 
 *Thinking* sets how long the model thinks before it answers. Each model keeps its own level, and the list shows only the levels that model takes. Thinking longer can help with questions that compare or weigh things. With a local model it can take several times as long; with a cloud model it also costs more. Cloud models don't think unless you choose a level.
 
-*Use a different model for each kind of chat* lets single books, the library and your writing each have their own model, for example a quick one for a book and a thorough one for the library. It is off at first. Two local models take a lot of memory. If your Mac can't keep both loaded, Ollama loads the other one each time you change chats, and that answer takes longer.
+*Use a different model for each kind of chat* lets single books, the library and your writing each have their own model, for example a quick one for a book and a thorough one for the library. It is off at first. Two local models take a lot of memory. If your Mac can't keep both loaded, Ollama loads the other one each time you change chats, and with a large model that answer can take up to a minute longer.
 
 ## Other per-conversation features
 
