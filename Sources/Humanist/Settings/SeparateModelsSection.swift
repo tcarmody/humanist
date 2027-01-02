@@ -15,6 +15,11 @@ struct SeparateModelsSection: View {
     var body: some View {
         Section {
             Toggle("Use a different model for each kind of chat", isOn: $isOn)
+                .task { await models.refresh() }
+                // Asked here, because a menu that isn't known yet has no row.
+                .task(id: installedInUse) {
+                    for name in installedInUse { await models.askAboutThinking(of: name) }
+                }
             if isOn {
                 ForEach(ChatKind.allCases) { kind in
                     picker(for: kind)
@@ -34,7 +39,6 @@ struct SeparateModelsSection: View {
                 Text("With two local models, this takes a lot of memory.")
             }
         }
-        .task { await models.refresh() }
     }
 
     private func stored(_ kind: ChatKind) -> Binding<String> {
@@ -51,6 +55,12 @@ struct SeparateModelsSection: View {
 
     private var localModels: [String] {
         ChatModelChoice.localModels(in: ChatKind.allCases.map(choice(for:)))
+    }
+
+    /// The local models in use that Ollama has.
+    private var installedInUse: [String] {
+        guard isOn else { return [] }
+        return localModels.filter { models.model(named: $0) != nil }
     }
 
     /// The models that the thinking level above isn't for.
@@ -99,22 +109,14 @@ private struct SeparateModelThinking: View {
                 levels: ChatThinking.cloudLevels, standard: .off
             )
         case .localOllama:
-            Group {
-                if let thinking = models.thinking[OllamaModel.fullName(choice.ollamaModel)] {
-                    ThinkingPicker(
-                        title: "Thinking, \(choice.ollamaModel)",
-                        backend: .localOllama, ollamaModel: choice.ollamaModel,
-                        levels: thinking.levels,
-                        standard: LocalChatSuggestion.named(choice.ollamaModel)?.thinking
-                            ?? thinking.own
-                    )
-                } else {
-                    // Something has to be there for the task to run.
-                    Color.clear.frame(height: 0)
-                }
-            }
-            .task(id: models.model(named: choice.ollamaModel)) {
-                await models.askAboutThinking(of: choice.ollamaModel)
+            if let thinking = models.thinking[OllamaModel.fullName(choice.ollamaModel)] {
+                ThinkingPicker(
+                    title: "Thinking, \(choice.ollamaModel)",
+                    backend: .localOllama, ollamaModel: choice.ollamaModel,
+                    levels: thinking.levels,
+                    standard: LocalChatSuggestion.named(choice.ollamaModel)?.thinking
+                        ?? thinking.own
+                )
             }
         }
     }
