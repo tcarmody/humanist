@@ -88,6 +88,8 @@ struct ChatInputRow: View {
 
     /// Return sends, and with Shift or Option starts a new line. When nothing
     /// can be sent, for example during an answer, Return leaves the text alone.
+    /// Both wait for the key press to be over: SwiftUI warns when the text
+    /// changes during it.
     private func press(_ key: KeyPress) -> KeyPress.Result {
         let editor = window()?.firstResponder as? NSTextView
         // In Japanese, Chinese and the like, Return first accepts the word
@@ -95,9 +97,9 @@ struct ChatInputRow: View {
         if editor?.hasMarkedText() == true { return .ignored }
         if !key.modifiers.isDisjoint(with: [.shift, .option]) {
             guard let editor else { return .ignored }
-            editor.insertNewlineIgnoringFieldEditor(nil)
+            DispatchQueue.main.async { editor.insertNewlineIgnoringFieldEditor(nil) }
         } else if key.phase == .down, canSend {
-            onSend()
+            DispatchQueue.main.async { onSend() }
         }
         return .handled
     }
