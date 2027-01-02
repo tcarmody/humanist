@@ -348,23 +348,28 @@ public struct EditionMatcher: Sendable {
         /// as weak.
         func withoutStrays(_ chain: [Cell]) -> [Cell] {
             let most = log(Float(min(left.words.count, right.words.count) + 1))
-            /// What the pairs nearby share, in both books.
-            func support(_ index: Int) -> Float {
-                var sum: Float = 0
+            /// What the pairs nearby share, and how many there are at least
+            /// before and after.
+            func support(_ index: Int) -> (gain: Float, pairs: Int) {
+                var sum: Float = 0, pairs = Int.max
                 for step in [-1, 1] {
-                    var at = index + step
+                    var at = index + step, count = 0
                     while chain.indices.contains(at),
                           abs(chain[at].left - chain[index].left) <= 12, abs(chain[at].right - chain[index].right) <= 12 {
                         sum += chain[at].gain
+                        count += 1
                         at += step
                     }
+                    pairs = min(pairs, count)
                 }
-                return sum
+                return (sum, pairs)
             }
             return chain.indices.filter { index in
                 guard chain[index].gain < 4 * most else { return true }
-                if support(index) < 2 * most { return false }
-                guard chain[index].gain < 2 * most else { return true }
+                let nearby = support(index)
+                if nearby.gain < 2 * most { return false }
+                // Short lines share little, but one after another.
+                guard chain[index].gain < 2 * most, nearby.pairs < 6 else { return true }
                 let around = chain[max(0, index - 8)..<min(chain.count, index + 9)].map(\.gain).sorted()
                 return around[around.count / 2] >= 0.4 * most
             }.map { chain[$0] }
@@ -404,7 +409,8 @@ public struct EditionMatcher: Sendable {
                 Row(left: ours, right: theirs.lowerBound..<theirs.lowerBound, isSure: true),
                 Row(left: ours.upperBound..<ours.upperBound, right: theirs, isSure: true),
             ].filter { !$0.left.isEmpty || !$0.right.isEmpty }
-            guard !ours.isEmpty, !theirs.isEmpty, ours.count * theirs.count <= 250_000 else { return apart }
+            guard !ours.isEmpty, !theirs.isEmpty, ours.count * theirs.count <= 250_000,
+                  max(ours.count, theirs.count) <= 20 + 4 * min(ours.count, theirs.count) else { return apart }
             let scale = Double(right.starts.last!) / Double(max(1, left.starts.last!))
             /// How badly two stretches fit, as in Gale and Church's method.
             func misfit(_ one: Range<Int>, _ other: Range<Int>) -> Double {
