@@ -273,6 +273,8 @@ struct LibraryWindowView: View {
     /// editing a row's title / author / languages / type / genre via
     /// the row context menu's "Edit Metadata…" entry.
     @State private var metadataEditContext: MetadataEditContext?
+    /// The book to find another edition of.
+    @State private var comparing: LibraryEntry?
 
     /// Snapshot-restore sheet trigger. Non-nil binding when the
     /// user has opened the Restore Library Catalog sheet.
@@ -964,6 +966,9 @@ struct LibraryWindowView: View {
                 library: library,
                 isPresented: $showBrokenLinkReview
             )
+        }
+        .sheet(item: $comparing) { book in
+            CompareSheet(book: book, entries: library.entries) { compare(book, with: $0) }
         }
         .sheet(item: $metadataEditContext) { ctx in
             MetadataEditorSheet(
@@ -3070,6 +3075,14 @@ struct LibraryWindowView: View {
             Button("Export for Zotero (RIS)…") { exportReferences(exportRowTargets, as: .ris) }
             Button("Export BibTeX…") { exportReferences(exportRowTargets, as: .bibTeX) }
         }
+        if !entry.isPDF {
+            let two = selection.contains(entry.id) ? selectedEntries.filter { !$0.isPDF } : []
+            if two.count == 2 {
+                Button("Compare These Two Editions") { compare(two[0], with: two[1]) }
+            } else {
+                Button("Compare with Another Edition\u{2026}") { comparing = entry }
+            }
+        }
         Divider()
         let removeTargets = removalTargets(for: entry)
         let removeLabel = removeTargets.count > 1
@@ -3078,6 +3091,10 @@ struct LibraryWindowView: View {
         Button(removeLabel, role: .destructive) {
             requestRemove(removeTargets)
         }
+    }
+
+    private func compare(_ left: LibraryEntry, with right: LibraryEntry) {
+        openWindow(id: EditionsWindowView.windowID, value: EditionsKey(left: left.id, right: right.id))
     }
 
     /// "Add to Collection ▸" submenu. The menu adopts the current

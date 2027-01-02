@@ -66,6 +66,35 @@ Select a passage and press ⇧⌘C, or right-click it and choose *Copy with Cita
 - **Page numbers** are those of the printed book, when the EPUB marks them. Without them the chapter is named instead. In a book Humanist converted from a PDF the page is given as *PDF p. 35*, because the number printed on the page can be different.
 - The author, translator, publisher and year come from the EPUB. Some EPUBs give the year of the e-book, not of the printed edition, so check it before you publish. To correct it, right-click the book in the Library and choose *Edit Metadata…*.
 
+## Two editions side by side
+
+Right-click a book in the library and choose **Compare with Another
+Edition…** to read it next to another edition or a translation. Humanist
+suggests books with the same title or author, and you can search for any
+other EPUB, because translated titles differ. With two books selected, the
+menu says **Compare These Two Editions**.
+
+Each passage stands beside its match, so the two always scroll together.
+Long stretches that only one book has, such as an introduction, are folded.
+Click the line to open them.
+
+- **Click a paragraph** to see what it matches. A question mark between the
+  two means that only their place in the book speaks for the match.
+- **These Match…** fixes a wrong match: select a paragraph, choose the
+  button, and click the paragraph it belongs with. The passages around it
+  are matched again. **Undo Match** takes it back. Your fixes are kept, and
+  shared between your Macs if you share your library.
+- **Copy Both with Citations** (⇧⌘C) copies the two passages, each with its
+  own source and page.
+- **Read**, above each book, opens it in the reader at the same place.
+  Highlights and notes belong to one book, so make them there.
+
+The matching happens on your Mac without any AI model. It works best for
+books whose two versions share names and numbers or a related language, and
+less well for short, abstract texts in unrelated scripts. Books you have
+compared are no longer offered as duplicates only for having the same
+title. PDFs have to be converted first.
+
 ## Position persistence
 
 Reading position is keyed by EPUB content hash and stored at `Application Support/Humanist/ReadingPositions/<sha256>.json`. Records chapter + sub-chapter scroll fraction (and page index in paginated mode), debounced ~500 ms.

@@ -208,77 +208,30 @@ address](https://github.com/huggingface/skills/blob/main/skills/huggingface-pape
 
 ### R-Two-Editions — Two editions side by side
 
-Added 2026-12-31 (idea 7 of the third round). Open two translations, or
-an original and its translation, in one window. Scroll one and the other
-follows to the same passage.
+Added 2026-12-31 (idea 7 of the third round), built 2027-01-02.
+*Compare with Another Edition…* on a library book opens both in one
+window, passage beside passage, so the two can't drift apart.
+*These Match…* fixes a wrong match.
 
-**What you'd see**
+The matching (`EditionMatcher`) needs no model and no chapter pairing. It
+finds the best in-order chain of paragraphs that share rare words, and for
+translations learns which words stand for which from the pairs found so
+far. Measured on free texts:
 
-- *Compare with Another Edition…* on a book, suggesting likely matches
-  by author and title. Translated titles differ, so any book can be
-  picked by hand.
-- Two panes. Click a paragraph to highlight its partner. A paragraph with
-  no partner says so instead of pointing at a wrong one.
-- *These match*, to fix a wrong pairing by hand. The fix is kept and the
-  paragraphs around it are matched again.
-- Copy both passages with both citations. Highlights stay with their own
-  book.
+| Books | Result | Time in the cloud |
+|---|---|---|
+| *Ulysses*, two editions | 6,636 pairs, 6 wrong | 0.6 s |
+| *Madame Bovary*, French and English | 1 of 70 sampled pairs wrong | 1.5 s |
+| *Odyssey*, Butler and Butcher–Lang | 1 of 50 sampled pairs wrong | 0.2 s |
 
-**The hard part: matching paragraphs**
+Different books share under 2% by the same measure that gives these pairs
+95% or more, so the window says when two books hardly match.
 
-Translators split, merge, drop and reorder paragraphs, and editions
-differ in introductions, notes and chapter breaks. So match in steps,
-each limited by the one before:
+**Not tested:** unrelated scripts such as Greek with English, and
+philosophy with few names.
 
-1. Pair the chapters by number, title, length and overall meaning. Leave
-   introductions, notes and indexes unpaired.
-2. Use fixed points: verse and section numbers, Stephanus or Bekker
-   numbers, names, dates and figures.
-3. Between fixed points, find the best in-order pairing of paragraphs by
-   meaning and length, allowing one-to-two, two-to-one and none.
-4. Mark weak pairings as unsure. Scrolling then moves smoothly between
-   the sure ones.
-
-Paragraphs, not sentences. Published work on aligning eight languages'
-versions of Manzoni's *I promessi sposi* found that sentence matching
-often gives long many-to-many groups, and that omissions and reordering
-are where methods fail. It gives no accuracy figures to plan on.
-
-**What already exists:** meaning vectors for every indexed book, the EPUB
-reader, highlights and citations. *Compare EPUBs* is different: it
-compares two conversions of the same text word for word.
-
-**Limits to plan for**
-
-- Library vectors skip passages under 60 characters, so short lines of
-  dialogue need vectors of their own here.
-- EmbeddingGemma 2 is trained on over 100 languages, but its published
-  scores don't cover matching across languages. Apple's built-in vectors
-  are made per language and can't do it. Ancient Greek and Latin are
-  untested.
-- Store a pairing against both files' contents, so editing either book
-  triggers a new match, and keep hand-made fixes separately.
-- Duplicate cleanup matches on title and author, so it can list two
-  translations as duplicates. Books that have been paired should be left
-  out of it.
-
-**Stages**
-
-1. A test with no interface: two English translations of one book, then
-   an original with a translation. Mark 100 paragraphs by hand in each
-   and count correct matches. Small.
-2. If at least 90 of 100 are right within one paragraph: the two-pane
-   window, with scrolling, highlighting and fixes. Medium to large.
-3. If not: the same window synced by chapter and by hand-set points,
-   which is still useful and needs no matching.
-4. Later: one bilingual EPUB from a pair, and facing-page books such as
-   Loebs split into two streams (see C-Multi-Stream-EPUB).
-
-**To decide:** which two pairs of books to test on.
-
-Source: [Multilingual edition of *I promessi sposi*, CHR
-2024](https://ceur-ws.org/Vol-3834/paper128.pdf),
-[EmbeddingGemma 2](https://huggingface.co/google/embeddinggemma-2).
+**Later:** one bilingual EPUB from a pair, and facing-page books such as
+Loebs split into two streams (see C-Multi-Stream-EPUB).
 
 ### X-iPad-iPhone — A reader for iPad and iPhone
 

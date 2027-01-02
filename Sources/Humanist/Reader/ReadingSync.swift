@@ -24,6 +24,7 @@ extension Notification.Name {
 ///     <output folder>/.humanist/Reading/Statuses/
 ///     <output folder>/.humanist/Reading/SmartCollections/
 ///     <output folder>/.humanist/Reading/Papers/
+///     <output folder>/.humanist/Reading/Editions/
 ///
 /// The reader works from this Mac's own copy, in `ReadingStore`; nothing
 /// waits on the shared folder for long. A file that is missing, damaged
@@ -177,6 +178,7 @@ actor ReadingSync {
         case statuses = "Statuses"
         case smartCollections = "SmartCollections"
         case papers = "Papers"
+        case editions = "Editions"
     }
 
     private struct Stamp: Equatable {
@@ -237,6 +239,9 @@ actor ReadingSync {
                 )
                 case .papers: syncRecord(
                     PaperRecord.self, key, files: files, own: own, arrived: &arrived
+                )
+                case .editions: syncRecord(
+                    EditionPair.self, key, files: files, own: own, arrived: &arrived
                 )
                 }
                 if !isDone { failed.insert(key) }

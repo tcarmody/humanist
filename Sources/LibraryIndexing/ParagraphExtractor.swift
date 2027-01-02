@@ -127,6 +127,12 @@ public enum ParagraphExtractor {
         }
     }
 
+    /// The source of each of those chunks, with its own element.
+    static func sources(in xhtml: String) -> [String] {
+        let nsText = xhtml as NSString
+        return read(xhtml).chunks.map { nsText.substring(with: $0.range) }
+    }
+
     private static func searchableText(_ element: String) -> String {
         var s = element.replacingOccurrences(
             // Line breaks and nested blocks separate words, and so do
