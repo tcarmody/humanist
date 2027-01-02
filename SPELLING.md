@@ -1,5 +1,12 @@
 # Spelling — implementation alternatives
 
+**Status (January 2027):** an options paper. None of the faster
+alternatives has been chosen. Two things have been learned since: on 45
+scanned test pages, automatic spelling correction fixed 25 words and
+spoiled 5 of about 31,000, so it is no substitute for checking; and
+*Proofread Against Scan* now finds misread words by comparing two OCR
+engines instead of a dictionary.
+
 The current Edit > Check Document Spelling… sheet uses
 `NSSpellChecker.shared.check(...)` segment-by-segment against the
 loaded source. It's correct (multilingual, respects the user's
