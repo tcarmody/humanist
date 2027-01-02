@@ -5,11 +5,16 @@ it into something you can hand to another person — signed, notarized,
 packaged in a DMG, hosted on GitHub Releases. Optional Sparkle
 auto-updates at the end.
 
-The Surya and Tesseract setup wizards (`SuryaSetupSheet` /
-`TesseractSetupSheet`) mean we ship a small bundle (~14 MB) and let
-users install the heavy dependencies themselves on first launch.
-The app also carries `humanist-cli` and 15 Tesseract-related dylibs;
-`Scripts/build-app.sh` signs each of them.
+**Where this stands (January 2027).** The only published release is
+`v1.0.0-beta` from May 2026, a zip that isn't notarized. `build-app.sh`
+signs with a Developer ID certificate when the Mac has one. Nobody has
+notarized a build yet, and `Scripts/build-dmg.sh` in section 6 is a
+proposal, not a file in the repository. `Info.plist` still says 0.1.0.
+
+The app carries Tesseract (15 dylibs and the English, ancient Greek,
+Latin and Hebrew data) and `humanist-cli`; `Scripts/build-app.sh` signs
+each of them. Two optional parts are too big to carry, and setup sheets
+in the app install them: Surya 2.5 (about 1.5 GB) and Ollama's models.
 
 This document covers two distribution stages:
 
@@ -68,20 +73,25 @@ ditto -x -k Humanist.zip /tmp/zip-check && \
 rm -rf /tmp/zip-check
 ```
 
-The zip is ~14 MB. iMessage handles it inline; Drive / Dropbox /
-WeTransfer / iCloud Drive all work for sharing the link. Email
-attachment limits (25 MB on most providers) leave headroom but
-cloud links are friendlier.
+The May 2026 zip was 20 MB; check the size of yours. Share it as a link
+from Drive, Dropbox or iCloud Drive, since many mail providers stop at
+25 MB.
 
 ### Build and zip the CLI
 
-If your testers want the CLI too:
+The app already contains the CLI, at
+`Humanist.app/Contents/MacOS/humanist-cli`. For testers who want it
+alone, send it with `Humanist_Pipeline.bundle`. The bundle holds the
+word lists, and conversions stop without it:
 
 ```sh
 swift build --product humanist-cli -c release
-BIN="$(swift build --show-bin-path -c release)/humanist-cli"
-codesign --force --sign - "$BIN"
-ditto -c -k --keepParent "$BIN" humanist-cli.zip
+DIR="$(swift build --show-bin-path -c release)"
+STAGE="$(mktemp -d)/humanist-cli" && mkdir -p "$STAGE"
+cp "$DIR/humanist-cli" "$STAGE/"
+cp -R "$DIR/Humanist_Pipeline.bundle" "$STAGE/"
+codesign --force --sign - "$STAGE/humanist-cli"
+ditto -c -k --keepParent "$STAGE" humanist-cli.zip
 ```
 
 `swift build --show-bin-path -c release` resolves the binary's
@@ -92,7 +102,7 @@ bare `.build/release/` symlink — `--show-bin-path` returns the
 right directory either way. `codesign --force --sign -` is the
 ad-hoc sign you want for tester distribution.
 
-CLI binary is ~6 MB. The ad-hoc sign suppresses the
+The ad-hoc sign suppresses the
 "unsigned-binary" Terminal warning on first run; testers may still
 need to grant permission once via System Settings → Privacy &
 Security → "Allow Anyway" if Gatekeeper escalates.
@@ -107,19 +117,20 @@ Security → "Allow Anyway" if Gatekeeper escalates.
 3. **First launch only:** double-click the app; macOS blocks it. Go to
    System Settings → Privacy & Security, scroll to Security, and click
    **Open Anyway**. You can double-click normally from then on.
-4. Walk through the welcome sheet. Optional setup wizards for
-   **Surya** (~1 GB, layout analysis) and **Tesseract** (~150 MB,
-   classical-script OCR) appear if those engines aren't installed —
-   skip either if you don't need them.
-5. Drop a PDF onto the launcher to convert.
+4. Walk through the welcome sheet. It offers **Surya 2.5** (about
+   1.5 GB), which reads scans with columns or tables better. Skip it
+   if you don't need it.
+5. Drop some EPUBs or a PDF on the Library window.
 
 For the CLI (optional):
 
 ```sh
 unzip humanist-cli.zip
+cd humanist-cli
 chmod +x humanist-cli
-sudo mv humanist-cli /usr/local/bin/
-humanist-cli --help
+mkdir -p ~/.local/bin
+mv humanist-cli Humanist_Pipeline.bundle ~/.local/bin/
+~/.local/bin/humanist-cli --help
 ```
 
 Requires macOS 26 (Tahoe) on Apple Silicon. Bug reports / weird
@@ -141,7 +152,7 @@ Three failures show up most often. None require rebuilding.
   Then double-click. This skips the System Settings step.
 
 - **App moves itself to Trash on launch.** OCSP-revoked-cert
-  symptom (per the project memory). Build with
+  symptom. Build with
   `HUMANIST_ADHOC_SIGN=1 Scripts/run-app.sh` and re-send — ad-hoc
   signing sidesteps the cert-validity check.
 
@@ -150,11 +161,10 @@ Three failures show up most often. None require rebuilding.
   that pane stays empty for >30 s the underlying `Process` is
   probably waiting on a sudo prompt or interactive confirmation
   that wasn't surfaced. Ask the tester to run the install command
-  manually in Terminal:
+  manually in Terminal. Surya 2.5's command is shown in its setup sheet:
   ```sh
-  uv tool install surya-ocr        # Surya
-  brew install tesseract tesseract-lang  # Tesseract
-  ollama pull gemma4:26b           # Ollama
+  brew install tesseract-lang      # more Tesseract languages
+  ollama pull qwen3.5:9b           # local chat
   ```
 
 ### When to graduate from pre-flight to a real release
@@ -271,7 +281,7 @@ break anything. The two areas most likely to surface issues:
 - The `Process` spawns in the setup wizards (`uv`, `brew`). Hardened
   runtime restricts dyld injection but doesn't restrict spawning;
   these should be fine.
-- The Surya sidecar bridge (when Surya is later installed). Same
+- Surya 2.5's helper (when Surya is later installed). Same
   story — `Process` is allowed.
 
 ---
@@ -438,21 +448,21 @@ gh release create v1.0.0 dist/Humanist-1.0.0.dmg \
 
 ### Install (GUI)
 Download `Humanist-1.0.0.dmg`, mount, drag to Applications. First
-launch offers to install **Surya** (layout analysis, ~1 GB) and
-**Tesseract** (classical-script OCR, ~150 MB) via in-app setup
-wizards. Both are optional — without them conversions fall back to
-Apple Vision OCR.
+launch offers to install **Surya 2.5** (about 1.5 GB), which reads
+scans with columns or tables better. It's optional. Apple Vision and
+Tesseract are built in.
 
 ### Install (CLI)
 ```sh
-curl -L https://github.com/USER/ocr/releases/download/v1.0.0/humanist-cli-1.0.0-arm64.tar.gz | tar xz
-sudo mv humanist-cli /usr/local/bin/
-humanist-cli --version
+curl -L https://github.com/tcarmody/humanist/releases/download/v1.0.0/humanist-cli-1.0.0-arm64.tar.gz | tar xz
+mkdir -p ~/.local/bin
+mv humanist-cli Humanist_Pipeline.bundle ~/.local/bin/
+~/.local/bin/humanist-cli --version
 ```
 
 Or via Homebrew tap (if configured):
 ```sh
-brew tap USER/humanist
+brew tap tcarmody/humanist
 brew install humanist-cli
 ```
 
@@ -479,8 +489,8 @@ either download.
 
 For each release, before tagging:
 
-- **`README.md`** — bump version mentions; verify the install
-  instructions still match the current setup-wizard flow.
+- **`README.md`** — the install section still says what a new user
+  sees. [DOCTRINE.md](DOCTRINE.md) lists which document covers what.
 - **`PLANS.md`** — move shipped items out of the "Next" sections.
 - **`CHANGELOG.md`** (create if missing) — running list of versions
   with their highlights.
@@ -503,10 +513,10 @@ fresh user account, a VM):
 4. Launch from Applications. Confirm Gatekeeper shows no warning
    (notarization is working).
 5. Walk through the Welcome sheet end-to-end.
-6. Run the Surya setup wizard. Verify `uv` install instructions are
-   accurate, then run the install. Quit and reopen.
-7. Run the Tesseract setup wizard. Verify Homebrew install
-   instructions, then install.
+6. Set up Surya 2.5 from the Welcome sheet, with the command it shows.
+   Quit and reopen.
+7. Check that Tesseract works without Homebrew: convert a page of Greek
+   or Latin on this Mac, which has none installed.
 8. Convert one PDF — a known-good test case from your library.
 9. Open the resulting EPUB in the editor; verify the source pane,
    preview pane, and WYSIWYG pane all render.
@@ -568,8 +578,12 @@ secondhand summary.
 
 ## 11. Distributing the CLI
 
-The CLI is much simpler to ship than the .app: a single ~6 MB Mach-O,
-no resources to bundle, no `.app` structure, no DMG. Sections 1–5
+The CLI is simpler to ship than the .app: one program and one folder,
+`Humanist_Pipeline.bundle`, which must sit next to it. Conversions stop
+without the word lists in it. There is no `.app` structure and no DMG.
+The program uses Homebrew's Tesseract when it is installed, and Apple
+Vision alone when it isn't. `--surya-2.5` also needs the helper script;
+`Scripts/install-cli.sh` shows where it goes. Sections 1–5
 above (Developer ID cert + `notarytool` credential setup) apply
 unchanged; the differences kick in at packaging time.
 
@@ -634,12 +648,13 @@ Tarball is the convention for CLI tools:
 ```sh
 mkdir -p dist
 cp "$BIN" dist/humanist-cli
+cp -R "$(dirname "$BIN")/Humanist_Pipeline.bundle" dist/
 cp Sources/HumanistCLI/README.md dist/README.md
 cp LICENSE dist/ 2>/dev/null || true
 
 VERSION="1.0.0"
 TARBALL="dist/humanist-cli-${VERSION}-arm64.tar.gz"
-( cd dist && tar -czf "$(basename "$TARBALL")" humanist-cli README.md LICENSE 2>/dev/null )
+( cd dist && tar -czf "$(basename "$TARBALL")" humanist-cli Humanist_Pipeline.bundle README.md LICENSE )
 shasum -a 256 "$TARBALL"
 ```
 
@@ -667,9 +682,10 @@ gh release create v1.0.0 \
 The release notes should include a one-liner install:
 
 ```sh
-curl -L https://github.com/USER/ocr/releases/download/v1.0.0/humanist-cli-1.0.0-arm64.tar.gz | tar xz
-sudo mv humanist-cli /usr/local/bin/
-humanist-cli --version
+curl -L https://github.com/tcarmody/humanist/releases/download/v1.0.0/humanist-cli-1.0.0-arm64.tar.gz | tar xz
+mkdir -p ~/.local/bin
+mv humanist-cli Humanist_Pipeline.bundle ~/.local/bin/
+~/.local/bin/humanist-cli --version
 ```
 
 **Homebrew tap (richer UX for users who already use brew)**
@@ -684,11 +700,11 @@ For users on Homebrew, a tap formula lets them
 ```ruby
 class HumanistCli < Formula
   desc "Convert academic PDFs to EPUB / Markdown / HTML / DOCX / searchable PDF"
-  homepage "https://github.com/USER/ocr"
-  url "https://github.com/USER/ocr/releases/download/v1.0.0/humanist-cli-1.0.0-arm64.tar.gz"
+  homepage "https://github.com/tcarmody/humanist"
+  url "https://github.com/tcarmody/humanist/releases/download/v1.0.0/humanist-cli-1.0.0-arm64.tar.gz"
   sha256 "<paste shasum -a 256 output>"
   version "1.0.0"
-  license "MIT"  # or whatever applies
+  license "MIT"
 
   depends_on arch: :arm64
   depends_on macos: :tahoe   # macOS 26+
@@ -700,7 +716,8 @@ class HumanistCli < Formula
   # depends_on "epubcheck" => :optional
 
   def install
-    bin.install "humanist-cli"
+    libexec.install "humanist-cli", "Humanist_Pipeline.bundle"
+    bin.write_exec_script libexec/"humanist-cli"
   end
 
   def caveats
@@ -709,7 +726,6 @@ class HumanistCli < Formula
       For full functionality, install the optional dependencies:
         brew install tesseract tesseract-lang   # classical-script OCR
         brew install epubcheck                  # `humanist-cli validate`
-        uv tool install surya-ocr               # layout analysis
     EOS
   end
 
@@ -722,7 +738,7 @@ end
 3. Users install:
 
 ```sh
-brew tap USER/humanist
+brew tap tcarmody/humanist
 brew install humanist-cli
 ```
 
@@ -735,12 +751,13 @@ For one-off sharing — a colleague, a CI machine you control, your
 own second laptop — ad-hoc signing works fine:
 
 ```sh
-swift build --product humanist-cli -c release
-codesign --force --sign - .build/release/humanist-cli
-ditto -c -k --keepParent .build/release/humanist-cli humanist-cli.zip
+Scripts/install-cli.sh ~/Desktop/humanist-cli/bin   # also adds share/, for Surya 2.5
+codesign --force --sign - ~/Desktop/humanist-cli/bin/humanist-cli
+ditto -c -k --keepParent ~/Desktop/humanist-cli humanist-cli.zip
 ```
 
-Recipient unzips, runs from Terminal. macOS may prompt once on
+Recipient unzips, keeps the folder together, and runs
+`bin/humanist-cli` from Terminal. macOS may prompt once on
 first run; once approved, it runs without warnings. No
 notarization required because Terminal-launched binaries are not
 double-clicked apps and Gatekeeper applies a softer policy.
@@ -755,7 +772,8 @@ distribution.
 - [ ] `swift build --product humanist-cli -c release` succeeds.
 - [ ] `codesign --verify` passes against `Developer ID Application`.
 - [ ] `notarytool submit` returns `Accepted`.
-- [ ] Tarball assembled with binary + README + LICENSE.
+- [ ] Tarball assembled with binary + `Humanist_Pipeline.bundle` +
+      README + LICENSE.
 - [ ] SHA-256 computed and recorded.
 - [ ] If using a Homebrew tap: formula updated with new url +
       sha256 + version, pushed to the tap repo.
@@ -781,8 +799,8 @@ For each version, in order:
 - [ ] `swift build --product humanist-cli -c release` and sign the
       CLI binary with the same Developer ID.
 - [ ] Notarize the CLI zip via `notarytool submit`.
-- [ ] Tarball the CLI (`humanist-cli`, `README.md`, `LICENSE`) per
-      §11.
+- [ ] Tarball the CLI (`humanist-cli`, `Humanist_Pipeline.bundle`,
+      `README.md`, `LICENSE`) per §11.
 - [ ] Compute and record SHA-256 for both the DMG and the CLI tarball.
 - [ ] `git tag` and push.
 - [ ] `gh release create` with both the DMG and the CLI tarball
@@ -799,8 +817,7 @@ For each version, in order:
 ## Things this document deliberately doesn't cover
 
 - **App Store distribution.** Sandboxing every Process spawn is a
-  major refactor and the bundle size (with Surya) is far over the
-  App Store soft cap. Direct DMG distribution is the right model.
+  major refactor. Direct DMG distribution is the right model.
 - **Cross-architecture builds.** Apple Silicon is the only
   supported target; Intel is best-effort. If demand surfaces,
   add `--arch x86_64 --arch arm64` to the swift build invocation

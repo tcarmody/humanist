@@ -1,8 +1,18 @@
 # Humanist — Outstanding Plans
 
-A consolidated picture of work remaining on Humanist. Read this first
-in any new session — it's the canonical "where do we go from here"
-document.
+What may come next for Humanist, and the record of what was built and
+why. [DOCTRINE.md](DOCTRINE.md) holds the rules for choosing;
+[README.md](README.md) says what the app does today.
+
+**How to read this file.** It is long because it keeps the history.
+
+- *Shipped since December 2026*, just below, is the current state.
+- *Direction and later work (2026-12-29)* holds the ideas that are
+  written up and waiting.
+- From *Status snapshot (as of 2026-05-17)* on, everything is the record
+  of the work up to December 2026. Its "next" lists, model names, menu
+  names and shortcuts are those of the time. Check the code before
+  relying on them.
 
 For deep design docs on the AI-assisted structured-document work,
 see [Plans/Phase2-Semantic-Classification.md](Plans/Phase2-Semantic-Classification.md)
@@ -28,6 +38,34 @@ follow-ups are dropped:
 - LandingAI, Gemini 3 Flash preview and Gemini Helium as page readers.
 - The per-feature cloud switches and the 200-call cap. A spending limit
   in dollars per book replaces them.
+
+---
+
+## Shipped since December 2026
+
+Merged to `main` between 2026-12-29 and 2027-01-02. The only published
+download is still the beta of May 2026.
+
+| Area | What | Pull requests |
+|---|---|---|
+| Library | Missing books are kept and marked; PDFs as library items; reading statuses and smart collections; languages listed once | 4, 9, 34, 45 |
+| Search | Full-text search inside every book, in the app and `humanist-cli search` | 6 |
+| Reading | Sync of marks and positions; highlight colors; *Notes and Highlights*; find in the whole book; *Related Passages*; two editions side by side | 17–19, 21–23, 29, 39, 59–61 |
+| Chat | Citations that open the right paragraph; `find_text`; better ranking for thousands of books; ask each book separately; your own notes as a source; steadier local models | 5, 15, 35, 36, 38, 42, 43, 62 |
+| Citing | Chicago, MLA and APA with printed pages; RIS and BibTeX export | 41 |
+| Claude | The library as a read-only connection for Claude and other AI apps | 40 |
+| Writing | Projects and outline, the draft editor, live citations, finishing a book, draft chat and quotation check, EPUB covers | 46, 49–53, 55–59 |
+| Papers | *Find Papers* with two lists, and adding new ones automatically | 48, 59 |
+| Scans | Close and short columns; tables; Surya 2.5; whole pictures; small print; footnotes | 12–14, 16, 25, 27, 31, 32 |
+| Converting | Code blocks and callout boxes; the order of nested sections | 8, 11 |
+| Editor | *Proofread Against Scan*; window and pane shortcuts that don't clash | 30, 33 |
+| AI settings | Unproven passes removed; one spending limit per book | 24, 26 |
+| The app | Opens with the last windows or the Library; opens EPUBs from Finder | 20, 54 |
+| Measuring | OCR accuracy by mode in `compare-corpus` | 7 |
+
+**Open, and known:** no build has been notarized; sync has been tested
+only with simulated Macs; the matching of two editions hasn't been tested
+on unrelated scripts.
 
 ---
 
@@ -333,6 +371,8 @@ The iPad reader last, once sync has run between two real Macs.
 ---
 
 ## Status snapshot (as of 2026-05-17)
+
+> The record starts here. See *How to read this file* at the top.
 
 **Done from the original 10-phase plan**:
 
@@ -3645,9 +3685,10 @@ None.
 
 ## P10 — Distribution
 
-**Status**: app is signed and runs locally. Not packaged for
-distribution. Surya runtime relies on a separate `uv tool install
-surya-ocr` step on the user's machine.
+**Status**: app is signed and runs locally. Not notarized or packaged
+for distribution; [RELEASES.md](RELEASES.md) has the steps. Tesseract is
+bundled. Surya 2.5 is set up separately from inside the app, and the
+Surya 1 plans below are history.
 
 ### Goal
 
@@ -5002,7 +5043,8 @@ it's an orthogonal UX promotion.
 
 **Status**: Tier 1 complete (Chat with Selected, Collections,
 Suggested follow-ups, Long-form synthesis, Per-book exclusion).
-Tiers 2–4 not started. The library window now has a chat pane
+Tier 2 shipped except pinned passages. Tiers 3–4 not started, apart from
+the retrieval debug surface, which shipped. The library window now has a chat pane
 (R-Library-Chat) and the federation works end-to-end. This entry
 is the backlog of enhancements that level it up from "ask
 questions across my library" to "use this as the primary research
@@ -10478,6 +10520,10 @@ else since they're small and independent.
 ---
 
 # Recommended ordering
+
+> From May 2026, and overtaken: R-Chat-Graph-Lite, E-Vision-Modes and
+> most of R-Library-Chat-Plus shipped. For what comes next, see
+> *Direction and later work (2026-12-29)*.
 
 If picking up from here cold, this is roughly the order I'd tackle
 things in. The user's stated priorities are quality output + personal

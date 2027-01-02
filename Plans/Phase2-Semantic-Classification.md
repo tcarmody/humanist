@@ -1,5 +1,11 @@
 # Phase 2 — Semantic Chapter Classification + EPUB Landmarks
 
+> **Historical.** Written before this was built, in 2026, and kept for its
+> reasoning. Chapters are labelled by Apple Intelligence on
+> the Mac; the cloud (Haiku) version was removed on 2026-12-29.
+> See [README.md](../README.md) for what the app does now and
+> [PLANS.md](../PLANS.md) for the record.
+
 ## Goal
 
 Tag each chapter produced by `ChapterSplitter` with an `epub:type`

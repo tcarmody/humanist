@@ -1,5 +1,8 @@
 # Humanist — Mac UI / UX / Accessibility Reference
 
+How principle 11 of the [doctrine](DOCTRINE.md), *Be a proper Mac app*, works
+out in practice.
+
 The rules below distill Apple's Human Interface Guidelines (HIG),
 the macOS 26 Liquid Glass design system, and the most-cited
 community references into the conventions Humanist follows.
@@ -9,9 +12,7 @@ sheet, panel, menu, toolbar, control). It is faster than re-deriving
 the rules from Apple docs each time, and it encodes decisions
 already made for this codebase.
 
-External sources are tracked in the user-level memory file
-`reference_mac_uiux_sources.md`. The most useful, in authority
-order:
+The most useful sources, in authority order:
 
 1. [Apple HIG (root)](https://developer.apple.com/design/human-interface-guidelines/) and component pages (`toolbars`, `sidebars`, `menus-and-actions`, `windows`, `settings`, `foundations/accessibility`).
 2. [Build an AppKit app with the new design — WWDC25 #310](https://developer.apple.com/videos/play/wwdc2025/310/) and [Adopting Liquid Glass](https://developer.apple.com/documentation/TechnologyOverviews/adopting-liquid-glass).
@@ -36,8 +37,9 @@ inherit them by default:
   Changes commit immediately via `@AppStorage` / bindings. ⌘,
   opens it; Esc or ⌘W closes it.
 - **Single-instance windows where the user expects one surface**
-  (Library, Queue), `WindowGroup` keyed on a value for per-document
-  surfaces (Editor, Source Viewer).
+  (Library, Queue, Notes and Highlights, Writing, Find Papers),
+  `WindowGroup` keyed on a value for per-document surfaces (Reader,
+  Editor, Source Viewer, Two Editions).
 - **Toolbars carry primary actions**, in the titlebar, as real
   `.toolbar { … }` content — not as in-content `HStack`s of
   buttons. On macOS 26 the toolbar is the Liquid Glass plane.
@@ -72,10 +74,13 @@ inherit them by default:
 - **Avoid system-reserved chords**: `⌃⌘[`, `⌃⌘]`, and similar are
   silently dropped by SwiftUI's `CommandMenu`. Default to
   `⌥⌘<arrow>` or `⇧⌘<letter>` when standard shortcuts don't
-  apply. (See feedback memory `feedback_macos_keyboard_shortcuts`.)
+  apply.
+- **⌘1 to ⌘7 open windows**, in every window: Converter, Library,
+  Editor, Queue, Reader, Notes and Highlights, Writing. Don't reuse
+  them. The editor's panes are ⌃⌘1 to ⌃⌘5.
 - **`@CommandsBuilder` has a 10-element cap** per group. Wrap
   longer groups in sub-Views — items past the 10th are silently
-  dropped. (See `feedback_swiftui_commandsbuilder_cap`.)
+  dropped.
 - **Disabled items**: gray them out rather than hiding. Hiding
   makes users think the feature was removed.
 - **Contextual menus** should mirror the items that would
@@ -130,7 +135,7 @@ inherit them by default:
 - **Sections** use disclosure groups with persisted expand state
   — read once at view init, write via explicit `.onChange`, never
   let `@AppStorage` participate in a `List(selection:)` render
-  loop (see `feedback_swiftui_appstorage_in_list`).
+  loop.
 
 ## Windows
 
@@ -233,8 +238,9 @@ have to **not** be in the way:
 
 ## Accessibility
 
-This is the area where Humanist has the most ground to cover —
-zero `accessibilityLabel` calls in `Sources/Humanist/` today.
+This is still the area with the most ground to cover. Newer windows
+label their icon buttons; older ones have gaps, and nobody has
+recorded a full pass with VoiceOver.
 
 - **VoiceOver labels** on every icon-only control. The convention
   is: `.accessibilityLabel("…")` mirrors the `.help("…")` copy.
@@ -307,8 +313,7 @@ Before merging a new window, sheet, panel, toolbar, or menu:
 9. **Standard shortcuts:** ⌘, opens Settings, ⌘F opens search,
    ⌘W closes the window, Esc cancels modal flows.
 10. **Build target:** SwiftUI APIs used are macOS 26+ —
-    Humanist drops `@available` guards (see
-    `project_macos_26_only`).
+    Humanist drops `@available` guards.
 
 When in doubt: open the same surface in Mail, Notes, or Pages
 and copy what Apple did. Those three are the most-current
