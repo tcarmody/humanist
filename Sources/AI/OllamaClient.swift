@@ -258,12 +258,8 @@ public actor OllamaClient {
     /// final-answer round is a follow-up; for v1 we mirror the
     /// cloud agentic path's non-streaming shape.
     ///
-    /// Models that don't support tool use (Gemma family, smaller
-    /// models without function-calling templates) will simply
-    /// respond with text and no `tool_calls` — the loop exits as if
-    /// the model had everything it needed. No capability detection
-    /// or graceful-fallback machinery is required for that case;
-    /// the absence of `tool_calls` IS the signal.
+    /// Ollama refuses a request with tools for a model that can't use
+    /// them. `chatAgenticStream` asks again without; this one throws.
     public func chatAgentic(
         model: String,
         messages: [AgenticMessage],
@@ -411,7 +407,22 @@ public actor OllamaClient {
         }
         if let http = response as? HTTPURLResponse,
            !(200..<300).contains(http.statusCode) {
-            // Models that can't think, or not to order, refuse at once.
+            var collected = Data()
+            do {
+                for try await byte in bytes { collected.append(byte) }
+            } catch { /* the status says enough */ }
+            let message = String(data: collected, encoding: .utf8) ?? ""
+            // Models that can't use tools refuse at once. They can still
+            // answer from the passages in the question.
+            if http.statusCode == 400, !tools.isEmpty,
+               message.contains("does not support tools") {
+                await runChatAgenticStream(
+                    model: model, messages: messages, tools: [],
+                    think: think, continuation: continuation
+                )
+                return
+            }
+            // So do models that can't think, or not to order.
             if http.statusCode == 400, think != nil {
                 await runChatAgenticStream(
                     model: model, messages: messages, tools: tools,
@@ -419,8 +430,12 @@ public actor OllamaClient {
                 )
                 return
             }
+            if http.statusCode == 404, message.contains("not found") {
+                continuation.finish(throwing: OllamaError.modelNotPulled(name: model))
+                return
+            }
             continuation.finish(throwing: OllamaError.serverError(
-                status: http.statusCode, message: nil
+                status: http.statusCode, message: message.isEmpty ? nil : message
             ))
             return
         }

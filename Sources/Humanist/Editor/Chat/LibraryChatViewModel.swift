@@ -1242,11 +1242,8 @@ final class LibraryChatViewModel: ObservableObject {
     /// would only buy us partial display of the final round.
     /// Streaming the final answer is a separate follow-up.
     ///
-    /// Models without tool support (Gemma family, smaller models)
-    /// will simply respond with text and no `tool_calls` — the loop
-    /// exits after round 1 and renders the final answer as if no
-    /// tools existed. No capability-detection machinery needed;
-    /// the absence of `tool_calls` IS the signal.
+    /// Models without tool support answer from the first passages:
+    /// `OllamaClient` leaves the tools out for them.
     private func runOllamaSendAgentic(
         userPrompt: String,
         initialHits: [LibraryEmbeddingIndex.Hit],
