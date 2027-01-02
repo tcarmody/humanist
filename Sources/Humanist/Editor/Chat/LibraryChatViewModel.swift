@@ -1301,6 +1301,8 @@ final class LibraryChatViewModel: ObservableObject {
                 // through to .done.
                 var roundText = ""
                 var roundToolCalls: [OllamaClient.ToolCall] = []
+                // After its searches the model thinks again, maybe long.
+                if iteration > 0 { isThinking = true }
                 let stream = ollama.chatAgenticStream(
                     model: ollamaModel,
                     messages: convo,
