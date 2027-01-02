@@ -228,6 +228,10 @@ far. Measured on free texts:
 Different books share under 2% by the same measure that gives these pairs
 95% or more, so the window says when two books hardly match.
 
+A text that one book has several times, such as a chapter in a variorum,
+is followed in one copy. What only one book has, such as essays after an
+unfinished serial, can still get a wrong pair or two.
+
 **Not tested:** unrelated scripts such as Greek with English, and
 philosophy with few names.
 

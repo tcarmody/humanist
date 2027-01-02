@@ -100,7 +100,7 @@ struct ExportDraftSheet: View {
     private var hint: String {
         switch format {
         case .word where isBook && wholeProject && hasContents:
-            "Word asks to update the fields when it opens the file. Answer Yes, and it fills in the page numbers of the contents."
+            "If Word asks to update the fields when it opens the file, answer Yes, and it fills in the page numbers of the contents."
         case .word: "Google Docs, Scrivener and Ulysses open Word files too."
         case .epub: "For reading on a phone, a tablet or an e-reader, or in your Humanist library."
         }

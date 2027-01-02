@@ -31,7 +31,7 @@ final class EditionTests: XCTestCase {
     /// One long paragraph that shares a few words with the start of the other
     /// book and much with its end is beside the end only.
     func test_aParagraphIsNotMatchedToHalfTheBook() {
-        let far = (0..<12).map { "filler\($0) padding\($0) sundry\($0) oddment\($0)" }
+        let far = (0..<12).map { "\($0)a \($0)b \($0)c \($0)d" }
         let end = "Brigid called Anselm home from the landing while eleven lanterns burned along the orchard wall"
         let first = ["Harrowgate millstream ferryman. Michaelmas coins river. " + end]
         let second = ["Harrowgate millstream ferryman", "Michaelmas coins river"] + far + [end]
@@ -40,6 +40,30 @@ final class EditionTests: XCTestCase {
             XCTAssertEqual(pairs.count, 1)
             XCTAssertEqual(pairs.map { $0.left.count + $0.right.count }, [2])
         }
+    }
+
+    /// A variorum has the same chapter several times: one copy is followed.
+    func test_staysInOneCopyOfARepeatedText() {
+        let front = (0..<30).map { "\($0)a \($0)b \($0)c \($0)d" }
+        let chapter = (0..<4).map { part in (0..<40).map { "\(part)x\($0)" }.joined(separator: " ") }
+        let notes = (0..<30).map { "\($0)p \($0)q \($0)r" }
+        let first = front + chapter
+        let pairs = EditionMatcher.match(first, front + chapter + notes + chapter + notes + chapter).filter(\.isPair)
+        XCTAssertEqual(pairs.map(\.left), first.indices.map { $0..<($0 + 1) })
+        XCTAssertEqual(pairs.map(\.right), pairs.map(\.left))
+    }
+
+    /// What only one of the books has isn't matched to a few like words.
+    func test_otherTextsAreNoMatch() {
+        func passage(_ name: String, _ number: Int) -> String {
+            (0..<5).map { "\(name)\($0)n\(number)" }.joined(separator: " ")
+        }
+        let common = (0..<100).map { passage("s", $0) }
+        let rows = EditionMatcher.match(
+            common + (0..<100).map { passage("l", $0) + " odd\($0)" },
+            common + (0..<100).map { passage("r", $0) + " odd\($0 * 37 % 100)" }
+        )
+        XCTAssertEqual(rows.filter { $0.isPair && $0.isSure }.map(\.left), common.indices.map { $0..<($0 + 1) })
     }
 
     func test_keepsWhatTheUserMatched() {

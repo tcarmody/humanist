@@ -66,7 +66,7 @@ The project's books also appear in the library's sidebar under *Writing Projects
 
 Both are in the inspector, beside *Section* and *Project*. Neither can change your draft.
 
-**Chat** answers questions about the section you are in, or about the whole draft: what is missing, which notes you haven't used, what speaks against you. It knows the outline, the synopses, the text and what you gathered, and looks for passages in the project's books. *Answer from* widens that to the whole library. Click a source below an answer to open it there, or right-click it and choose *Cite in Draft…*. *Keep as Note* puts an answer with the notes of the section. Chat uses the model chosen in *Settings → Chat*. With a cloud model, the text you ask about is sent to it with your question.
+**Chat** answers questions about the section you are in, or about the whole draft: what is missing, which notes you haven't used, what speaks against you. It knows the outline, the synopses, the text and what you gathered, and looks for passages in the project's books. *Answer from* widens that to the whole library. Click a source below an answer to open it there, or right-click it and choose *Cite in Draft…*. *Keep as Note* puts an answer with the notes of the section. Chat uses the model chosen in *Settings → Chat*, the same as for books and the library. With a cloud model, the text you ask about is sent to it with your question. With a local one (Ollama), your draft stays on your Mac.
 
 **Check** compares the quotations in the selected section, or in the whole draft, with the books they are from. It reads the books on your Mac and asks no model. It lists:
 
@@ -87,7 +87,7 @@ In a book, what is at the top of the outline is a chapter, and the chapters are 
 - **Without a Number** is for an introduction or a conclusion.
 - **Page without a Title** is for a dedication or an epigraph. It gets a page of its own before the contents.
 
-An exported book has a title page with your name, a list of contents, and every chapter on a new page with its notes counted from 1. In Word the pages are numbered, and Word keeps count of the chapters, so the numbers stay right if you move one there. Word asks to update the fields when it opens the file: answer *Yes*, and it fills in the page numbers of the contents. If you import the file again, the contents are left out.
+An exported book has a title page with your name, a list of contents, and every chapter on a new page with its notes counted from 1. In Word the pages are numbered, and Word keeps count of the chapters, so the numbers stay right if you move one there. If Word asks to update the fields when it opens the file, answer *Yes*, and it fills in the page numbers of the contents. If you import the file again, the contents are left out.
 
 ## Export
 

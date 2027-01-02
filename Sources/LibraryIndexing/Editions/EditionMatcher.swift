@@ -58,7 +58,7 @@ public struct EditionMatcher: Sendable {
             lexicon = sides.learned(from: chain)
             chain = sides.chain(lexicon, fixed)
         }
-        return sides.rows(chain, fixed)
+        return sides.rows(sides.withoutStrays(chain), fixed)
     }
 
     private struct Cell {
@@ -80,6 +80,8 @@ public struct EditionMatcher: Sendable {
         var names: [String] = []
         /// Characters before each paragraph, and in all.
         var starts: [Int] = [0]
+        /// The different words of each paragraph, counted together.
+        var size = 0
 
         init(_ paragraphs: [String]) {
             var ids: [String: Int32] = [:]
@@ -96,6 +98,7 @@ public struct EditionMatcher: Sendable {
                     if seen.insert(id).inserted { spread[Int(id)] += 1 }
                 }
                 words.append(seen.sorted())
+                size += seen.count
                 lengths.append(text.count)
                 starts.append(starts.last! + text.count + 1)
             }
@@ -104,6 +107,29 @@ public struct EditionMatcher: Sendable {
         /// How much a word says: a rare one much, a common one little.
         func weight(_ word: Int32) -> Float {
             Float(log(Double(words.count + 1) / Double(spread[Int(word)])))
+        }
+
+        /// Many times as long as the others. Such a paragraph has the words
+        /// of almost any passage.
+        func isVeryLong(_ paragraph: Int) -> Bool {
+            words[paragraph].count * words.count > 4 * size
+        }
+
+        /// How likely this many words of the book have this one among them.
+        func chance(of word: Int32, among count: Int) -> Float {
+            1 - exp(-Float(count) * Float(spread[Int(word)]) / Float(size))
+        }
+
+        /// What these words are expected to share with so many others.
+        func shared(_ words: [Int32], among count: Int, _ most: Int32) -> Float {
+            words.reduce(0) {
+                spread[Int($1)] > most ? $0 : $0 + chance(of: $1, among: count) * weight($1, among: count)
+            }
+        }
+
+        /// What the word says when it is found among this many.
+        func weight(_ word: Int32, among count: Int) -> Float {
+            min(weight(word), -log(chance(of: word, among: count)))
         }
 
         /// Words by their beginning, which most forms of a word share, and
@@ -176,26 +202,32 @@ public struct EditionMatcher: Sendable {
         /// The pairs, in order on both sides, that share the most.
         func chain(_ lexicon: Lexicon, _ fixed: [Point]) -> [Cell] {
             guard !left.words.isEmpty, !right.words.isEmpty else { return [] }
-            var places = [[Int32]](repeating: [], count: right.names.count)
+            var places = [[(at: Int32, weight: Float)]](repeating: [], count: right.names.count)
             for (index, words) in right.words.enumerated() {
-                for word in words { places[Int(word)].append(Int32(index)) }
+                let isLong = right.isVeryLong(index)
+                for word in words {
+                    places[Int(word)].append((
+                        Int32(index), isLong ? right.weight(word, among: words.count) : right.weight(word)
+                    ))
+                }
             }
             // Words on every tenth page say nothing of the place.
-            let most = max(20, min(left.words.count, right.words.count) / 25)
+            let most = Int32(max(20, min(left.words.count, right.words.count) / 25))
             let rightWeights = right.words.map { $0.reduce(Float(0)) { $0 + right.weight($1) } }
             var cells: [Cell] = []
             var sums = [Float](repeating: 0, count: right.words.count)
             for (index, words) in left.words.enumerated() {
                 var touched: [Int32] = []
                 var own: Float = 0
+                let isLong = left.isVeryLong(index)
                 for word in words {
                     own += left.weight(word)
                     guard left.spread[Int(word)] <= most else { continue }
+                    let weight = isLong ? left.weight(word, among: words.count) : left.weight(word)
                     for (other, trust) in lexicon[Int(word)] where right.spread[Int(other)] <= most {
-                        let gain = min(left.weight(word), right.weight(other)) * trust
                         for place in places[Int(other)] {
-                            if sums[Int(place)] == 0 { touched.append(place) }
-                            sums[Int(place)] += gain
+                            if sums[Int(place.at)] == 0 { touched.append(place.at) }
+                            sums[Int(place.at)] += min(weight, place.weight) * trust
                         }
                     }
                 }
@@ -205,7 +237,15 @@ public struct EditionMatcher: Sendable {
                     sums[Int(place)] = 0
                     guard allowed.contains(Int(place)) else { continue }
                     // Long paragraphs share more by chance.
-                    let chance = 1.5 + 0.06 * min(own, rightWeights[Int(place)])
+                    var chance = 1.5 + 0.06 * min(own, rightWeights[Int(place)])
+                    if shared > chance {
+                        let other = right.words[Int(place)]
+                        if isLong && words.count >= other.count {
+                            chance += right.shared(other, among: words.count, most)
+                        } else if right.isVeryLong(Int(place)) {
+                            chance += left.shared(words, among: other.count, most)
+                        }
+                    }
                     if shared > chance {
                         cells.append(Cell(left: Int32(index), right: place, gain: shared - chance))
                     }
@@ -225,27 +265,63 @@ public struct EditionMatcher: Sendable {
             return low..<max(low, high)
         }
 
+        /// The chain of pairs with the highest gain. A paragraph may be
+        /// divided over neighbors, but not over places far apart.
         private func best(_ cells: [Cell]) -> [Cell] {
             let cells = cells.sorted { ($0.left, $0.right) < ($1.left, $1.right) }
+            // Passing over a paragraph costs a little, so that of a text that
+            // is there several times, one copy is followed.
+            func way(_ cell: Cell) -> Float { 0.01 * Float(cell.left + cell.right) }
             // The best chain that ends at or before each right paragraph.
-            var tree = [(gain: Float, cell: Int)](repeating: (0, -1), count: right.words.count + 1)
+            var tree = [(gain: Float, cell: Int)](repeating: (-.infinity, -1), count: right.words.count + 1)
+            var totals = [Float](repeating: 0, count: cells.count)
             var before = [Int](repeating: -1, count: cells.count)
+            /// The last pair of each right paragraph.
+            var latest = [Int](repeating: -1, count: right.words.count)
             var final = (gain: Float(0), cell: -1)
-            for (number, cell) in cells.enumerated() {
-                var found = (gain: Float(0), cell: -1)
-                var at = Int(cell.right) + 1
-                while at > 0 {
-                    if tree[at].gain > found.gain { found = tree[at] }
-                    at &= at - 1
+            var start = 0
+            while start < cells.count {
+                var end = start
+                while end < cells.count, cells[end].left == cells[start].left {
+                    let cell = cells[end]
+                    var found = (gain: Float(0), cell: -1)
+                    func consider(_ gain: Float, _ number: Int) {
+                        if gain > found.gain { found = (gain, number) }
+                    }
+                    var at = Int(cell.right)
+                    while at > 0 {
+                        consider(tree[at].gain - way(cell), tree[at].cell)
+                        at &= at - 1
+                    }
+                    var near = end - 1
+                    while near >= start, cell.right - cells[near].right <= 4 {
+                        consider(totals[near] + way(cells[near]) - way(cell), near)
+                        near -= 1
+                    }
+                    // Of lines that are the same, the one that comes next.
+                    if cell.right > 0, case let last = latest[Int(cell.right) - 1], last >= 0,
+                       cells[last].left == cell.left - 1 {
+                        consider(totals[last] + way(cells[last]) - way(cell) + 0.5, last)
+                    }
+                    let above = latest[Int(cell.right)]
+                    if above >= 0, cell.left - cells[above].left <= 4 {
+                        consider(totals[above] + way(cells[above]) - way(cell), above)
+                    }
+                    before[end] = found.cell
+                    totals[end] = found.gain + cell.gain
+                    if totals[end] > final.gain { final = (totals[end], end) }
+                    end += 1
                 }
-                before[number] = found.cell
-                let total = found.gain + cell.gain
-                at = Int(cell.right) + 1
-                while at < tree.count {
-                    if total > tree[at].gain { tree[at] = (total, number) }
-                    at += at & -at
+                for number in start..<end {
+                    let cell = cells[number], gain = totals[number] + way(cell)
+                    latest[Int(cell.right)] = number
+                    var at = Int(cell.right) + 1
+                    while at < tree.count {
+                        if gain > tree[at].gain { tree[at] = (gain, number) }
+                        at += at & -at
+                    }
                 }
-                if total > final.gain { final = (total, number) }
+                start = end
             }
             var out: [Cell] = []
             var at = final.cell
@@ -264,35 +340,39 @@ public struct EditionMatcher: Sendable {
                 ours[cell.left] = max(ours[cell.left] ?? 0, cell.gain)
                 theirs[cell.right] = max(theirs[cell.right] ?? 0, cell.gain)
             }
-            let strong = chain.filter { $0.gain >= 0.4 * min(ours[$0.left]!, theirs[$0.right]!) }
-            let once = inOnePlace(strong, shared: \.left, place: \.right)
-            return inOnePlace(once, shared: \.right, place: \.left)
+            return chain.filter { $0.gain >= 0.4 * min(ours[$0.left]!, theirs[$0.right]!) }
         }
 
-        /// A paragraph may be divided over several, but not over places far
-        /// apart: of those, the one that shares the most is kept whole.
-        private func inOnePlace(
-            _ chain: [Cell], shared: KeyPath<Cell, Int32>, place: KeyPath<Cell, Int32>
-        ) -> [Cell] {
-            var out: [Cell] = []
-            var at = 0
-            while at < chain.count {
-                let paragraph = chain[at][keyPath: shared]
-                var kept: Range<Int>?, most: Float = 0
-                while at < chain.count, chain[at][keyPath: shared] == paragraph {
-                    let start = at
-                    var gain = chain[at].gain
-                    at += 1
-                    while at < chain.count, chain[at][keyPath: shared] == paragraph,
-                          chain[at][keyPath: place] - chain[at - 1][keyPath: place] <= 4 {
-                        gain += chain[at].gain
-                        at += 1
+        /// Where one book has what the other hasn't, some paragraphs still share
+        /// a few words. Such pairs are weak and stand alone or among others
+        /// as weak.
+        func withoutStrays(_ chain: [Cell]) -> [Cell] {
+            let most = log(Float(min(left.words.count, right.words.count) + 1))
+            /// What the pairs nearby share, and how many there are at least
+            /// before and after.
+            func support(_ index: Int) -> (gain: Float, pairs: Int) {
+                var sum: Float = 0, pairs = Int.max
+                for step in [-1, 1] {
+                    var at = index + step, count = 0
+                    while chain.indices.contains(at),
+                          abs(chain[at].left - chain[index].left) <= 12, abs(chain[at].right - chain[index].right) <= 12 {
+                        sum += chain[at].gain
+                        count += 1
+                        at += step
                     }
-                    if kept == nil || gain > most { (kept, most) = (start..<at, gain) }
+                    pairs = min(pairs, count)
                 }
-                out += chain[kept!]
+                return (sum, pairs)
             }
-            return out
+            return chain.indices.filter { index in
+                guard chain[index].gain < 4 * most else { return true }
+                let nearby = support(index)
+                if nearby.gain < 2 * most { return false }
+                // Short lines share little, but one after another.
+                guard chain[index].gain < 2 * most, nearby.pairs < 6 else { return true }
+                let around = chain[max(0, index - 8)..<min(chain.count, index + 9)].map(\.gain).sorted()
+                return around[around.count / 2] >= 0.4 * most
+            }.map { chain[$0] }
         }
 
         /// Pairs that have a paragraph in common are one row.
@@ -329,7 +409,8 @@ public struct EditionMatcher: Sendable {
                 Row(left: ours, right: theirs.lowerBound..<theirs.lowerBound, isSure: true),
                 Row(left: ours.upperBound..<ours.upperBound, right: theirs, isSure: true),
             ].filter { !$0.left.isEmpty || !$0.right.isEmpty }
-            guard !ours.isEmpty, !theirs.isEmpty, ours.count * theirs.count <= 250_000 else { return apart }
+            guard !ours.isEmpty, !theirs.isEmpty, ours.count * theirs.count <= 250_000,
+                  max(ours.count, theirs.count) <= 20 + 4 * min(ours.count, theirs.count) else { return apart }
             let scale = Double(right.starts.last!) / Double(max(1, left.starts.last!))
             /// How badly two stretches fit, as in Gale and Church's method.
             func misfit(_ one: Range<Int>, _ other: Range<Int>) -> Double {

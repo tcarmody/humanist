@@ -197,8 +197,8 @@ struct ChatSettingsView: View {
 
     @ViewBuilder
     private var bookChatSection: some View {
-        Section("Book Chat") {
-            Picker("Backend", selection: chatBackendBinding) {
+        Section {
+            Picker("Model", selection: chatBackendBinding) {
                 ForEach(ChatBackend.allCases) { backend in
                     Text(backend.displayName).tag(backend)
                 }
@@ -232,6 +232,10 @@ struct ChatSettingsView: View {
                         )
                     }
             }
+        } header: {
+            Text("Chat Model")
+        } footer: {
+            Text("Used by the chat with a book, with the library and with your draft.")
         }
     }
 
