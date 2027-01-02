@@ -268,7 +268,11 @@ final class LibraryChatViewModel: ObservableObject {
 
     // MARK: - Send path
 
-    func send() async {
+    /// Whether an answer is still coming, also after its first words.
+    var isAnswering: Bool { isThinking || streamTask != nil }
+
+    /// - Parameter draft: What is being written, for the chat beside it.
+    func send(about draft: DraftContext? = nil) async {
         let query = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty, !isThinking else { return }
         // Refuse to send while the vector index is being mutated.
@@ -284,6 +288,7 @@ final class LibraryChatViewModel: ObservableObject {
             errorMessage = "\(desc) — wait for it to finish before sending."
             return
         }
+        if let draft { answer(about: draft) }
         input = ""
         errorMessage = nil
         fallbackNote = nil
@@ -309,7 +314,8 @@ final class LibraryChatViewModel: ObservableObject {
                 await MainActor.run { self.fallbackNote = note }
             }
             let library = await self.buildOrReuseLibraryIndex(backend: backend)
-            guard library.totalParagraphCount > 0 else {
+            // A question about a draft has the draft to go by.
+            guard library.totalParagraphCount > 0 || draft != nil else {
                 await MainActor.run {
                     self.appendAndPersist(BookChatMessage(
                         role: .assistant,
@@ -329,8 +335,9 @@ final class LibraryChatViewModel: ObservableObject {
             // what the user just asked.
             let priorUserQuery = self.messages.dropLast().reversed()
                 .first(where: { $0.role == .user })?.text
-            let queryForEmbedding: String = priorUserQuery
-                .map { "\($0)\n\n\(query)" } ?? query
+            // "What is missing here?" says nothing of the subject.
+            let queryForEmbedding = [draft?.brief.subject, priorUserQuery, query]
+                .compactMap(\.self).joined(separator: "\n\n")
             let queryVector = await self.embedQuery(
                 queryForEmbedding, using: backend
             )
@@ -406,7 +413,7 @@ final class LibraryChatViewModel: ObservableObject {
             // treating the initial-retrieval slice as the universe.
             // Computed from the catalog snapshot — instant.
             let overview = LibraryChatTools.LibraryOverview.build(
-                from: self.library?.entries ?? []
+                from: self.indexedEntries
             )
             let context = LibraryChatTools.renderInitialContext(
                 hits: resolvedHits,
@@ -424,7 +431,8 @@ final class LibraryChatViewModel: ObservableObject {
                 notes = "\n\n" + found.text
                 knownHits += found.hits
             }
-            let userPrompt = context + notes + "\n\nQuestion: " + query
+            let brief = draft.map { $0.brief.text + "\n\n" } ?? ""
+            let userPrompt = brief + context + notes + "\n\nQuestion: " + query
 
             switch chosenBackend {
             case .cloudHaiku, .cloudSonnet:
@@ -520,7 +528,7 @@ final class LibraryChatViewModel: ObservableObject {
         //
         // Falls back to a fresh LibraryStore() when no live
         // reference is attached (unit tests / standalone usage).
-        let entries = (library?.entries) ?? LibraryStore().entries
+        let entries = library == nil ? LibraryStore().entries : indexedEntries
         let (index, keywordIndex) = await Task.detached(priority: .userInitiated) {
             (
                 LibraryEmbeddingIndex.build(libraryEntries: entries, backend: backend),
@@ -535,6 +543,29 @@ final class LibraryChatViewModel: ObservableObject {
             mismatch: index.stats.backendMismatch
         )
         return index
+    }
+
+    /// What a draft adds, while the chat is beside one.
+    private var draft: DraftContext?
+
+    /// The books to look in: a draft's own, or all.
+    private var indexedEntries: [LibraryEntry] { draft?.books ?? library?.entries ?? [] }
+
+    private func answer(about draft: DraftContext) {
+        let urls = { (books: [LibraryEntry]?) in books.map { Set($0.map(\.epubURL)) } }
+        let books = urls(draft.books)
+        // Only these books are opened, which takes a moment instead of the
+        // seconds that a whole library does.
+        if self.draft == nil || urls(self.draft?.books) != books { invalidateLibraryIndex() }
+        self.draft = draft
+        setScope(urls: books, titles: draft.books?.map(\.title) ?? [])
+    }
+
+    /// Looking up a topic goes through the whole library, whatever the
+    /// scope, so a chat that keeps to a project's books does without.
+    private var offeredTools: [Tool] {
+        draft == nil ? LibraryChatTools.tools
+            : LibraryChatTools.tools.filter { $0.name != "search_topic" }
     }
 
     /// Force a fresh library-index rebuild on the next send.
@@ -812,7 +843,7 @@ final class LibraryChatViewModel: ObservableObject {
                     messages: apiMessages,
                     thinking: .disabled,
                     tools: maxIterations > 0
-                        ? LibraryChatTools.tools
+                        ? offeredTools
                         : nil
                 )
                 let response = try await client.send(request)
@@ -1258,7 +1289,7 @@ final class LibraryChatViewModel: ObservableObject {
         }
         convo.append(.user(userPrompt))
 
-        let toolDescriptors = LibraryChatTools.tools.map(Self.ollamaTool(from:))
+        let toolDescriptors = offeredTools.map(Self.ollamaTool(from:))
         let maxIterations = agenticMaxIterations
 
         let draftId = appendDraftAssistant()
@@ -1629,7 +1660,14 @@ final class LibraryChatViewModel: ObservableObject {
     }
 
     private var systemPrompt: String {
-        """
+        if let draft {
+            return DraftContext.instructions(
+                onlyProject: draft.books != nil, findText: LibraryChatTools.findTextGuidance,
+                notes: LibraryChatTools.readsNotes ? LibraryChatTools.searchNotesGuidance : "",
+                length: lengthGuidance
+            )
+        }
+        return """
         You are a research assistant scoped to a personal library of \
         books. The user is asking a corpus-wide question and you'll \
         receive a small set of paragraphs retrieved from across that \

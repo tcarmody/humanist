@@ -24,7 +24,7 @@ struct WritingWindowView: View {
     @State private var beforeFocus: (NavigationSplitViewVisibility, Bool)?
     @Environment(\.undoManager) private var undo
 
-    private enum Aside { case section, project }
+    private enum Aside { case section, project, chat, check }
 
     private var editor: DraftEditor { desk.editor }
     private var project: WritingProject? { desk.project(desk.openID) }
@@ -74,7 +74,7 @@ struct WritingWindowView: View {
             if selected == nil { selected = desk.openID }
         }
         .onChange(of: selected) {
-            aside = section == nil ? .project : .section
+            if aside == .section || aside == .project { aside = section == nil ? .project : .section }
             editor.saveTitles()
         }
         .sheet(item: $importing) { file in
@@ -424,12 +424,21 @@ struct WritingWindowView: View {
                 Picker("Show", selection: $aside) {
                     Text("Section").tag(Aside.section)
                     Text("Project").tag(Aside.project)
+                    Text("Chat").tag(Aside.chat)
+                    Text("Check").tag(Aside.check)
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .padding(10)
                 Divider()
-                if aside == .section, let id = inspected(in: project), let item = project.items[id] {
+                if aside == .chat {
+                    DraftChatView(
+                        desk: desk, project: project, part: inspected(in: project), chat: desk.chat(about: project.id)
+                    ).id(project.id)
+                } else if aside == .check {
+                    SourceCheckView(checker: desk.checker, project: project, part: section) { selected = $0 }
+                        .id(project.id)
+                } else if aside == .section, let id = inspected(in: project), let item = project.items[id] {
                     OutlineItemView(desk: desk, projectID: project.id, item: item).id(id)
                 } else if aside == .section {
                     ContentUnavailableView("No Section", systemImage: "list.bullet.indent")

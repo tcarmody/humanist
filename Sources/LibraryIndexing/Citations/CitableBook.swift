@@ -79,6 +79,26 @@ public struct CitableBook: Sendable {
         return (place.chapter, ParagraphExtractor.paragraph(in: xhtml, at: place.location))
     }
 
+    /// The text of each chapter's paragraphs, as `ParagraphExtractor` counts
+    /// them, with its words as they are printed.
+    public func paragraphs() -> [[String]] {
+        chapters.map { $0.map { ParagraphExtractor.searchablePassages(in: $0).map(\.text) } ?? [] }
+    }
+
+    /// The page on which one paragraph begins and the one on which another,
+    /// perhaps the same, ends. Nil if the book doesn't say.
+    public func pages(
+        from start: (chapter: Int, paragraph: Int), to end: (chapter: Int, paragraph: Int)
+    ) -> (first: PrintedPages.Page, last: PrintedPages.Page)? {
+        guard let first = xhtml(start.chapter).flatMap({
+            ParagraphExtractor.location(in: $0, paragraphIdx: start.paragraph)
+        }), let last = xhtml(end.chapter).flatMap({
+            ParagraphExtractor.end(in: $0, paragraphIdx: end.paragraph)
+        }), let from = pages.page(chapter: start.chapter, at: first),
+            let to = pages.page(chapter: end.chapter, at: last) else { return nil }
+        return (from, to)
+    }
+
     private func xhtml(_ chapter: Int) -> String? {
         chapters.indices.contains(chapter) ? chapters[chapter] : nil
     }

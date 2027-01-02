@@ -22,6 +22,8 @@ struct ChatMessageRow: View {
     /// (no menu item) when nil or when the citation isn't a
     /// library citation.
     var onExcludeBook: ((BookChatCitation) -> Void)? = nil
+    /// Beside a draft: cite the passage where the cursor is.
+    var onCiteInDraft: ((BookChatCitation) -> Void)? = nil
     /// When true, assistant messages with retrieval data show a
     /// per-hit score / rank breakdown beneath their citation
     /// strip. Driven by a per-window toggle in the chat pane
@@ -92,7 +94,8 @@ struct ChatMessageRow: View {
                     citations: message.citations,
                     onTap: onCitationTap,
                     onExcludeBook: onExcludeBook,
-                    onCopyCitation: onCopyCitation
+                    onCopyCitation: onCopyCitation,
+                    onCiteInDraft: onCiteInDraft
                 )
                 if let copyBib = onCopyBibliography {
                     Button {
@@ -186,6 +189,7 @@ struct FlowingCitationRow: View {
     /// Suppresses when nil so non-library-scope callers don't
     /// see a useless action.
     var onCopyCitation: ((BookChatCitation) -> Void)? = nil
+    var onCiteInDraft: ((BookChatCitation) -> Void)? = nil
 
     var body: some View {
         // Wrap via the custom FlowLayout in Theme/FlowLayout.swift.
@@ -225,6 +229,9 @@ struct FlowingCitationRow: View {
             .buttonStyle(.plain)
             .help(citationHelpText(citation))
             .contextMenu {
+                if let cite = onCiteInDraft {
+                    Button("Cite in Draft\u{2026}") { cite(citation) }
+                }
                 if let copy = onCopyCitation {
                     Button {
                         copy(citation)

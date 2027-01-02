@@ -85,11 +85,23 @@ public enum ParagraphExtractor {
         )
     }
 
-    /// Where in the source the chunk at `paragraphIdx` begins.
+    /// Where in the source the words of the chunk at `paragraphIdx` begin,
+    /// after any tags, one of which can mark a new page.
     static func location(in xhtml: String, paragraphIdx: Int) -> Int? {
         let chunks = read(xhtml).chunks
         guard chunks.indices.contains(paragraphIdx) else { return nil }
-        return chunks[paragraphIdx].range.location
+        let range = chunks[paragraphIdx].range
+        let tags = (xhtml as NSString).range(
+            of: "(?:\\s|<[^>]*>)+", options: [.regularExpression, .anchored], range: range
+        )
+        return tags.location == NSNotFound ? range.location : NSMaxRange(tags)
+    }
+
+    /// The last character of that chunk.
+    static func end(in xhtml: String, paragraphIdx: Int) -> Int? {
+        let chunks = read(xhtml).chunks
+        guard chunks.indices.contains(paragraphIdx) else { return nil }
+        return max(chunks[paragraphIdx].range.location, NSMaxRange(chunks[paragraphIdx].range) - 1)
     }
 
     /// The paragraph that `location` is in, or the one before it.
