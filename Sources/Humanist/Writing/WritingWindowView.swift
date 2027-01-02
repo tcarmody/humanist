@@ -5,7 +5,7 @@ import Writing
 /// in, and beside it what is known of the section or the project.
 struct WritingWindowView: View {
     static let windowID = "writing"
-    static let title = "Writing"
+    static let title = "Writer"
 
     private let desk: WritingDesk
     @AppStorage("writing.project") private var storedProject = ""

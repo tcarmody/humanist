@@ -32,7 +32,7 @@ enum HelpTopic: String, CaseIterable, Identifiable, Sendable {
         case .editing:     return "Editing Books"
         case .chatting:    return "Chatting with Books"
         case .library:     return "Managing Your Library"
-        case .writing:     return "Writing Projects"
+        case .writing:     return "Writer Projects"
         case .cli:         return "Command Line"
         }
     }

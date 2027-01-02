@@ -10,7 +10,7 @@ public enum ChatKind: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .book: "Single books"
         case .library: "Library"
-        case .writing: "Writing"
+        case .writing: "Writer"
         }
     }
 

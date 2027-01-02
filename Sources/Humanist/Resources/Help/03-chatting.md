@@ -8,6 +8,8 @@ Humanist has three chat surfaces, all sharing one engine:
 
 All three have full chrome parity: long-form synthesis toggle, briefing button (per-book surfaces only), pop-out-to-window, retrieval-detail toggle, export, clear-transcript.
 
+Press Return to send a question, and ⇧Return to start a new line in it. This is the same in every chat, also in the Writer window.
+
 ## How retrieval works
 
 Hybrid retrieval fuses four signals via reciprocal rank fusion:

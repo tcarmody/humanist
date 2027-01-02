@@ -37,7 +37,7 @@ inherit them by default:
   Changes commit immediately via `@AppStorage` / bindings. ⌘,
   opens it; Esc or ⌘W closes it.
 - **Single-instance windows where the user expects one surface**
-  (Library, Queue, Notes and Highlights, Writing, Find Papers),
+  (Library, Queue, Notes and Highlights, Writer, Find Papers),
   `WindowGroup` keyed on a value for per-document surfaces (Reader,
   Editor, Source Viewer, Two Editions).
 - **Toolbars carry primary actions**, in the titlebar, as real
@@ -76,7 +76,7 @@ inherit them by default:
   `⌥⌘<arrow>` or `⇧⌘<letter>` when standard shortcuts don't
   apply.
 - **⌘1 to ⌘7 open windows**, in every window: Converter, Library,
-  Editor, Queue, Reader, Notes and Highlights, Writing. Don't reuse
+  Editor, Queue, Reader, Notes and Highlights, Writer. Don't reuse
   them. The editor's panes are ⌃⌘1 to ⌃⌘5.
 - **`@CommandsBuilder` has a 10-element cap** per group. Wrap
   longer groups in sub-Views — items past the 10th are silently

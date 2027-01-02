@@ -34,7 +34,7 @@ struct MaterialsView: View {
                     .help("List the project\u{2019}s books, to search or chat with only them")
                 }
                 if materials.isEmpty {
-                    Text("Right-click a book in the library, or a mark in Notes and Highlights, and choose Add to Writing Project.")
+                    Text("Right-click a book in the library, or a mark in Notes and Highlights, and choose Add to Writer Project.")
                         .foregroundStyle(.secondary)
                 }
                 ForEach(materials) { material in
