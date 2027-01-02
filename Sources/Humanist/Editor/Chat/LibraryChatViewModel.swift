@@ -86,7 +86,7 @@ final class LibraryChatViewModel: ObservableObject {
         // search_topic / search_library calls actually fire.
         let raw = UserDefaults.standard.string(forKey: "humanist.chat.ollamaModel")
             ?? ""
-        return raw.isEmpty ? "qwen3.5:9b" : raw
+        return raw.isEmpty ? LocalChatSuggestion.standardModel : raw
     }
 
     private var ollamaEmbeddingModel: String {

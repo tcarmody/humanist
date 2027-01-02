@@ -26,17 +26,37 @@ public struct LocalChatSuggestion: Sendable, Identifiable, Equatable {
         all.filter { $0.memoryGB <= memoryGB }
     }
 
+    /// Below this, nothing is suggested.
+    public static var leastMemoryGB: Int { all.map(\.memoryGB).min() ?? 0 }
+
     /// Whether a model of this size leaves a Mac with this much memory room
     /// to work. The model, its working memory and macOS all have to fit.
     public static func fits(sizeBytes: Int64, memoryBytes: UInt64) -> Bool {
         Double(sizeBytes) <= Double(memoryBytes) * 0.7
     }
 
+    /// The model for local chat until the person chooses one.
+    public static let standardModel = "gemma4:12b-mlx"
+
+    /// Checked 2027-01-02 on a 32 GB M5 with Scripts/time-local-models.py.
+    /// Left out after the same test: qwen3.5:9b and lfm3:1.7b (made things
+    /// up), bonsai-2:9b and gemma4:e4b (didn't search when they had to) and
+    /// mimo-v2.6:9b (added its own theories).
     public static let all: [LocalChatSuggestion] = [
-        .init(name: "lfm3:1.7b", note: "Very small and quick.", downloadGB: 1.7, memoryGB: 8),
-        .init(name: "bonsai-2:9b", note: "Small.", downloadGB: 3.2, memoryGB: 8),
-        .init(name: "gemma4:12b-mlx", note: "Lighter.", downloadGB: 7.7, memoryGB: 16),
-        .init(name: "mimo-v2.6:9b", note: "Lighter.", downloadGB: 8.7, memoryGB: 16),
-        .init(name: "inkling-2-mini", note: "Thorough, but slow.", downloadGB: 20, memoryGB: 32),
+        .init(
+            name: standardModel,
+            note: "The quickest of the reliable ones. Now and then it cites the wrong passage.",
+            downloadGB: 7.7, memoryGB: 24, thinking: .off
+        ),
+        .init(
+            name: "inkling-2-mini",
+            note: "The most careful, and a little slower. Takes about 24 GB of memory while it runs.",
+            downloadGB: 20.2, memoryGB: 32, thinking: .low
+        ),
+        .init(
+            name: "qwen3.8:27b-mlx",
+            note: "Accurate and wordy, and several times slower than the others.",
+            downloadGB: 18.2, memoryGB: 32, thinking: .low
+        ),
     ]
 }

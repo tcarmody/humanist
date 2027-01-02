@@ -202,7 +202,7 @@ final class BookChatViewModel: ObservableObject {
     private var ollamaModel: String {
         let raw = UserDefaults.standard.string(forKey: "humanist.chat.ollamaModel")
             ?? ""
-        return raw.isEmpty ? "qwen3.5:9b" : raw
+        return raw.isEmpty ? LocalChatSuggestion.standardModel : raw
     }
 
     /// Local Ollama embedding model tag. Independent from the chat

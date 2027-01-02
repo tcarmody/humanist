@@ -24,7 +24,13 @@ final class ChatThinkingTests: XCTestCase {
         XCTAssertEqual(ChatThinking.chosen(for: .cloudSonnet, defaults: defaults), .high)
         XCTAssertNil(ChatThinking.chosen(for: .cloudHaiku, defaults: defaults))
         XCTAssertEqual(ChatThinking.forOllama("inkling-2-mini:latest", defaults: defaults), .low)
-        XCTAssertNil(ChatThinking.forOllama("qwen3.8:27b", defaults: defaults))
+        XCTAssertNil(ChatThinking.forOllama("qwen4", defaults: defaults))
+    }
+
+    func test_a_suggested_model_thinks_as_it_did_in_the_test_unless_told() {
+        XCTAssertEqual(ChatThinking.forOllama("gemma4:12b-mlx", defaults: defaults), .off)
+        choose(.on, .localOllama, "gemma4:12b-mlx")
+        XCTAssertEqual(ChatThinking.forOllama("gemma4:12b-mlx", defaults: defaults), .on)
     }
 
     func test_reads_the_levels_ollama_lists() throws {

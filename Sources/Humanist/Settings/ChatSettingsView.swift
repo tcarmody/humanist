@@ -16,7 +16,7 @@ struct ChatSettingsView: View {
     @AppStorage("humanist.chat.backend")
     private var chatBackendRaw: String = ChatBackend.cloudHaiku.rawValue
     @AppStorage("humanist.chat.ollamaModel")
-    private var ollamaModel: String = "qwen3.5:9b"
+    private var ollamaModel: String = LocalChatSuggestion.standardModel
     /// Ollama embedding model tag. Independent from the chat model
     /// so users can run a small dedicated embedder (~300 MB) for
     /// retrieval and a heavier model for chat answers.

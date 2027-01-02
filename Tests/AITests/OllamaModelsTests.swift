@@ -132,9 +132,12 @@ final class OllamaModelsTests: XCTestCase {
     func test_suggestions_fit_the_mac() {
         let all = LocalChatSuggestion.all
         XCTAssertEqual(Set(all.map(\.name)).count, all.count)
-        let small = LocalChatSuggestion.suited(memoryGB: 8)
-        XCTAssertFalse(small.isEmpty)
-        XCTAssertTrue(small.allSatisfy { $0.memoryGB <= 8 })
+        XCTAssertTrue(LocalChatSuggestion.suited(memoryGB: 8).isEmpty)
+        XCTAssertEqual(
+            LocalChatSuggestion.suited(memoryGB: 24).map(\.name),
+            [LocalChatSuggestion.standardModel]
+        )
+        XCTAssertEqual(LocalChatSuggestion.suited(memoryGB: 32), all)
         for suggestion in all {
             XCTAssertTrue(LocalChatSuggestion.fits(
                 sizeBytes: Int64(suggestion.downloadGB * 1e9),

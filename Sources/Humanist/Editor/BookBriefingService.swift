@@ -91,7 +91,7 @@ final class BookBriefingService: ObservableObject {
     private var resolvedOllamaModel: String {
         let raw = UserDefaults.standard.string(forKey: "humanist.chat.ollamaModel")
             ?? ""
-        return raw.isEmpty ? "qwen3.5:9b" : raw
+        return raw.isEmpty ? LocalChatSuggestion.standardModel : raw
     }
 
     deinit { task?.cancel() }

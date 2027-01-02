@@ -24,13 +24,16 @@ struct LocalModelPicker: View {
                     standard: LocalChatSuggestion.named(model)?.thinking ?? thinking.own
                 )
             }
+            if models.status == .ready, models.suggestions.isEmpty {
+                remark("The local models that answered reliably in tests need a Mac with at least \(LocalChatSuggestion.leastMemoryGB) GB of memory. On this Mac, a cloud model will answer better.")
+            }
             if models.status == .ready, !models.suggestions.isEmpty {
                 DisclosureGroup("Suggested models for this Mac") {
                     SuggestedModels(model: $model, models: models)
                 }
             }
             DisclosureGroup("Use another model by name") {
-                TextField("Name", text: $model, prompt: Text("for example qwen3.5:9b"))
+                TextField("Name", text: $model, prompt: Text("for example \(LocalChatSuggestion.standardModel)"))
                 Link("Newest models with tool use on ollama.com", destination: Self.newestURL)
                     .font(.callout)
             }
@@ -112,6 +115,7 @@ struct SuggestedModels: View {
     @ObservedObject var models: LocalChatModels
 
     var body: some View {
+        Remark(text: "Chosen after a test with library chat's own instructions. All of them can search your books again while they answer.")
         ForEach(models.suggestions) { suggestion in
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 2) {
