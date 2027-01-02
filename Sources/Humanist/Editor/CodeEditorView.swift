@@ -46,6 +46,7 @@ struct CodeEditorView: View {
     /// `EditorSettingsDefaults`.
     let fontSize: Double
     let theme: String
+    var themeCSS = ""
     let lineNumbers: Bool
     let wordWrap: Bool
     /// Called when CodeMirror's cursor crosses a different `hu-page-N`
@@ -92,6 +93,7 @@ struct CodeEditorView: View {
                 searchRequest: searchRequest,
                 fontSize: fontSize,
                 theme: theme,
+                themeCSS: themeCSS,
                 lineNumbers: lineNumbers,
                 wordWrap: wordWrap,
                 onCursorAnchorChanged: onCursorAnchorChanged,
@@ -104,7 +106,7 @@ struct CodeEditorView: View {
             TextEditor(text: $text)
                 .font(.system(size: 12, design: .monospaced))
                 .scrollContentBackground(.hidden)
-                .background(Color(nsColor: .textBackgroundColor))
+                .background(HumanistTheme.page)
         }
     }
 
@@ -134,6 +136,7 @@ private struct CodeMirrorWebView: NSViewRepresentable {
     let searchRequest: EditorViewModel.SearchRequest?
     let fontSize: Double
     let theme: String
+    var themeCSS = ""
     let lineNumbers: Bool
     let wordWrap: Bool
     let onCursorAnchorChanged: ((String) -> Void)?
@@ -256,6 +259,10 @@ private struct CodeMirrorWebView: NSViewRepresentable {
             coordinator.lastFontSize = fontSize
             coordinator.pushFontSize(fontSize)
         }
+        if coordinator.lastThemeCSS != themeCSS {
+            coordinator.lastThemeCSS = themeCSS
+            coordinator.pushThemeCSS(themeCSS)
+        }
         if coordinator.lastTheme != theme {
             coordinator.lastTheme = theme
             coordinator.pushTheme(theme)
@@ -312,11 +319,13 @@ private struct CodeMirrorWebView: NSViewRepresentable {
         /// from the Settings pane so the first push always fires.
         var lastFontSize: Double = .nan
         var lastTheme: String = ""
+        var lastThemeCSS = ""
         var lastLineNumbers: Bool? = nil
         var lastWordWrap: Bool? = nil
         /// Pending preference values queued while JS wasn't ready.
         var pendingFontSize: Double?
         var pendingTheme: String?
+        var pendingThemeCSS: String?
         var pendingLineNumbers: Bool?
         var pendingWordWrap: Bool?
         /// Forwarded back to the VM when CodeMirror reports a new
@@ -423,6 +432,22 @@ private struct CodeMirrorWebView: NSViewRepresentable {
                 "humanistSetFontSize(\(Int(px)));", completionHandler: nil
             )
         }
+        /// The app theme's paper, ink and links.
+        func pushThemeCSS(_ css: String) {
+            guard ready, let webView else { pendingThemeCSS = css; return }
+            pendingThemeCSS = nil
+            webView.evaluateJavaScript("""
+            (function() {
+              var style = document.getElementById('humanist-app-theme');
+              if (!style) {
+                style = document.createElement('style');
+                style.id = 'humanist-app-theme';
+                document.head.appendChild(style);
+              }
+              style.textContent = \(jsString(css));
+            })();
+            """, completionHandler: nil)
+        }
         func pushTheme(_ mode: String) {
             guard ready, let webView else { pendingTheme = mode; return }
             pendingTheme = nil
@@ -510,6 +535,11 @@ private struct CodeMirrorWebView: NSViewRepresentable {
                 if let v = pendingFontSize {
                     DispatchQueue.main.async { [weak self] in
                         self?.pushFontSize(v)
+                    }
+                }
+                if let v = pendingThemeCSS {
+                    DispatchQueue.main.async { [weak self] in
+                        self?.pushThemeCSS(v)
                     }
                 }
                 if let v = pendingTheme {

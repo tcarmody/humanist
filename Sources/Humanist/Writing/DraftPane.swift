@@ -37,6 +37,8 @@ struct DraftPane: View {
         }
     }
 
+    @Environment(\.humanistTheme) private var theme
+
     var body: some View {
         VStack(spacing: 0) {
             formatBar
@@ -44,12 +46,13 @@ struct DraftPane: View {
             if editor.isFinding { findBar; Divider() }
             DraftPage(
                 editor: editor, project: project, part: part, texts: desk.texts,
-                style: ["font": font.css, "size": "\(size)px"]
+                style: HumanistTheme.draftStyle(theme)
+                    .merging(["font": font.css, "size": "\(size)px"]) { $1 }
             )
             Divider()
             statusLine
         }
-        .background(Color(nsColor: .textBackgroundColor))
+        .background(HumanistTheme.page)
         .background { keys }
         .onDisappear {
             editor.saveTitles()
@@ -155,7 +158,7 @@ struct DraftPane: View {
         .menuStyle(.borderlessButton)
         .padding(.horizontal, 12)
         .frame(height: 34)
-        .background(.bar)
+        .background(HumanistTheme.bar)
     }
 
     private func look(_ name: String, _ title: String, _ icon: String, _ key: String) -> some View {
@@ -234,7 +237,7 @@ struct DraftPane: View {
         .controlSize(.small)
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
-        .background(.bar)
+        .background(HumanistTheme.bar)
     }
 
     // MARK: - Status
@@ -262,6 +265,6 @@ struct DraftPane: View {
         .foregroundStyle(.secondary)
         .padding(.horizontal, 12)
         .frame(height: 24)
-        .background(.bar)
+        .background(HumanistTheme.bar)
     }
 }

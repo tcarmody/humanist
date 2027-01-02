@@ -42,7 +42,7 @@ struct ReOCRResultSheet: View {
                     .padding(8)
             }
             .frame(minWidth: 520, minHeight: 240)
-            .background(Color(nsColor: .textBackgroundColor))
+            .background(HumanistTheme.page)
             .overlay(
                 RoundedRectangle(cornerRadius: 6)
                     .strokeBorder(Color.secondary.opacity(0.2))

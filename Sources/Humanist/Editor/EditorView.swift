@@ -19,6 +19,7 @@ struct EditorView: View {
     // bridge.
     @AppStorage(EditorSettingsKeys.sourceFontSize)
     private var sourceFontSize: Double = EditorSettingsDefaults.sourceFontSize
+    @Environment(\.humanistTheme) private var appTheme
     @AppStorage(EditorSettingsKeys.sourceTheme)
     private var sourceTheme: String = EditorSettingsDefaults.sourceTheme
     @AppStorage(EditorSettingsKeys.sourceLineNumbers)
@@ -69,6 +70,7 @@ struct EditorView: View {
                             ),
                             viewModel: vm
                         )
+                        .background(HumanistTheme.sidebar)
                         .frame(minWidth: 220)
                     } detail: {
                         editorPanes(workingDir: book.workingDirectory)
@@ -378,7 +380,7 @@ struct EditorView: View {
                     pdfPaneToolbar
                 }
                 PDFKitView(pdfView: controller.pdfView)
-                    .background(Color(nsColor: .underPageBackgroundColor))
+                    .background(HumanistTheme.desk)
             }
         } else {
             VStack(spacing: 8) {
@@ -389,7 +391,7 @@ struct EditorView: View {
                 Button("Attach Original…") { attachSourcePDF() }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(nsColor: .windowBackgroundColor))
+            .background(HumanistTheme.background)
         }
     }
 
@@ -580,7 +582,8 @@ struct EditorView: View {
                     appearance: WYSIWYGAppearance(
                         fontFamily: EditorFontFamily(rawValue: wysiwygFontFamily) ?? .serif,
                         fontSize: wysiwygFontSize,
-                        theme: EditorThemeMode(rawValue: wysiwygTheme) ?? .system
+                        theme: EditorThemeMode(rawValue: wysiwygTheme) ?? .system,
+                        themeCSS: themeCSS(unless: wysiwygTheme)
                     ),
                     scrollRequest: vm.scrollWYSIWYGToAnchor,
                     onAnchorVisible: { id in vm.didReportWYSIWYGAnchor(id) },
@@ -642,6 +645,7 @@ struct EditorView: View {
                 searchRequest: vm.searchRequest,
                 fontSize: sourceFontSize,
                 theme: sourceTheme,
+                themeCSS: themeCSS(unless: sourceTheme, also: [".CodeMirror", ".CodeMirror-gutters"]),
                 lineNumbers: sourceLineNumbers,
                 wordWrap: sourceWordWrap,
                 onCursorAnchorChanged: { id in vm.didMoveCursorToAnchor(id) },
@@ -658,9 +662,9 @@ struct EditorView: View {
                 Text("(see preview)").font(.caption).foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(nsColor: .textBackgroundColor))
+            .background(HumanistTheme.page)
         } else {
-            Color(nsColor: .textBackgroundColor)
+            Rectangle().fill(HumanistTheme.page)
         }
     }
 
@@ -675,10 +679,18 @@ struct EditorView: View {
                 scrollRequest: vm.scrollPreviewToAnchor,
                 fontSize: previewFontSize,
                 theme: previewTheme,
+                themeCSS: themeCSS(unless: previewTheme),
                 onAnchorVisible: { id in vm.didReportPreviewAnchor(id) },
                 onParagraphVisible: { id in vm.didReportPreviewParagraph(id) }
             )
         }
+    }
+
+    /// The app theme's colors for a pane, unless Settings has it always
+    /// light or dark.
+    private func themeCSS(unless mode: String, also selectors: [String] = []) -> String {
+        mode == EditorThemeMode.system.rawValue
+            ? HumanistTheme.pageCSS(appTheme, also: selectors) : ""
     }
 
     @ViewBuilder
@@ -699,7 +711,7 @@ struct EditorView: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 4)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(HumanistTheme.bar)
         .overlay(alignment: .bottom) {
             Divider()
         }
@@ -716,7 +728,7 @@ struct EditorView: View {
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(HumanistTheme.background)
     }
 
     private func failureView(_ message: String) -> some View {

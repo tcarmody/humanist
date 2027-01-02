@@ -55,6 +55,10 @@ inherit them by default:
   exception and must resolve dynamically via
   `NSColor(name:dynamicProvider:)` so they still honor appearance
   changes.
+- **Every area has a theme color.** Use `HumanistTheme.page` for text
+  and lists, `.bar` for strips and pane headers, `.sidebar`,
+  `.surface` for cards and fields, and `.desk` around PDF pages, not
+  `.textBackgroundColor` or `.bar`. Under System they are the Mac's own.
 
 ## Menus
 

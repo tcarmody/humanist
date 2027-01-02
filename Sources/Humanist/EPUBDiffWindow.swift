@@ -16,6 +16,7 @@ struct EPUBDiffWindow: View {
             if let diff = presenter.currentDiff {
                 NavigationSplitView {
                     chapterList(diff: diff)
+                        .background(HumanistTheme.sidebar)
                 } detail: {
                     if let idx = selectedChapterIndex,
                        idx < diff.chapterDiffs.count {
@@ -188,7 +189,7 @@ private struct ChapterDiffDetail: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
-                .background(.bar)
+                .background(HumanistTheme.bar)
             Divider()
             Text(rightFilename)
                 .font(.caption.weight(.semibold))
@@ -196,7 +197,7 @@ private struct ChapterDiffDetail: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
-                .background(.bar)
+                .background(HumanistTheme.bar)
         }
     }
 
@@ -234,7 +235,7 @@ private struct ChapterDiffDetail: View {
                 }
             }
         }
-        .background(Color(nsColor: .textBackgroundColor))
+        .background(HumanistTheme.page)
     }
 }
 
@@ -321,7 +322,7 @@ private struct SideBySideRowView: View {
                         : Color.clear
                 )
         case .empty:
-            Color(nsColor: .controlBackgroundColor)
+            Rectangle().fill(HumanistTheme.surface)
                 .opacity(0.6)
                 .frame(maxWidth: .infinity, minHeight: 28)
         }

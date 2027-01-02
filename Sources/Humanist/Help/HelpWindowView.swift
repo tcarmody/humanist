@@ -26,6 +26,7 @@ struct HelpWindowView: View {
                 }
             }
             .listStyle(.sidebar)
+            .background(HumanistTheme.sidebar)
             .navigationTitle("Humanist Help")
             .frame(minWidth: 200, idealWidth: 220)
         } detail: {
@@ -53,6 +54,7 @@ struct HelpWindowView: View {
         let topic = HelpTopic(rawValue: selectedRaw) ?? .overview
         if let markdown = topic.loadMarkdown() {
             HelpWebView(markdown: markdown)
+                .background(HumanistTheme.page)
                 .navigationTitle(topic.displayTitle)
         } else {
             // Missing-resource fallback. Shouldn't fire in

@@ -196,6 +196,7 @@ struct WYSIWYGView: NSViewRepresentable {
               r.setProperty('--humanist-font-family', \"\(escapeJSString(app.fontFamily.cssStack))\");
               r.setProperty('--humanist-font-size', '\(app.fontSize)px');
               document.body.dataset.humanistTheme = '\(app.theme.rawValue)';
+              document.getElementById('humanist-app-theme').textContent = \"\(escapeJSString(app.themeCSS))\";
             })();
             """
             if isReady {
@@ -325,6 +326,8 @@ struct WYSIWYGAppearance: Equatable {
     var fontFamily: EditorFontFamily
     var fontSize: Double
     var theme: EditorThemeMode
+    /// The app theme's paper, ink and links.
+    var themeCSS = ""
 }
 
 /// A toolbar button press wrapped with a UUID nonce so each click is
@@ -526,6 +529,7 @@ private func renderEnvelope(
         a { color: -apple-system-blue; }
         :focus-visible { outline: 2px solid -apple-system-blue; outline-offset: 2px; }
       </style>
+      <style id="humanist-app-theme">\(appearance.themeCSS)</style>
       <script>
       (function() {
         function sanitize(html) {

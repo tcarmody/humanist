@@ -133,7 +133,7 @@ struct TesseractSetupSheet: View {
                         .font(.caption.monospaced())
                         .textSelection(.enabled)
                         .padding(8)
-                        .background(Color(nsColor: .textBackgroundColor))
+                        .background(HumanistTheme.page)
                         .cornerRadius(6)
                         .lineLimit(nil)
                     Button {
@@ -209,7 +209,7 @@ struct TesseractSetupSheet: View {
                             .padding(8)
                     }
                     .frame(height: 120)
-                    .background(Color(nsColor: .textBackgroundColor))
+                    .background(HumanistTheme.page)
                     .cornerRadius(6)
                 }
 
@@ -251,7 +251,7 @@ struct TesseractSetupSheet: View {
                 .keyboardShortcut(.defaultAction)
         }
         .padding(16)
-        .background(.bar)
+        .background(HumanistTheme.bar)
     }
 
     // MARK: - Install

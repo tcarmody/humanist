@@ -86,6 +86,7 @@ struct NotesWindowView: View {
                 }
             }
             .listStyle(.inset)
+            .background(HumanistTheme.page)
         }
     }
 

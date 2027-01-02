@@ -213,7 +213,7 @@ struct WelcomeSheet: View {
             .keyboardShortcut(.defaultAction)
         }
         .padding(16)
-        .background(.bar)
+        .background(HumanistTheme.bar)
     }
 
     // MARK: - Bullet helper

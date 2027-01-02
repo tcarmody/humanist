@@ -54,7 +54,7 @@ struct ChatInputRow: View {
             .padding(.vertical, 6)
             .background(
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(Color(nsColor: .textBackgroundColor))
+                    .fill(HumanistTheme.page)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 6, style: .continuous)

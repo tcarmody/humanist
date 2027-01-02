@@ -373,7 +373,7 @@ struct LibraryWindowView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .background(.bar)
+            .background(HumanistTheme.bar)
         case .unreadable:
             Label(
                 "Couldn't read the library catalog. Nothing will be saved over it until it can be read. Check iCloud Drive and relaunch, or bring back an earlier copy with File > Restore Library Catalog.",
@@ -383,7 +383,7 @@ struct LibraryWindowView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .background(.bar)
+            .background(HumanistTheme.bar)
         }
     }
 
@@ -682,6 +682,7 @@ struct LibraryWindowView: View {
         HSplitView {
             if showCollectionsSidebar {
                 collectionsSidebar
+                    .background(HumanistTheme.sidebar)
                     .frame(minWidth: 180, idealWidth: 220, maxWidth: 320)
             }
             browserColumn
@@ -2031,7 +2032,8 @@ struct LibraryWindowView: View {
         if library.entries.isEmpty {
             emptyState
         } else {
-            table.accessibilityHidden(isSearchingInsideBooks).overlay {
+            table.background(HumanistTheme.page)
+                .accessibilityHidden(isSearchingInsideBooks).overlay {
                 if isSearchingInsideBooks {
                     LibrarySearchResultsView(
                         query: searchQuery,
@@ -2039,10 +2041,10 @@ struct LibraryWindowView: View {
                         unavailableIDs: library.unavailableIDs,
                         search: bookSearch
                     )
-                    .background(Color(nsColor: .controlBackgroundColor))
+                    .background(HumanistTheme.surface)
                 } else if displayedEntries.isEmpty {
                     filteredEmptyState
-                        .background(Color(nsColor: .controlBackgroundColor))
+                        .background(HumanistTheme.surface)
                 }
             }
         }

@@ -20,7 +20,7 @@ Toolbar popover or ⌃⌘A. Changes apply live without a chapter reload.
 
 - **Font face** — Serif (Iowan Old Style → Hoefler → Georgia), New York, Sans-serif (San Francisco / Helvetica Neue), Monospace
 - **Font size**, **line spacing** (1.2×–2.2×), **margin width** (0–8em)
-- **Theme** — System / Sepia / Dark
+- **Theme** — Match App / Sepia / Dark. *Match App* gives the page the colors of the theme chosen in Settings → Appearance.
 
 ## Annotations
 

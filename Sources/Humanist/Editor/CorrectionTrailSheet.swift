@@ -59,7 +59,7 @@ struct CorrectionTrailSheet: View {
                     .help("Dismiss")
                 }
                 .padding(12)
-                .background(Color(nsColor: .controlBackgroundColor))
+                .background(HumanistTheme.surface)
             }
         }
         .frame(minWidth: 720, minHeight: 480)
@@ -156,7 +156,7 @@ struct CorrectionTrailSheet: View {
         .padding(10)
         .background(
             RoundedRectangle(cornerRadius: 8)
-                .fill(Color(nsColor: .controlBackgroundColor))
+                .fill(HumanistTheme.surface)
         )
     }
 
@@ -228,7 +228,7 @@ struct CorrectionTrailSheet: View {
             .frame(maxHeight: 140)
             .background(
                 RoundedRectangle(cornerRadius: 6)
-                    .fill(Color(nsColor: .textBackgroundColor))
+                    .fill(HumanistTheme.page)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 6)

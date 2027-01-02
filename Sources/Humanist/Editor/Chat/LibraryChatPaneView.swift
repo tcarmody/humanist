@@ -73,7 +73,7 @@ struct LibraryChatPaneView: View {
             fallbackStrip
             inputRow
         }
-        .background(Color(nsColor: .textBackgroundColor))
+        .background(HumanistTheme.page)
         .preferredColorScheme(resolvedAppearance.colorScheme)
     }
 

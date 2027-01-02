@@ -130,7 +130,7 @@ struct TwoUpProgressSheet: View {
             .padding(8)
             .background(
                 RoundedRectangle(cornerRadius: 6)
-                    .fill(Color(nsColor: .controlBackgroundColor))
+                    .fill(HumanistTheme.surface)
             )
 
             HStack {

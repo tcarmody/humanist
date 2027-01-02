@@ -17,7 +17,6 @@ final class PDFViewerController: ObservableObject {
         view.autoScales = true
         view.displayMode = .singlePageContinuous
         view.displaysPageBreaks = true
-        view.backgroundColor = NSColor.underPageBackgroundColor
         self.pdfView = view
 
         if let doc = PDFDocument(url: pdfURL) {
@@ -39,7 +38,9 @@ final class PDFViewerController: ObservableObject {
 struct PDFKitView: NSViewRepresentable {
     let pdfView: PDFView
     func makeNSView(context: Context) -> PDFView { pdfView }
-    func updateNSView(_ nsView: PDFView, context: Context) {}
+    func updateNSView(_ nsView: PDFView, context: Context) {
+        nsView.backgroundColor = HumanistTheme.nsColor(.desk, in: context.environment.humanistTheme)
+    }
 }
 
 /// Sidebar of page thumbnails. Bound to a controller's `pdfView` so
@@ -51,11 +52,11 @@ struct PDFThumbnailSidebar: NSViewRepresentable {
         let v = PDFThumbnailView()
         v.pdfView = pdfView
         v.thumbnailSize = NSSize(width: 110, height: 140)
-        v.backgroundColor = NSColor.windowBackgroundColor
         return v
     }
 
     func updateNSView(_ nsView: PDFThumbnailView, context: Context) {
-        // PDFThumbnailView keeps its own ref to pdfView; nothing to update.
+        // PDFThumbnailView keeps its own ref to pdfView.
+        nsView.backgroundColor = HumanistTheme.nsColor(.sidebar, in: context.environment.humanistTheme)
     }
 }

@@ -202,7 +202,7 @@ struct OllamaSetupSheet: View {
                             .padding(8)
                     }
                     .frame(height: 140)
-                    .background(Color(nsColor: .textBackgroundColor))
+                    .background(HumanistTheme.page)
                     .cornerRadius(6)
                 }
 
@@ -244,7 +244,7 @@ struct OllamaSetupSheet: View {
                 .keyboardShortcut(.defaultAction)
         }
         .padding(16)
-        .background(.bar)
+        .background(HumanistTheme.bar)
     }
 
     // MARK: - Step header

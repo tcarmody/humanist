@@ -24,6 +24,7 @@ struct EditionsWindowView: View {
                         .tag(item.paragraph)
                 }
             }
+            .background(HumanistTheme.sidebar)
             .navigationSplitViewColumnWidth(min: 150, ideal: 210)
         } detail: {
             VStack(spacing: 0) {
@@ -97,6 +98,7 @@ struct EditionsWindowView: View {
             ContentUnavailableView("Can\u{2019}t Compare", systemImage: "book.closed", description: Text(failure))
         } else {
             EditionsWebView(webView: model.webView)
+                .background(HumanistTheme.page)
                 .overlay {
                     if model.books == nil {
                         ProgressView("Matching the two books\u{2026}")

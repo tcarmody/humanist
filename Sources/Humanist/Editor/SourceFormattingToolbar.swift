@@ -169,7 +169,7 @@ struct SourceFormattingToolbar: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
-        .background(.bar)
+        .background(HumanistTheme.bar)
         .overlay(alignment: .bottom) { Divider() }
     }
 

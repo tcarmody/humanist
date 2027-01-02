@@ -135,6 +135,7 @@ private struct AttributedDocumentView: NSViewRepresentable {
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         guard let textView = scrollView.documentView as? NSTextView else { return }
+        textView.backgroundColor = HumanistTheme.nsColor(.page, in: context.environment.humanistTheme)
         load(into: textView)
     }
 
@@ -144,7 +145,6 @@ private struct AttributedDocumentView: NSViewRepresentable {
         textView.usesFontPanel = false
         textView.allowsUndo = false
         textView.textContainerInset = NSSize(width: 16, height: 16)
-        textView.backgroundColor = .textBackgroundColor
     }
 
     private func load(into textView: NSTextView) {
@@ -191,13 +191,13 @@ private struct MarkdownDocumentView: NSViewRepresentable {
         textView.usesFontPanel = false
         textView.allowsUndo = false
         textView.textContainerInset = NSSize(width: 16, height: 16)
-        textView.backgroundColor = .textBackgroundColor
         load(into: textView)
         return scrollView
     }
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         guard let textView = scrollView.documentView as? NSTextView else { return }
+        textView.backgroundColor = HumanistTheme.nsColor(.page, in: context.environment.humanistTheme)
         load(into: textView)
     }
 

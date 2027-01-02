@@ -41,7 +41,7 @@ struct Surya2SetupSheet: View {
                         .padding(8)
                 }
                 .frame(height: 110)
-                .background(Color(nsColor: .textBackgroundColor))
+                .background(HumanistTheme.page)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
                 HStack {
                     Button("Copy Command") {

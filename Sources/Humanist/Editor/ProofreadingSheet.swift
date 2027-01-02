@@ -201,7 +201,7 @@ private struct ScanView: View {
                 .frame(width: space.size.width, height: space.size.height)
             }
         }
-        .background(Color(nsColor: .underPageBackgroundColor))
+        .background(HumanistTheme.desk)
         .clipped()
         .accessibilityLabel("Scan of the page")
     }

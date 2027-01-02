@@ -28,15 +28,26 @@ struct HelpWebView: NSViewRepresentable {
 
     func updateNSView(_ nsView: WKWebView, context: Context) {
         let body = HelpMarkdownRenderer.render(markdown)
-        let html = Self.wrap(body: body)
+        let html = Self.wrap(body: body, theme: context.environment.humanistTheme)
         nsView.loadHTMLString(html, baseURL: nil)
+    }
+
+    private static func themeCSS(_ theme: HumanistThemeID) -> String {
+        let slots: [(String, HumanistTheme.Slot)] = [
+            ("--fg", .inkPrimary), ("--fg-muted", .inkSecondary), ("--rule", .divider),
+            ("--code-bg", .surface), ("--link", .accent),
+        ]
+        let rules = slots.compactMap { name, slot in
+            HumanistTheme.css(slot, in: theme).map { "\(name): \($0);" }
+        }
+        return rules.isEmpty ? "" : ":root { \(rules.joined(separator: " ")) }"
     }
 
     /// Wrap a rendered HTML fragment in the help-doc template.
     /// CSS adapts to light/dark via prefers-color-scheme; tables
     /// get tight borders + monospace for code blocks; max-width
     /// keeps long-form prose readable at large window sizes.
-    private static func wrap(body: String) -> String {
+    private static func wrap(body: String, theme: HumanistThemeID) -> String {
         """
         <!doctype html>
         <html>
@@ -147,6 +158,7 @@ struct HelpWebView: NSViewRepresentable {
         ::selection {
             background: rgba(0, 102, 204, 0.30);
         }
+        \(themeCSS(theme))
         </style>
         </head>
         <body>

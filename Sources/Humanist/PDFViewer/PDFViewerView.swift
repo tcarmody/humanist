@@ -33,6 +33,7 @@ struct PDFViewerView: View {
             if let document = model.controller.document {
                 NavigationSplitView {
                     sidebar
+                        .background(HumanistTheme.sidebar)
                         .navigationSplitViewColumnWidth(min: 160, ideal: 200, max: 360)
                 } detail: {
                     VStack(spacing: 0) {
@@ -45,7 +46,7 @@ struct PDFViewerView: View {
                             Divider()
                         }
                         PDFKitView(pdfView: model.controller.pdfView)
-                            .background(Color(nsColor: .underPageBackgroundColor))
+                            .background(HumanistTheme.desk)
                     }
                     .frame(minWidth: 480, minHeight: 480)
                     .overlay(alignment: .bottom) { toast }

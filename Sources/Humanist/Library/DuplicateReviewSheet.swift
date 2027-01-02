@@ -340,7 +340,7 @@ struct DuplicateReviewSheet: View {
             }
         }
         .padding()
-        .background(Color(.controlBackgroundColor))
+        .background(HumanistTheme.surface)
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .opacity(model.skippedGroups.contains(group.id) ? 0.5 : 1)
     }

@@ -136,6 +136,7 @@ struct PapersWindowView: View {
                 }
             }
             .listStyle(.inset)
+            .background(HumanistTheme.page)
         }
     }
 
@@ -256,7 +257,7 @@ struct PapersWindowView: View {
         .font(.callout)
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(.bar)
+        .background(HumanistTheme.bar)
     }
 
     @ViewBuilder
@@ -270,7 +271,7 @@ struct PapersWindowView: View {
             .font(.callout)
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .background(.bar)
+            .background(HumanistTheme.bar)
         } else if let problem = adder.indexProblem {
             HStack {
                 Label(
@@ -283,7 +284,7 @@ struct PapersWindowView: View {
             .font(.callout)
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .background(.bar)
+            .background(HumanistTheme.bar)
         }
     }
 

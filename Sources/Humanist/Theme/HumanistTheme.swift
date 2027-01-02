@@ -24,9 +24,9 @@ enum HumanistThemeID: String, CaseIterable, Identifiable {
     var blurb: String {
         switch self {
         case .system:    return "Default macOS appearance with the system accent color."
-        case .parchment: return "Warm cream paper, muted terracotta accent. Quiet and unhurried."
-        case .scholarly: return "Cream background, deep navy accent, serif titles. Reference-press feel."
-        case .studio:    return "Bright white surface with a vibrant rose accent. Modern lab aesthetic."
+        case .parchment: return "Cream paper in a frame of clay, with a terracotta accent. Warm and unhurried."
+        case .scholarly: return "Cream paper in a frame of navy, which turns to gold on navy in the dark. Serif titles."
+        case .studio:    return "A bright page in a frame of rose, with a vivid accent. Modern and crisp."
         }
     }
 
@@ -68,144 +68,231 @@ final class HumanistThemeStore: ObservableObject {
         }
     }
 
+    private var sheets: Task<Void, Never>?
+
     init() {
         let raw = UserDefaults.standard.string(forKey: Self.storageKey) ?? ""
         self.themeID = HumanistThemeID(rawValue: raw) ?? .system
+        sheets = Task { [weak self] in
+            for await parent in NotificationCenter.default
+                .notifications(named: NSWindow.willBeginSheetNotification)
+                .compactMap({ $0.object as? NSWindow }) {
+                // The sheet is attached right after this is posted.
+                await Task.yield()
+                self?.color(parent.attachedSheet)
+            }
+        }
+    }
+
+    /// A sheet is a window of its own, which SwiftUI draws in gray. Alerts
+    /// and the panels for opening and saving are left as the Mac has them.
+    private func color(_ sheet: NSWindow?) {
+        guard themeID != .system, let sheet, !(sheet is NSPanel) else { return }
+        sheet.backgroundColor = HumanistTheme.nsColor(.background, in: themeID)
     }
 }
 
-/// Palette accessors. Static properties resolve dynamically each
-/// time AppKit asks for a color, so the next redraw picks up the
-/// current theme. `HumanistChromeModifier` triggers that redraw
-/// across every window when the shared `HumanistThemeStore`
-/// publishes a change.
+extension EnvironmentValues {
+    /// The theme of the window, from `humanistChrome()`. Views that hand
+    /// colors to a web page or an AppKit view read it, so that they are
+    /// updated when the theme changes.
+    @Entry var humanistTheme: HumanistThemeID = HumanistTheme.current
+}
+
+/// The colors of the current theme.
+///
+/// Areas (`background`, `bar`, `sidebar`, `page`, `surface`, `desk`) are
+/// shape styles that look the theme up in the environment. Under System
+/// they are what macOS draws there anyway. `accent`, `divider` and the
+/// inks are `Color`s, for places that need one.
 enum HumanistTheme {
     static var current: HumanistThemeID {
         let raw = UserDefaults.standard.string(forKey: HumanistThemeStore.storageKey) ?? ""
         return HumanistThemeID(rawValue: raw) ?? .system
     }
 
+    /// Behind everything else in a window.
+    static let background = ThemeArea(slot: .background)
+    /// Toolbars, pane headers and the strips above and below a page.
+    static let bar = ThemeArea(slot: .bar)
+    static let sidebar = ThemeArea(slot: .sidebar)
+    /// Where text is read or written, and lists of books and papers.
+    static let page = ThemeArea(slot: .page)
+    /// Cards, fields and quoted text on top of the others.
+    static let surface = ThemeArea(slot: .surface)
+    /// Around the pages of a PDF.
+    static let desk = ThemeArea(slot: .desk)
+
     // Computed (not stored) so each access returns a fresh
     // `Color` whose identity reflects the current theme. SwiftUI's
-    // environment diffing for `.tint` / `.background` keys on
-    // value identity, so a stored-let `Color` (same identity
-    // whose underlying NSColor closure resolves at draw time)
-    // wouldn't propagate to descendant Toggles / Buttons / etc.
-    // when the user picks a new theme.
-    static var accent: Color          { dynamic(.accent) }
-    static var accentMuted: Color     { dynamic(.accentMuted) }
-    static var background: Color      { dynamic(.background) }
-    static var surface: Color         { dynamic(.surface) }
-    static var inkPrimary: Color      { dynamic(.inkPrimary) }
-    static var inkSecondary: Color    { dynamic(.inkSecondary) }
-    static var inkTertiary: Color     { dynamic(.inkTertiary) }
-    static var divider: Color         { dynamic(.divider) }
+    // environment diffing for `.tint` keys on value identity, so a
+    // stored-let `Color` (same identity whose underlying NSColor
+    // closure resolves at draw time) wouldn't propagate to
+    // descendant Toggles / Buttons / etc. when the user picks a new
+    // theme.
+    static var accent: Color       { Color(nsColor: nsColor(.accent, in: current)) }
+    static var accentMuted: Color  { accent.opacity(0.14) }
+    static var inkSecondary: Color { Color(nsColor: nsColor(.inkSecondary, in: current)) }
+    static var inkTertiary: Color  { Color(nsColor: nsColor(.inkTertiary, in: current)) }
+    static var divider: Color      { Color(nsColor: nsColor(.divider, in: current)) }
 
-    /// Display-context font that respects the current theme's
-    /// serif-titles preference. `.system(.title3, design: ...)`
-    /// won't reactively change on its own, so callers should use
-    /// this inside views attached to `.humanistChrome()` (the
-    /// chrome's @AppStorage observation triggers re-evaluation).
-    static func displayFont(_ style: Font.TextStyle) -> Font {
-        if current.usesSerifTitles {
-            return .system(style, design: .serif)
-        }
-        return .system(style)
-    }
-
-    enum Slot {
-        case accent, accentMuted, background, surface
+    enum Slot: CaseIterable {
+        case accent
+        case background, bar, sidebar, page, surface, desk
         case inkPrimary, inkSecondary, inkTertiary, divider
     }
 
-    private static func dynamic(_ slot: Slot) -> Color {
-        Color(nsColor: NSColor(name: nil) { appearance in
-            let dark = appearance.bestMatch(from: [.darkAqua, .vibrantDark]) != nil
-            return color(slot, in: current, dark: dark)
-        })
+    /// Follows light and dark by itself.
+    static func nsColor(_ slot: Slot, in theme: HumanistThemeID) -> NSColor {
+        guard let shade = theme.palette?[slot] else { return systemColor(slot) }
+        return NSColor(name: nil) { appearance in
+            let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            return NSColor(hex: dark ? shade.dark : shade.light)
+        }
     }
 
-    private static func color(_ slot: Slot, in theme: HumanistThemeID, dark: Bool) -> NSColor {
-        switch theme {
-        case .system:    return SystemPalette.color(slot, dark: dark)
-        case .parchment: return ParchmentPalette.color(slot, dark: dark)
-        case .scholarly: return ScholarlyPalette.color(slot, dark: dark)
-        case .studio:    return StudioPalette.color(slot, dark: dark)
+    private static func systemColor(_ slot: Slot) -> NSColor {
+        switch slot {
+        case .accent:           .controlAccentColor
+        case .background, .bar, .sidebar: .windowBackgroundColor
+        case .page:             .textBackgroundColor
+        case .surface:          .controlBackgroundColor
+        case .desk:             .underPageBackgroundColor
+        case .inkPrimary:       .labelColor
+        case .inkSecondary:     .secondaryLabelColor
+        case .inkTertiary:      .tertiaryLabelColor
+        case .divider:          .separatorColor
         }
+    }
+
+    // MARK: Web pages
+
+    /// The theme for the draft editor's page, by the names of its CSS
+    /// variables. Empty values leave the page's own colors.
+    static func draftStyle(_ theme: HumanistThemeID) -> [String: String] {
+        let slots: [String: Slot] = [
+            "paper": .page, "raised": .surface, "ink": .inkPrimary, "quiet": .inkSecondary,
+            "faint": .inkTertiary, "line": .divider, "accent": .accent,
+        ]
+        return slots.mapValues { css($0, in: theme) ?? "" }
+    }
+
+    /// Style rules that give a web page the theme's paper, ink and links.
+    /// Empty under System, which leaves pages as they are.
+    static func pageCSS(_ theme: HumanistThemeID, also selectors: [String] = []) -> String {
+        guard let paper = css(.page, in: theme), let ink = css(.inkPrimary, in: theme),
+              let accent = css(.accent, in: theme) else { return "" }
+        let painted = (["body"] + selectors).joined(separator: ", ")
+        // One line, as it is also put into scripts.
+        return ":root { color-scheme: light dark; } "
+            + "\(painted) { background-color: \(paper) !important; color: \(ink) !important; } "
+            + "a[href] { color: \(accent) !important; }"
+    }
+
+    /// Nil under System. Needs a page whose `color-scheme` is both.
+    static func css(_ slot: Slot, in theme: HumanistThemeID) -> String? {
+        theme.palette?[slot].map {
+            String(format: "light-dark(#%06x, #%06x)", $0.light, $0.dark)
+        }
+    }
+}
+
+/// One of the theme's areas as a fill or background.
+struct ThemeArea: ShapeStyle {
+    let slot: HumanistTheme.Slot
+
+    func resolve(in environment: EnvironmentValues) -> AnyShapeStyle {
+        let theme = environment.humanistTheme
+        if theme == .system {
+            switch slot {
+            case .bar: return AnyShapeStyle(.bar)
+            // Painting these would cover the window's own materials.
+            case .background, .sidebar: return AnyShapeStyle(.clear)
+            default: break
+            }
+        }
+        return AnyShapeStyle(Color(nsColor: HumanistTheme.nsColor(slot, in: theme)))
     }
 }
 
 // MARK: - palettes
 
-private enum SystemPalette {
-    static func color(_ slot: HumanistTheme.Slot, dark: Bool) -> NSColor {
-        switch slot {
-        case .accent:        return .controlAccentColor
-        case .accentMuted:   return .controlAccentColor.withAlphaComponent(0.14)
-        case .background:    return .windowBackgroundColor
-        case .surface:       return .controlBackgroundColor
-        case .inkPrimary:    return .labelColor
-        case .inkSecondary:  return .secondaryLabelColor
-        case .inkTertiary:   return .tertiaryLabelColor
-        case .divider:       return .separatorColor
+struct ThemePalette {
+    struct Shade { let light: UInt32, dark: UInt32 }
+
+    private let shades: [HumanistTheme.Slot: Shade]
+
+    fileprivate init(_ shades: [HumanistTheme.Slot: (UInt32, UInt32)]) {
+        self.shades = shades.mapValues { Shade(light: $0.0, dark: $0.1) }
+    }
+
+    subscript(slot: HumanistTheme.Slot) -> Shade? { shades[slot] }
+
+    /// Clay and terracotta around cream paper.
+    fileprivate static let parchment = ThemePalette([
+        .accent:       (0xA94A2A, 0xE08E70),
+        .background:   (0xF4E6D6, 0x2A1F19),
+        .bar:          (0xEFD5C1, 0x472D20),
+        .sidebar:      (0xEACDB7, 0x3B271D),
+        .page:         (0xFCF5EA, 0x221A15),
+        .surface:      (0xF8EBDB, 0x35281F),
+        .desk:         (0xD9C2AC, 0x1A130F),
+        .inkPrimary:   (0x2E2620, 0xEDE3D6),
+        .inkSecondary: (0x62513F, 0xB9A694),
+        .inkTertiary:  (0x8C7A67, 0x877665),
+        .divider:      (0xDDC3AD, 0x543D30),
+    ])
+
+    /// Navy around cream paper, with gold for navy's part in the dark.
+    fileprivate static let scholarly = ThemePalette([
+        .accent:       (0x1F3468, 0xD4B36A),
+        .background:   (0xF1E7CD, 0x211B14),
+        .bar:          (0xCBD4E6, 0x23325F),
+        .sidebar:      (0xD5DCEA, 0x1C2849),
+        .page:         (0xFBF6E6, 0x1C1711),
+        .surface:      (0xF5ECD5, 0x2F271C),
+        .desk:         (0xBFC4CC, 0x11151F),
+        .inkPrimary:   (0x241F16, 0xEFE8D6),
+        .inkSecondary: (0x544B3A, 0xB5AB96),
+        .inkTertiary:  (0x857B66, 0x827864),
+        .divider:      (0xC6C3B8, 0x3E4253),
+    ])
+
+    /// Rose around a page that is almost white, or almost black.
+    fileprivate static let studio = ThemePalette([
+        .accent:       (0xC81E6E, 0xF472B6),
+        .background:   (0xFDEFF6, 0x1E1420),
+        .bar:          (0xFAD1E4, 0x431C3C),
+        .sidebar:      (0xFBDCEA, 0x331A31),
+        .page:         (0xFFFAFC, 0x17111A),
+        .surface:      (0xFCEAF3, 0x2D1E30),
+        .desk:         (0xE6CFDB, 0x100B12),
+        .inkPrimary:   (0x1F1720, 0xF6EEF4),
+        .inkSecondary: (0x63505D, 0xB8A3B3),
+        .inkTertiary:  (0x927D8B, 0x85717F),
+        .divider:      (0xF0C3D8, 0x53304C),
+    ])
+}
+
+extension HumanistThemeID {
+    /// Nil for System, whose colors are the Mac's own.
+    var palette: ThemePalette? {
+        switch self {
+        case .system:    nil
+        case .parchment: .parchment
+        case .scholarly: .scholarly
+        case .studio:    .studio
         }
     }
 }
 
-private enum ParchmentPalette {
-    static func color(_ slot: HumanistTheme.Slot, dark: Bool) -> NSColor {
-        switch slot {
-        case .accent:        return dark ? hex(0xD78062) : hex(0xC4684A)
-        case .accentMuted:   return dark ? hex(0xD78062, alpha: 0.16) : hex(0xC4684A, alpha: 0.12)
-        case .background:    return dark ? hex(0x1E1B17) : hex(0xF5F1EB)
-        case .surface:       return dark ? hex(0x28241F) : hex(0xEBE6DD)
-        case .inkPrimary:    return dark ? hex(0xE8E4DC) : hex(0x2A2A28)
-        case .inkSecondary:  return dark ? hex(0x999388) : hex(0x6B6760)
-        case .inkTertiary:   return dark ? hex(0x6B665E) : hex(0x9A9489)
-        case .divider:       return dark ? hex(0x3A352C) : hex(0xDDD7CB)
-        }
+private extension NSColor {
+    convenience init(hex: UInt32) {
+        self.init(
+            srgbRed: CGFloat(hex >> 16 & 0xFF) / 255, green: CGFloat(hex >> 8 & 0xFF) / 255,
+            blue: CGFloat(hex & 0xFF) / 255, alpha: 1
+        )
     }
-}
-
-private enum ScholarlyPalette {
-    static func color(_ slot: HumanistTheme.Slot, dark: Bool) -> NSColor {
-        switch slot {
-        // Deep navy in light mode (#1B2A4E); warm gold in dark mode
-        // since navy on near-black would disappear.
-        case .accent:        return dark ? hex(0xC9A961) : hex(0x1B2A4E)
-        case .accentMuted:   return dark ? hex(0xC9A961, alpha: 0.16) : hex(0x1B2A4E, alpha: 0.10)
-        case .background:    return dark ? hex(0x1A1612) : hex(0xF6F0DF)
-        case .surface:       return dark ? hex(0x231D17) : hex(0xEDE6D2)
-        case .inkPrimary:    return dark ? hex(0xEDE6D2) : hex(0x2A2418)
-        case .inkSecondary:  return dark ? hex(0x9C927E) : hex(0x6E6451)
-        case .inkTertiary:   return dark ? hex(0x6E6552) : hex(0x9C9079)
-        case .divider:       return dark ? hex(0x3A3025) : hex(0xDCD4BD)
-        }
-    }
-}
-
-private enum StudioPalette {
-    /// DeepLearning.AI-inspired: vivid rose accent on near-white,
-    /// crisp grey borders, modern sans throughout.
-    static func color(_ slot: HumanistTheme.Slot, dark: Bool) -> NSColor {
-        switch slot {
-        case .accent:        return dark ? hex(0xF472B6) : hex(0xEC4899)
-        case .accentMuted:   return dark ? hex(0xF472B6, alpha: 0.18) : hex(0xEC4899, alpha: 0.10)
-        case .background:    return dark ? hex(0x0F0F13) : hex(0xFFFFFF)
-        case .surface:       return dark ? hex(0x1A1A1F) : hex(0xF3F4F6)
-        case .inkPrimary:    return dark ? hex(0xF3F4F6) : hex(0x111827)
-        case .inkSecondary:  return dark ? hex(0x9CA3AF) : hex(0x6B7280)
-        case .inkTertiary:   return dark ? hex(0x6B7280) : hex(0x9CA3AF)
-        case .divider:       return dark ? hex(0x2A2A33) : hex(0xE5E7EB)
-        }
-    }
-}
-
-private func hex(_ rgb: UInt32, alpha: CGFloat = 1.0) -> NSColor {
-    let r = CGFloat((rgb >> 16) & 0xFF) / 255.0
-    let g = CGFloat((rgb >> 8)  & 0xFF) / 255.0
-    let b = CGFloat( rgb        & 0xFF) / 255.0
-    return NSColor(red: r, green: g, blue: b, alpha: alpha)
 }
 
 // MARK: - chrome modifier
@@ -238,11 +325,16 @@ private struct ChromedView<Content: View>: View {
 
     var body: some View {
         let theme = store.themeID
-        let base = content.tint(HumanistTheme.accent)
-        if theme == .system {
-            base
-        } else {
-            base.background(HumanistTheme.background)
-        }
+        let isColored = theme != .system
+        // No branch for System: the window's state would be lost when the
+        // theme changes.
+        content
+            // Lists, tables and forms would paint their own white or gray.
+            .scrollContentBackground(isColored ? .hidden : .automatic)
+            .background(HumanistTheme.background)
+            .toolbarBackground(HumanistTheme.bar, for: .windowToolbar)
+            .toolbarBackgroundVisibility(isColored ? .visible : .automatic, for: .windowToolbar)
+            .tint(HumanistTheme.accent)
+            .environment(\.humanistTheme, theme)
     }
 }

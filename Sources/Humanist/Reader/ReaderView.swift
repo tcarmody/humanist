@@ -97,6 +97,7 @@ struct ReaderView: View {
     private var lineHeight: Double = 1.5
     @AppStorage("humanist.reader.marginEm")
     private var marginEm: Double = 2.0
+    @Environment(\.humanistTheme) private var appTheme
     @AppStorage("humanist.reader.theme")
     private var theme: ReaderTheme = .system
 
@@ -200,6 +201,7 @@ struct ReaderView: View {
             )
         ) {
             sidebarColumn(book: book)
+                .background(HumanistTheme.sidebar)
                 .frame(minWidth: 220, idealWidth: 260)
         } detail: {
             detailPane(book: book)
@@ -476,11 +478,12 @@ struct ReaderView: View {
                         fontStack: fontFamily.cssStack,
                         lineHeight: lineHeight,
                         marginEm: marginEm,
-                        themeName: theme.rawValue
+                        themeName: theme.rawValue,
+                        themeCSS: theme == .system ? HumanistTheme.pageCSS(appTheme) : ""
                     )
                 )
             }
-            .background(Color(nsColor: .textBackgroundColor))
+            .background(HumanistTheme.page)
         } else {
             VStack(spacing: 6) {
                 Image(systemName: "book.closed")
@@ -866,7 +869,7 @@ struct ReaderView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
-        .background(.bar)
+        .background(HumanistTheme.bar)
         .onAppear { isFindFocused = true }
     }
 
@@ -1177,7 +1180,7 @@ enum ReaderFontFamily: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// Reader theme. System tracks `prefers-color-scheme`; Sepia
+/// Reader theme. System has the colors of the app's theme; Sepia
 /// + Dark are explicit overrides for users who want a fixed
 /// reading palette independent of system appearance.
 enum ReaderTheme: String, CaseIterable, Identifiable, Sendable {
@@ -1187,7 +1190,7 @@ enum ReaderTheme: String, CaseIterable, Identifiable, Sendable {
 
     var displayName: String {
         switch self {
-        case .system: return "System"
+        case .system: return "Match App"
         case .sepia:  return "Sepia"
         case .dark:   return "Dark"
         }
@@ -1229,7 +1232,7 @@ private struct NoteEditorSheet: View {
                     .foregroundStyle(.secondary)
                     .padding(8)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color(nsColor: .controlBackgroundColor),
+                    .background(HumanistTheme.surface,
                                 in: RoundedRectangle(cornerRadius: 6))
                     .lineLimit(5)
             }
@@ -1240,7 +1243,7 @@ private struct NoteEditorSheet: View {
                 .font(.body)
                 .frame(minHeight: 120)
                 .padding(4)
-                .background(Color(nsColor: .textBackgroundColor),
+                .background(HumanistTheme.page,
                             in: RoundedRectangle(cornerRadius: 6))
                 .overlay(
                     RoundedRectangle(cornerRadius: 6)
@@ -1399,6 +1402,8 @@ struct WebReaderPane: NSViewRepresentable {
         let lineHeight: Double
         let marginEm: Double
         let themeName: String
+        /// The app theme's paper, ink and links, if the reader follows it.
+        var themeCSS = ""
     }
     var appearance: Appearance = Appearance(
         fontStack: ReaderFontFamily.serif.cssStack,
@@ -1535,12 +1540,15 @@ struct WebReaderPane: NSViewRepresentable {
         '}' +
         'html[data-hu-theme="dark"] a { color: #6db4ff !important; }';
       document.documentElement.appendChild(s);
-      window.humanistReaderAppearance = function(fontStack, lineHeight, marginEm, themeName) {
+      var appTheme = document.createElement('style');
+      document.documentElement.appendChild(appTheme);
+      window.humanistReaderAppearance = function(fontStack, lineHeight, marginEm, themeName, themeCSS) {
         var r = document.documentElement.style;
         r.setProperty('--hu-reader-font-family', fontStack);
         r.setProperty('--hu-reader-line-height', String(lineHeight));
         r.setProperty('--hu-reader-margin', marginEm + 'em');
         document.documentElement.setAttribute('data-hu-theme', themeName);
+        appTheme.textContent = themeCSS;
       };
     })();
     """
@@ -2349,7 +2357,7 @@ struct WebReaderPane: NSViewRepresentable {
             let theme = stringLiteral(app.themeName)
             let js = """
             if (typeof window.humanistReaderAppearance === 'function') {
-              humanistReaderAppearance(\(escapedFont), \(app.lineHeight), \(app.marginEm), \(theme));
+              humanistReaderAppearance(\(escapedFont), \(app.lineHeight), \(app.marginEm), \(theme), \(stringLiteral(app.themeCSS)));
             }
             """
             view.evaluateJavaScript(js, completionHandler: nil)

@@ -83,7 +83,7 @@ struct SpellCheckSheet: View {
             .padding(10)
             .background(
                 RoundedRectangle(cornerRadius: 6)
-                    .fill(Color(nsColor: .textBackgroundColor))
+                    .fill(HumanistTheme.page)
             )
         }
     }
@@ -114,7 +114,7 @@ struct SpellCheckSheet: View {
                 .frame(maxHeight: 140)
                 .background(
                     RoundedRectangle(cornerRadius: 6)
-                        .fill(Color(nsColor: .controlBackgroundColor))
+                        .fill(HumanistTheme.surface)
                 )
             }
         }
@@ -211,7 +211,7 @@ struct SpellCheckSheet: View {
                 )
         }
         .padding(16)
-        .background(.bar)
+        .background(HumanistTheme.bar)
     }
 
     // MARK: - Actions

@@ -26,6 +26,7 @@ struct PreviewView: View {
     /// loaded XHTML via injected `<style>` overrides.
     let fontSize: Double
     let theme: String
+    var themeCSS = ""
     /// Callback fired when the JS-injected IntersectionObserver
     /// reports a new topmost-visible page anchor (back-sync from
     /// preview scroll → PDF page).
@@ -43,7 +44,7 @@ struct PreviewView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(nsColor: .textBackgroundColor))
+        .background(HumanistTheme.page)
     }
 
     @ViewBuilder
@@ -57,6 +58,7 @@ struct PreviewView: View {
                 scrollRequest: scrollRequest,
                 fontSize: fontSize,
                 theme: theme,
+                themeCSS: themeCSS,
                 onAnchorVisible: onAnchorVisible,
                 onParagraphVisible: onParagraphVisible
             )
@@ -126,6 +128,7 @@ private final class WebPreviewModel: NSObject, ObservableObject,
     /// in `didFinish` once the document is loaded and queryable.
     var pendingFontSize: Double?
     var pendingTheme: String?
+    var pendingThemeCSS = ""
     /// Forwarded back to EditorViewModel when JS reports a new
     /// topmost-visible page anchor (`hu-page-*`).
     var onAnchorVisible: ((String) -> Void)?
@@ -152,7 +155,7 @@ private final class WebPreviewModel: NSObject, ObservableObject,
         else { return }
         pendingFontSize = nil
         pendingTheme = nil
-        let css = WebPreview.overrideCSS(fontSize: size, theme: theme)
+        let css = WebPreview.overrideCSS(fontSize: size, theme: theme) + pendingThemeCSS
         let escaped = (try? JSONSerialization.data(
             withJSONObject: [css], options: []
         )).flatMap { String(data: $0, encoding: .utf8) } ?? "[\"\"]"
@@ -232,6 +235,7 @@ private struct WebPreviewPane: View {
     let scrollRequest: EditorViewModel.AnchorScrollRequest?
     let fontSize: Double
     let theme: String
+    var themeCSS = ""
     let onAnchorVisible: ((String) -> Void)?
     let onParagraphVisible: ((String) -> Void)?
     @StateObject private var model = WebPreviewModel()
@@ -245,6 +249,7 @@ private struct WebPreviewPane: View {
                 scrollRequest: scrollRequest,
                 fontSize: fontSize,
                 theme: theme,
+                themeCSS: themeCSS,
                 model: model
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -306,6 +311,7 @@ private struct WebPreview: NSViewRepresentable {
     let scrollRequest: EditorViewModel.AnchorScrollRequest?
     let fontSize: Double
     let theme: String
+    var themeCSS = ""
     let model: WebPreviewModel
 
     func makeNSView(context: Context) -> WKWebView {
@@ -344,9 +350,10 @@ private struct WebPreview: NSViewRepresentable {
             // Defer until didFinish — flushPendingScroll's analog.
             model.pendingFontSize = fontSize
             model.pendingTheme = theme
+            model.pendingThemeCSS = themeCSS
             return
         }
-        let css = Self.overrideCSS(fontSize: fontSize, theme: theme)
+        let css = Self.overrideCSS(fontSize: fontSize, theme: theme) + themeCSS
         let escaped = (try? JSONSerialization.data(
             withJSONObject: [css], options: []
         )).flatMap { String(data: $0, encoding: .utf8) } ?? "[\"\"]"

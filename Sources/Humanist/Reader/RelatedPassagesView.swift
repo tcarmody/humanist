@@ -31,7 +31,7 @@ struct RelatedPassagesView: View {
             }
             content.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(Color(nsColor: .textBackgroundColor))
+        .background(HumanistTheme.page)
     }
 
     @ViewBuilder private var content: some View {

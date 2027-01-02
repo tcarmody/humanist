@@ -20,7 +20,7 @@ To open an EPUB from Finder, right-click it and choose *Open With → Humanist*.
 
 ### Read
 
-- EPUBs open in a quiet reader with contents, your marks and a chat beside the page. Scroll or turn pages, and choose the font, spacing, margins and a System, Sepia or Dark theme.
+- EPUBs open in a quiet reader with contents, your marks and a chat beside the page. Scroll or turn pages, and choose the font, spacing, margins and a page that matches the app's theme, or Sepia or Dark.
 - Highlight in five colors, write notes, and bookmark. *Notes and Highlights* (⌘6) lists the marks from all your books.
 - Footnotes open in a pop-up over the page. Find (⌘F) covers the whole book.
 - *Copy with Citation* (⇧⌘C) gives the source in Chicago, MLA or APA style, with the printed page where the book marks its pages.

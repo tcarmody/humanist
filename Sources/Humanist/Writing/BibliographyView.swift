@@ -24,7 +24,7 @@ struct BibliographyView: View {
             }
             .padding(.horizontal, 12)
             .frame(height: 34)
-            .background(.bar)
+            .background(HumanistTheme.bar)
             Divider()
             if entries.isEmpty {
                 ContentUnavailableView(
@@ -43,7 +43,7 @@ struct BibliographyView: View {
                 }
             }
         }
-        .background(Color(nsColor: .textBackgroundColor))
+        .background(HumanistTheme.page)
         .sheet(item: $editing) { SourceFormsSheet(desk: desk, projectID: project.id, source: $0) }
     }
 

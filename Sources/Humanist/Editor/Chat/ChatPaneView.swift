@@ -67,7 +67,7 @@ struct ChatPaneView: View {
             fallbackStrip
             inputRow
         }
-        .background(Color(nsColor: .textBackgroundColor))
+        .background(HumanistTheme.page)
         // Chat-specific color-scheme override. Auto (nil) inherits
         // from the parent window; light / dark force the chat pane
         // independent of the surrounding app.

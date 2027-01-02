@@ -70,8 +70,7 @@ struct ContentView: View {
         // real `.toolbar` (the floating-glass toolbar samples
         // through to the content beneath; an opaque root
         // background defeats it). `ModeStrip` itself uses
-        // `.background(.bar)`, the system material that adapts
-        // automatically.
+        // `.background(HumanistTheme.bar)`, which adapts automatically.
         // Drop target accepts PDFs (added to queue) or EPUBs (open editor
         // directly). Folders enumerate to PDFs.
         .dropDestination(for: URL.self) { urls, _ in
@@ -513,7 +512,7 @@ struct ContentView: View {
                     .padding(.horizontal, 12)
                     .listRowBackground(
                         RoundedRectangle(cornerRadius: 10)
-                            .fill(Color(nsColor: .controlBackgroundColor))
+                            .fill(HumanistTheme.surface)
                             .padding(.vertical, 3)
                     )
                     .listRowSeparator(.hidden)
@@ -536,7 +535,7 @@ struct ContentView: View {
                                 .padding(.horizontal, 12)
                                 .listRowBackground(
                                     RoundedRectangle(cornerRadius: 10)
-                                        .fill(Color(nsColor: .controlBackgroundColor))
+                                        .fill(HumanistTheme.surface)
                                         .padding(.vertical, 3)
                                 )
                                 .listRowSeparator(.hidden)

@@ -68,7 +68,7 @@ struct ReaderChatPaneView: View {
             fallbackStrip
             inputRow
         }
-        .background(Color(nsColor: .textBackgroundColor))
+        .background(HumanistTheme.page)
         .preferredColorScheme(resolvedAppearance.colorScheme)
         .sheet(isPresented: $showBriefingSheet) {
             BriefingSheetContainer(

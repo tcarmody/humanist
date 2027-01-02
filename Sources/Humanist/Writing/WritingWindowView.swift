@@ -41,6 +41,7 @@ struct WritingWindowView: View {
     var body: some View {
         NavigationSplitView(columnVisibility: $columns) {
             projectList
+                .background(HumanistTheme.sidebar)
                 .navigationSplitViewColumnWidth(Self.listWidth)
         } detail: {
             // The outline isn't a column of the window, because SwiftUI
@@ -53,6 +54,7 @@ struct WritingWindowView: View {
                         .listStyle(.inset)
                         .frame(width: outlineWidth)
                         .frame(maxHeight: .infinity)
+                        .background(HumanistTheme.page)
                     OutlineDivider(width: $outlineWidth)
                 }
                 detail
@@ -61,7 +63,9 @@ struct WritingWindowView: View {
             // The side columns don't get narrower with the window, so each
             // has one width.
             .inspector(isPresented: $showsInspector) {
-                inspector.inspectorColumnWidth(Self.inspectorWidth)
+                inspector
+                    .background(HumanistTheme.sidebar)
+                    .inspectorColumnWidth(Self.inspectorWidth)
             }
         }
         .frame(minWidth: narrowest, minHeight: 460)
@@ -587,7 +591,7 @@ private struct OutlineDivider: View {
 
     var body: some View {
         // Wide enough to grab: the views beside it take the clicks on them.
-        Color(nsColor: .textBackgroundColor)
+        Rectangle().fill(HumanistTheme.page)
             .frame(width: 7)
             .overlay { Divider() }
             .contentShape(Rectangle())

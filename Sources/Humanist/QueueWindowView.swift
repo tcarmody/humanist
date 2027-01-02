@@ -65,6 +65,7 @@ struct QueueWindowView: View {
                 TableRow(job)
             }
         }
+        .background(HumanistTheme.page)
         .navigationTitle("Humanist Queue")
         .frame(minWidth: 720, minHeight: 360)
     }
