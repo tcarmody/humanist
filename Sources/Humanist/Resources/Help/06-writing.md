@@ -66,7 +66,7 @@ The project's books also appear in the library's sidebar under *Writing Projects
 
 Both are in the inspector, beside *Section* and *Project*. Neither can change your draft.
 
-**Chat** answers questions about the section you are in, or about the whole draft: what is missing, which notes you haven't used, what speaks against you. It knows the outline, the synopses, the text and what you gathered, and looks for passages in the project's books. *Answer from* widens that to the whole library. Click a source below an answer to open it there, or right-click it and choose *Cite in Draft…*. *Keep as Note* puts an answer with the notes of the section. Chat uses the model chosen in *Settings → Chat*. With a cloud model, the text you ask about is sent to it with your question.
+**Chat** answers questions about the section you are in, or about the whole draft: what is missing, which notes you haven't used, what speaks against you. It knows the outline, the synopses, the text and what you gathered, and looks for passages in the project's books. *Answer from* widens that to the whole library. Click a source below an answer to open it there, or right-click it and choose *Cite in Draft…*. *Keep as Note* puts an answer with the notes of the section. Chat uses the model chosen in *Settings → Chat*, the same as for books and the library. With a cloud model, the text you ask about is sent to it with your question. With a local one (Ollama), your draft stays on your Mac.
 
 **Check** compares the quotations in the selected section, or in the whole draft, with the books they are from. It reads the books on your Mac and asks no model. It lists:
 

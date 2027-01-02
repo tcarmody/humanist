@@ -84,7 +84,7 @@ The model decides whether to call a tool based on what it needs; you'll see a to
 
 ## Answering backends
 
-Settings → Chat → Book Chat:
+Settings → Chat → Chat Model. It applies to the chat with a book, with the library and with your draft:
 
 - **Cloud (Haiku 5.5)** — fast, cheap (~$0.01/query at typical scope)
 - **Cloud (Sonnet 5.5)** — better on comparative questions (~$0.17/query)
