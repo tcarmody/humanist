@@ -5,8 +5,11 @@ import ZIPFoundation
 /// notes that lead back to the text.
 public enum BookWriter {
 
-    public static func write(_ manuscript: Manuscript, to url: URL) throws {
-        try Package.write(files(manuscript), to: url)
+    /// - Parameter cover: A JPEG.
+    public static func write(_ manuscript: Manuscript, cover: Data? = nil, to url: URL) throws {
+        var parts = files(manuscript, hasCover: cover != nil).map { ($0.path, Data($0.text.utf8)) }
+        if let cover { parts.append(("EPUB/cover.jpg", cover)) }
+        try Package.write(parts, to: url)
     }
 
     private struct Page {
@@ -27,7 +30,7 @@ public enum BookWriter {
     }
 
     static func files(
-        _ manuscript: Manuscript, at date: Date = Date()
+        _ manuscript: Manuscript, hasCover: Bool = false, at date: Date = Date()
     ) -> [(path: String, text: String)] {
         var pages: [Page] = []
         if manuscript.hasTitlePage {
@@ -58,15 +61,25 @@ public enum BookWriter {
         return [
             ("mimetype", "application/epub+zip"),
             ("META-INF/container.xml", container),
-            ("EPUB/book.opf", package(manuscript, pages.map(\.name), order: order, at: date)),
+            ("EPUB/book.opf", package(
+                manuscript, pages.map(\.name), order: order, hasCover: hasCover, at: date
+            )),
             ("EPUB/contents.xhtml", contents(pages, manuscript)),
             ("EPUB/book.css", style),
-        ] + pages.map {
+        ] + (hasCover ? [("EPUB/cover.xhtml", coverPage(manuscript))] : []) + pages.map {
             ("EPUB/\($0.name).xhtml", html(title: $0.title, type: $0.type, body: $0.body))
         }
     }
 
     // MARK: - Pages
+
+    /// The picture as large as the screen, whatever its shape.
+    private static func coverPage(_ manuscript: Manuscript) -> String {
+        let name = DraftXHTML.escaped(manuscript.title.isEmpty ? "Untitled" : manuscript.title)
+        return html(
+            title: manuscript.title, type: "cover", body: "<img src=\"cover.jpg\" alt=\"Cover: \(name)\"/>"
+        )
+    }
 
     private static func title(_ manuscript: Manuscript) -> String {
         "<h1>\(DraftXHTML.escaped(manuscript.title))</h1>"
@@ -296,13 +309,15 @@ public enum BookWriter {
     }
 
     private static func package(
-        _ manuscript: Manuscript, _ pages: [String], order: [String], at date: Date
+        _ manuscript: Manuscript, _ pages: [String], order: [String],
+        hasCover: Bool, at date: Date
     ) -> String {
         let modified = date.formatted(.iso8601.year().month().day().time(includingFractionalSeconds: false).timeZone(separator: .omitted))
-        let items = pages.map {
+        let front = hasCover ? ["cover"] : []
+        let items = (front + pages).map {
             "<item id=\"\($0)\" href=\"\($0).xhtml\" media-type=\"application/xhtml+xml\"/>"
         }.joined(separator: "\n")
-        let spine = order.map { "<itemref idref=\"\($0)\"/>" }.joined(separator: "\n")
+        let spine = (front + order).map { "<itemref idref=\"\($0)\"/>" }.joined(separator: "\n")
         let title = manuscript.title.isEmpty ? "Untitled" : manuscript.title
         return """
             <?xml version="1.0" encoding="UTF-8"?>
@@ -312,11 +327,13 @@ public enum BookWriter {
             <dc:title>\(DraftXHTML.escaped(title))</dc:title>
             <dc:language>en</dc:language>
             \(manuscript.author.isEmpty ? "" : "<dc:creator>\(DraftXHTML.escaped(manuscript.author))</dc:creator>\n")\
-            <meta property="dcterms:modified">\(modified)</meta>
+            <meta property="dcterms:modified">\(modified)</meta>\
+            \(hasCover ? "\n<meta name=\"cover\" content=\"cover-image\"/>" : "")
             </metadata>
             <manifest>
             <item id="contents" href="contents.xhtml" media-type="application/xhtml+xml" properties="nav"/>
-            <item id="css" href="book.css" media-type="text/css"/>
+            <item id="css" href="book.css" media-type="text/css"/>\
+            \(hasCover ? coverItem : "")
             \(items)
             </manifest>
             <spine>
@@ -326,6 +343,11 @@ public enum BookWriter {
 
             """
     }
+
+    private static let coverItem = """
+
+        <item id="cover-image" href="cover.jpg" media-type="image/jpeg" properties="cover-image"/>
+        """
 
     private static let container = """
         <?xml version="1.0" encoding="UTF-8"?>
@@ -353,6 +375,8 @@ public enum BookWriter {
         aside p { text-indent: 0; }
         a.back { text-decoration: none; }
         .small-caps { font-variant: small-caps; }
+        .cover { margin: 0 -5%; text-align: center; }
+        .cover img { max-width: 100%; max-height: 98vh; }
         .titlepage, .part { text-align: center; margin-top: 25%; }
         .author { text-indent: 0; margin-top: 1.5em; text-align: center; }
         .dedication { margin: 30% 10% 0; text-align: center; font-style: italic; }
@@ -370,14 +394,17 @@ public enum BookWriter {
 /// A file made of other files, as Word's and EPUB's are.
 enum Package {
     static func write(_ parts: [(path: String, text: String)], to url: URL) throws {
+        try write(parts.map { ($0.path, Data($0.text.utf8)) }, to: url)
+    }
+
+    static func write(_ parts: [(path: String, data: Data)], to url: URL) throws {
         // Beside the old file until it is complete.
         let new = url.deletingLastPathComponent()
             .appendingPathComponent(".\(UUID().uuidString).\(url.pathExtension)")
         defer { try? FileManager.default.removeItem(at: new) }
         do {
             let archive = try Archive(url: new, accessMode: .create)
-            for (path, text) in parts {
-                let data = Data(text.utf8)
+            for (path, data) in parts {
                 // An EPUB says what it is in plain bytes at the start.
                 try archive.addEntry(
                     with: path, type: .file, uncompressedSize: Int64(data.count),
