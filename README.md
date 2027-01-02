@@ -216,7 +216,7 @@ Each editor's chat pane and the dedicated library chat window share one engine. 
 
 - **Cloud (Haiku 5.5)** — fast, cheap (~$0.01/query at typical scope)
 - **Cloud (Sonnet 5.5)** — better synthesis on comparative questions (~$0.17/query)
-- **Local (Ollama)** — fully on-device. Default is **qwen3.5:9b** (~5 GB), which supports tool calls so the agentic loop's `search_book` / `search_topic` / `search_library` tools fire on local too. Existing setups keep their previously-chosen model via `@AppStorage`; only fresh installs see the new default. Any model can be picked in Settings → Chat, but tool-capable models (qwen3.5:9b, llama3.1:8b, etc.) are the right choice if you want the agentic retrieval path.
+- **Local (Ollama)** — on your Mac. Settings → Chat lists the installed models with what they can do, and suggests others that suit the Mac's memory, with a download button. Models with tool use can search again while they answer; the others answer from the first retrieval. The default is **qwen3.5:9b**. The suggestions are a short list kept by hand in `Sources/AI/LocalChatSuggestion.swift`; `Scripts/time-local-models.py` measures candidates for it.
 
 ## Library
 
@@ -276,7 +276,7 @@ External dependencies that *are* installed by the user on first launch via in-ap
 
 - **Surya 2.5** (~1.5 GB) — optional engine that reads whole pages on the Mac, for scans with columns or tables. It lives in `~/Library/Application Support/Humanist/Surya 2.5` and runs its model in its own copy of `llama.cpp`. Pick it in the launcher's *OCR Engine* menu (or `humanist-cli convert --surya-2.5`); the first time, a sheet shows the install command. On 45 scanned test pages it got 3.7% of characters wrong, against 36% for Apple Vision on its own. It can write a wrong digit or repeat a passage without warning. The model is free for personal use, research and companies under $5M; larger ones need a licence from Datalab.
 - **Additional Tesseract languages** — eng/grc/lat/heb ship bundled; other languages (Arabic, Chinese, Japanese, Korean, Sanskrit, Coptic, Syriac, etc.) can be added via `brew install tesseract-lang` and Humanist picks them up automatically once the data is on disk.
-- **Ollama + Gemma 4 26B MoE** (~18 GB) — local chat backend. Optional; the chat pane defaults to Cloud (Haiku). Wizard at *Settings → AI → Set Up Local Chat…* walks through `ollama pull gemma4:26b`.
+- **Ollama and a chat model** (2 to 20 GB) — local chat backend. Optional; the chat pane defaults to Cloud (Haiku). *Settings → Chat* lists and downloads models; *Set Up Local Chat…* there walks through installing Ollama.
 
 Each wizard mirrors the same three-step flow: install the package manager (Homebrew / uv / Ollama), install the dependency, verify. Live streamed install output, contextual error messages, and a "Skip" option that's always honored.
 

@@ -66,7 +66,7 @@ The same data feeds the `search_topic` tool the library chat agentic loop can ca
 
 ## Agentic tool use
 
-Both library chat and per-book chat run an agentic loop on **Cloud Sonnet / Haiku** and on **Ollama** (with a tool-capable model — qwen3.5:9b is the default; gemma4:26b can't do tool calls).
+Both library chat and per-book chat run an agentic loop on **Cloud Sonnet / Haiku** and on **Ollama**, with a model that can use tools. Most recent ones can. One that can't still answers, from the passages Humanist finds for your question first.
 
 Per-book tools:
 
@@ -88,7 +88,7 @@ Settings → Chat → Chat Model. It applies to the chat with a book, with the l
 
 - **Cloud (Haiku 5.5)** — fast, cheap (~$0.01/query at typical scope)
 - **Cloud (Sonnet 5.5)** — better on comparative questions (~$0.17/query)
-- **Local (Ollama)** — fully on-device. Default qwen3.5:9b. Tool-capable.
+- **Local (Ollama)** — on your Mac, free of charge. *Ollama model* lists what you have installed and says which models can't search your books or are too large for your Mac's memory. *Suggested models for this Mac* lists a few that suit chat; **Download** gets one and **Use** switches to it. A smaller model answers sooner, a larger one more thoroughly. A model marked *cloud* runs on Ollama's servers, so your questions and passages are sent there.
 
 ## Other per-conversation features
 
