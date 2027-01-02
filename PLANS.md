@@ -230,7 +230,7 @@ Different books share under 2% by the same measure that gives these pairs
 
 A text that one book has several times, such as a chapter in a variorum,
 is followed in one copy. What only one book has, such as essays after an
-unfinished serial, can still get a few wrong pairs of a line or two.
+unfinished serial, can still get a wrong pair or two.
 
 **Not tested:** unrelated scripts such as Greek with English, and
 philosophy with few names.

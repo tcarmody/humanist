@@ -298,6 +298,11 @@ public struct EditionMatcher: Sendable {
                         consider(totals[near] + way(cells[near]) - way(cell), near)
                         near -= 1
                     }
+                    // Of lines that are the same, the one that comes next.
+                    if cell.right > 0, case let last = latest[Int(cell.right) - 1], last >= 0,
+                       cells[last].left == cell.left - 1 {
+                        consider(totals[last] + way(cells[last]) - way(cell) + 0.5, last)
+                    }
                     let above = latest[Int(cell.right)]
                     if above >= 0, cell.left - cells[above].left <= 4 {
                         consider(totals[above] + way(cells[above]) - way(cell), above)
@@ -339,10 +344,26 @@ public struct EditionMatcher: Sendable {
         }
 
         /// Where one book has what the other hasn't, some paragraphs still share
-        /// a few words. Such pairs are weak, and so are those around them.
+        /// a few words. Such pairs are weak and stand alone or among others
+        /// as weak.
         func withoutStrays(_ chain: [Cell]) -> [Cell] {
             let most = log(Float(min(left.words.count, right.words.count) + 1))
+            /// What the pairs nearby share, in both books.
+            func support(_ index: Int) -> Float {
+                var sum: Float = 0
+                for step in [-1, 1] {
+                    var at = index + step
+                    while chain.indices.contains(at),
+                          abs(chain[at].left - chain[index].left) <= 12, abs(chain[at].right - chain[index].right) <= 12 {
+                        sum += chain[at].gain
+                        at += step
+                    }
+                }
+                return sum
+            }
             return chain.indices.filter { index in
+                guard chain[index].gain < 4 * most else { return true }
+                if support(index) < 2 * most { return false }
                 guard chain[index].gain < 2 * most else { return true }
                 let around = chain[max(0, index - 8)..<min(chain.count, index + 9)].map(\.gain).sorted()
                 return around[around.count / 2] >= 0.4 * most
