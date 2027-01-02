@@ -80,7 +80,7 @@ struct WelcomeSheet: View {
             bullet(
                 systemImage: "pencil.and.outline",
                 title: "Write",
-                detail: "Plan and write essays and books in the Writing window (\u{2318}7), with your sources beside the text."
+                detail: "Plan and write essays and books in the Writer window (\u{2318}7), with your sources beside the text."
             )
             bullet(
                 systemImage: "doc.text.viewfinder",

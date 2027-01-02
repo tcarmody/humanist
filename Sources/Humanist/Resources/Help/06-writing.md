@@ -1,6 +1,6 @@
-# Writing Projects
+# Writer Projects
 
-A writing project holds an essay or a book: its outline of parts, chapters and sections, the text of each, and the sources gathered for it. Open the window with *Window → Show Writing* (⌘7).
+A Writer project holds an essay or a book: its outline of parts, chapters and sections, the text of each, and the sources gathered for it. Open the window with *Window → Show Writer* (⌘7).
 
 ## Start a project
 
@@ -55,12 +55,12 @@ Humanist saves as you type. It also keeps:
 
 ## Gather sources
 
-- In the library, right-click a book (or several selected ones) and choose *Add to Writing Project*, then the project or one of its sections. Do the same with a highlight or note in *Notes and Highlights*, or in the reader's list of marks.
+- In the library, right-click a book (or several selected ones) and choose *Add to Writer Project*, then the project or one of its sections. Do the same with a highlight or note in *Notes and Highlights*, or in the reader's list of marks.
 - *Add → Note* writes a note of your own.
 - *Add → References from a Word File…* reads a bibliography, one reference to a paragraph, and matches it to your library by title and author. References to books you don't have stay in the list, marked *Not in your library*.
 - Right-click something you gathered to open it, move it to another section or remove it. Removing it here never changes the book or your marks.
 
-The project's books also appear in the library's sidebar under *Writing Projects*. Choose the project there and titles, *Inside Books* search and library chat all keep to its books.
+The project's books also appear in the library's sidebar under *Writer Projects*. Choose the project there and titles, *Inside Books* search and library chat all keep to its books.
 
 ## Ask and check while you write
 

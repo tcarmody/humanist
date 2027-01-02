@@ -34,7 +34,7 @@ To open an EPUB from Finder, right-click it and choose *Open With → Humanist*.
 - Group books in collections you make, smart collections that fill themselves from conditions, and automatic ones by author, genre and kind.
 - Mark books as *Want to Read*, *Reading* or *Finished*.
 - Look up a book's details online, or export books to Zotero (RIS) and BibTeX.
-- Share the library between Macs through iCloud Drive, Dropbox or another synced folder. Highlights, notes, reading positions and writing projects come along.
+- Share the library between Macs through iCloud Drive, Dropbox or another synced folder. Highlights, notes, reading positions and Writer projects come along.
 
 ### Search
 
@@ -51,7 +51,7 @@ To open an EPUB from Finder, right-click it and choose *Open With → Humanist*.
 
 ### Write
 
-- *Writing* (⌘7) holds essays and books: an outline with synopses, status and word targets, an editor with real footnotes, and the books and notes you gathered.
+- *Writer* (⌘7) holds essays and books: an outline with synopses, status and word targets, an editor with real footnotes, and the books and notes you gathered.
 - Citations become Chicago notes, full the first time and short after that, with a bibliography that follows the text.
 - *Chat* answers questions about your draft. *Check* compares your quotations with the books they come from, on your Mac and without AI. Neither can change your text.
 - Import Word files. Export to Word, or to EPUB with a cover, title page and contents.
@@ -172,12 +172,12 @@ Your books are in the output folder you choose in Settings → Conversion, or in
 | `library.json`, `snapshots/` | The catalog, and its 20 latest copies |
 | `Annotations/`, `ReadingPositions/`, `ReadingStatus/` | Highlights, notes and bookmarks, where you stopped, and reading statuses |
 | `SmartCollections/`, `Editions/`, `Papers/` | Smart collections, matches you fixed between editions, and what Find Papers has added |
-| `Writing/` | Writing projects, earlier versions and daily copies |
+| `Writing/` | Writer projects, earlier versions and daily copies |
 | `Chats/`, `Briefings/` | Conversations and pre-reading briefings |
 | `Embeddings/`, `Search/` | The indexes for chat and for *Inside Books*. Both can be rebuilt from the books |
 | `Covers/`, `Concepts/`, `aliases.json` | Covers you replaced, topics found in books, and your own search terms |
 
-With *Share library across machines* on, the catalog, search terms, marks, reading statuses and writing projects are shared through `.humanist/` in the output folder. Each Mac writes only its own marks files, so two Macs can't overwrite each other's notes. Indexes, chats and briefings stay on each Mac.
+With *Share library across machines* on, the catalog, search terms, marks, reading statuses and Writer projects are shared through `.humanist/` in the output folder. Each Mac writes only its own marks files, so two Macs can't overwrite each other's notes. Indexes, chats and briefings stay on each Mac.
 
 EPUBs that Humanist makes or edits also carry small files in `META-INF/` that other readers ignore:
 
@@ -202,7 +202,7 @@ EPUBs that Humanist makes or edits also carry small files in `META-INF/` that ot
 | `Sources/EPUB` | Reading, writing, editing, comparing and validating EPUBs |
 | `Sources/AI` | Clients for Claude, Gemini, Voyage, Ollama and Apple Intelligence |
 | `Sources/LibraryIndexing` | Indexes, full-text search, citations, and the connection for AI apps |
-| `Sources/Writing` | Writing projects, without their windows |
+| `Sources/Writing` | Writer projects, without their windows |
 | `Tests` | About 1,900 tests. GitHub runs them on every push |
 | `Scripts`, `Tools`, `Sidecars` | Building and maintenance, the writing editor's page and test results, and Surya's helper |
 

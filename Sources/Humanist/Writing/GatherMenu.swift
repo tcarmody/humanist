@@ -12,7 +12,7 @@ struct GatherMenu: View {
 
     var body: some View {
         if !desk.projects.isEmpty {
-            Menu("Add to Writing Project") {
+            Menu("Add to Writer Project") {
                 ForEach(desk.projects) { project in
                     Menu(project.title.value) {
                         SectionButtons(project: project) { item in

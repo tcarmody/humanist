@@ -9,12 +9,12 @@ This help is structured around the surfaces you'll use most:
 - **Editing** — correcting a book, checking it against its scan
 - **Chatting** — per-book and library-wide chat, briefings, citations
 - **Library** — your catalog, collections, multi-Mac sync
-- **Writing** — essays and books, with your sources beside the text
+- **Writer** — essays and books, with your sources beside the text
 - **Command line** — `humanist-cli` for scripting
 
 ## What opens at the start
 
-Humanist opens the windows that were open when you quit: your books, your writing project, the Library. If none were, it opens the Library. A book you open from Finder comes up alone. The converter opens when you ask for it (⌘1).
+Humanist opens the windows that were open when you quit: your books, your Writer project, the Library. If none were, it opens the Library. A book you open from Finder comes up alone. The converter opens when you ask for it (⌘1).
 
 ## First-launch checklist
 
@@ -28,7 +28,7 @@ Humanist opens the windows that were open when you quit: your books, your writin
 | Where | What |
 |---|---|
 | Books folder you chose | The EPUBs themselves + sibling outputs (`.txt`, `.md`, etc.) |
-| `~/Library/Application Support/Humanist/` | Catalog, highlights and notes, reading positions, writing projects, chats, briefings, search indexes |
+| `~/Library/Application Support/Humanist/` | Catalog, highlights and notes, reading positions, Writer projects, chats, briefings, search indexes |
 | Keychain | API keys (Anthropic, Gemini, Voyage) |
 
 EPUBs are portable — give one to a friend and they get the book, not your chat history. Annotations, reading position, and chat live next to the catalog under Application Support.

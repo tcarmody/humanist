@@ -2542,7 +2542,7 @@ struct LibraryWindowView: View {
             }
         } header: {
             sectionHeader(
-                "Writing Projects", expanded: $expandWriting, persistKey: "expandWriting"
+                "Writer Projects", expanded: $expandWriting, persistKey: "expandWriting"
             )
         }
     }

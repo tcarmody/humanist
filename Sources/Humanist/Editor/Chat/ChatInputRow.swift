@@ -26,6 +26,8 @@ struct ChatInputRow: View {
     /// library chat pane wires this; per-book chat leaves it false.
     let isBlocked: Bool
     let onSend: () -> Void
+    /// Where the keys are pressed. Tests put their own window here.
+    var window: () -> NSWindow? = { NSApp.keyWindow }
 
     init(
         text: Binding<String>,
@@ -50,6 +52,7 @@ struct ChatInputRow: View {
             )
             .textFieldStyle(.plain)
             .lineLimit(1...5)
+            .onKeyPress(keys: [.return, Self.keypadEnter], phases: [.down, .repeat], action: press)
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
             .background(
@@ -60,9 +63,7 @@ struct ChatInputRow: View {
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .stroke(Color.secondary.opacity(0.25), lineWidth: 1)
             )
-            // Plain Return inserts a newline (the natural behavior
-            // for a vertical TextField). ⌘Return submits — the
-            // keyboard shortcut on the Send button picks that up.
+            // Return sends, see `press`. ⌘Return still does too.
             Button {
                 onSend()
             } label: {
@@ -70,14 +71,36 @@ struct ChatInputRow: View {
                     .font(.title2)
             }
             .buttonStyle(.borderless)
-            .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty
-                      || isThinking
-                      || isBlocked)
+            .disabled(!canSend)
             .keyboardShortcut(.return, modifiers: [.command])
-            .help("Send (⌘Return)")
+            .help("Send (Return). Shift-Return starts a new line.")
             .accessibilityLabel("Send message")
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
+    }
+
+    private static let keypadEnter = KeyEquivalent("\u{3}")
+
+    private var canSend: Bool {
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !isThinking && !isBlocked
+    }
+
+    /// Return sends, and with Shift or Option starts a new line. When nothing
+    /// can be sent, for example during an answer, Return leaves the text alone.
+    /// Both wait for the key press to be over: SwiftUI warns when the text
+    /// changes during it.
+    private func press(_ key: KeyPress) -> KeyPress.Result {
+        let editor = window()?.firstResponder as? NSTextView
+        // In Japanese, Chinese and the like, Return first accepts the word
+        // being composed.
+        if editor?.hasMarkedText() == true { return .ignored }
+        if !key.modifiers.isDisjoint(with: [.shift, .option]) {
+            guard let editor else { return .ignored }
+            DispatchQueue.main.async { editor.insertNewlineIgnoringFieldEditor(nil) }
+        } else if key.phase == .down, canSend {
+            DispatchQueue.main.async { onSend() }
+        }
+        return .handled
     }
 }

@@ -1075,7 +1075,7 @@ private struct FindPapersButton: View {
 private struct ShowWritingButton: View {
     @Environment(\.openWindow) private var openWindow
     var body: some View {
-        Button("Show Writing") {
+        Button("Show Writer") {
             openWindow(id: WritingWindowView.windowID)
             NSApp.activate(ignoringOtherApps: true)
         }
