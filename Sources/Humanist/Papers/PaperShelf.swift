@@ -15,6 +15,10 @@ final class PaperShelf {
     private(set) var bookIDs: Set<UUID> = []
     /// Where each one is, by arXiv number.
     private(set) var files: [String: URL] = [:]
+    /// Papers that came by themselves and haven't been opened.
+    private(set) var newIDs: Set<UUID> = []
+    /// Whether it is known which books are papers.
+    private(set) var isReady = false
     @ObservationIgnored private var urls: Set<URL> = []
 
     @ObservationIgnored private let store: ReadingStore
@@ -74,6 +78,7 @@ final class PaperShelf {
             let ids = Set(found.map(\.bookID))
             records = found + records.filter { !ids.contains($0.bookID) }
             workOut()
+            isReady = true
         }
     }
 
@@ -95,5 +100,7 @@ final class PaperShelf {
             papers.map { (byID[$0.id]!.arxivID, $0.epubURL) }, uniquingKeysWith: { first, _ in first }
         )
         if files != self.files { self.files = files }
+        let new = Set(papers.filter { byID[$0.id]?.feed != nil && $0.lastOpened == nil }.map(\.id))
+        if new != newIDs { newIDs = new }
     }
 }

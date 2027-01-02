@@ -5,7 +5,7 @@ import Foundation
 public struct CitableBook: Sendable {
     public let reference: BookReference?
     public let pages: PrintedPages
-    private let chapters: [String?]
+    let chapters: [String?]
 
     /// Opens the EPUB, so call it off the main thread.
     public init(epubURL: URL) throws {
@@ -97,6 +97,13 @@ public struct CitableBook: Sendable {
         }), let from = pages.page(chapter: start.chapter, at: first),
             let to = pages.page(chapter: end.chapter, at: last) else { return nil }
         return (from, to)
+    }
+
+    /// The same as it stands in a citation.
+    public func place(
+        from start: (chapter: Int, paragraph: Int), to end: (chapter: Int, paragraph: Int)
+    ) -> CitationPlace? {
+        pages(from: start, to: end).map { CitationPlace($0.first, to: $0.last) }
     }
 
     private func xhtml(_ chapter: Int) -> String? {

@@ -297,4 +297,25 @@ extension ManuscriptTests {
         // The same essay is the same book the next time.
         XCTAssertTrue(text("book.opf", made).contains(project.id.uuidString.lowercased()))
     }
+
+    func test_aCoverComesFirst() throws {
+        let (project, texts, _) = book()
+        let made = project.manuscript(texts: texts, unwritten: .leaveOut)
+        let files = BookWriter.files(made, hasCover: true)
+        for (path, text) in files where path.hasSuffix("ml") || path.hasSuffix("opf") {
+            XCTAssertNoThrow(try XMLDocument(data: Data(text.utf8)), path)
+        }
+        let package = files.first { $0.path == "EPUB/book.opf" }?.text ?? ""
+        XCTAssertEqual(package.firstMatch(of: #/idref="([^"]+)"/#).map { String($0.1) }, "cover")
+        XCTAssertTrue(package.contains("properties=\"cover-image\"") && package.contains("name=\"cover\""))
+        XCTAssertFalse(text("book.opf", made).contains("cover"))
+        let cover = try XCTUnwrap(Data(base64Encoded: Self.smallJPEG))
+        try BookWriter.write(made, cover: cover, to: file)
+        let archive = try Archive(url: file, accessMode: .read)
+        var read = Data()
+        _ = try archive.extract(try XCTUnwrap(archive["EPUB/cover.jpg"])) { read.append($0) }
+        XCTAssertEqual(read, cover)
+    }
+
+    private static let smallJPEG = "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAFA3PEY8MlBGQUZaVVBfeMiCeG5uePWvuZHI////////////////////////////////////////////////////2wBDAVVaWnhpeOuCguv/////////////////////////////////////////////////////////////////////////wAARCAADAAIDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAP/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAAAgT/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCQAKH/2Q=="
 }

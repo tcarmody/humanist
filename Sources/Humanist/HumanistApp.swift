@@ -50,6 +50,7 @@ struct HumanistApp: App {
         ReadingSync.shared.start()
         LibraryShelves.shared.follow(lib)
         PaperShelf.shared.follow(lib)
+        PaperFeeds.shared.start(lib)
 
         // Reap in-flight conversion claims that out-lived their Mac
         // (force-quit, crash, OS reboot, power loss). The release
@@ -246,6 +247,20 @@ struct HumanistApp: App {
                 .humanistChrome()
         }
         .defaultSize(width: 1280, height: 780)
+        .commandsRemoved()
+
+        // One window for each two books that are compared as editions.
+        WindowGroup("Two Editions", id: EditionsWindowView.windowID, for: EditionsKey.self) { $key in
+            if let key {
+                EditionsWindowLoader(key: key)
+                    .environmentObject(library)
+                    .frame(minWidth: 760, minHeight: 480)
+                    .humanistChrome()
+            } else {
+                _StaleWindowDismisser()
+            }
+        }
+        .defaultSize(width: 1240, height: 800)
         .commandsRemoved()
 
         // O-Diff. Single-instance window for the most-recent EPUB

@@ -26,12 +26,14 @@ struct ExportDraftSheet: View {
     @AppStorage("writing.export.numbers") private var isNumbered = true
     @AppStorage("writing.export.contents") private var hasContents = true
     @State private var failure: String?
+    @State private var cover: ProjectCover
     @Environment(\.dismiss) private var dismiss
 
     init(desk: WritingDesk, request: Request) {
         self.desk = desk
         self.request = request
         _wholeProject = State(initialValue: request.section == nil)
+        _cover = State(initialValue: ProjectCover.stored(for: request.project))
     }
 
     private var project: WritingProject { request.project }
@@ -72,6 +74,7 @@ struct ExportDraftSheet: View {
                     if wholeProject { Toggle("List of contents", isOn: $hasContents) }
                 }
             }
+            if format == .epub { CoverPicker(cover: $cover, title: title, author: project.author.value) }
             Text(hint)
                 .font(.callout)
                 .foregroundStyle(.secondary)
@@ -89,6 +92,11 @@ struct ExportDraftSheet: View {
         .frame(width: 440)
     }
 
+    /// Of what is exported.
+    private var title: String {
+        wholeProject ? project.title.value : sectionTitle ?? project.title.value
+    }
+
     private var hint: String {
         switch format {
         case .word where isBook && wholeProject && hasContents:
@@ -99,7 +107,6 @@ struct ExportDraftSheet: View {
     }
 
     private func export() {
-        let title = wholeProject ? project.title.value : sectionTitle ?? project.title.value
         let panel = NSSavePanel()
         panel.allowedContentTypes = [UTType(filenameExtension: format.suffix) ?? .data]
         panel.nameFieldStringValue = (title.isEmpty ? "Untitled" : title)
@@ -115,7 +122,11 @@ struct ExportDraftSheet: View {
             )
             switch format {
             case .word: try WordWriter.write(manuscript, to: url)
-            case .epub: try BookWriter.write(manuscript, to: url)
+            case .epub:
+                try BookWriter.write(
+                    manuscript, cover: cover.jpeg(title: title, author: project.author.value), to: url
+                )
+                cover.keep()
             }
             dismiss()
         } catch {

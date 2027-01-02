@@ -10,7 +10,9 @@ struct PapersWindowView: View {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openURL) private var openURL
     @AppStorage("papersSource") private var source = PaperSource.huggingFace
-    @State private var lists = PaperLists()
+    private let lists = PaperLists.shared
+    private let feeds = PaperFeeds.shared
+    @State private var isSettingFeed = false
     @State private var query = ""
     @State private var selection: Set<Row.ID> = []
     private let adder = PaperAdder.shared
@@ -77,6 +79,18 @@ struct PapersWindowView: View {
             }
             .disabled(addable(sections).isEmpty)
             .help("Add the selected papers to your library")
+        }
+        ToolbarItem {
+            Button {
+                isSettingFeed.toggle()
+            } label: {
+                Label(
+                    feeds.feed(source).mac == nil ? "Add Automatically" : "Adding Automatically",
+                    systemImage: feeds.feed(source).mac == nil ? "tray.and.arrow.down" : "tray.and.arrow.down.fill"
+                )
+            }
+            .help("Let new papers from this list come into your library by themselves")
+            .popover(isPresented: $isSettingFeed) { PaperFeedView(source: source).id(source) }
         }
         ToolbarItem {
             Button("Check Now", systemImage: "arrow.clockwise") {

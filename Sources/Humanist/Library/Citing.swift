@@ -109,6 +109,18 @@ enum CitationClipboard {
         )
     }
 
+    /// Several quotations, each followed by its source.
+    static func copy(_ quotations: [(text: String, citation: CitationText)]) {
+        write(
+            plain: quotations.map { "\u{201C}\($0.text)\u{201D}\n\($0.citation.plain)" }
+                .joined(separator: "\n\n"),
+            html: quotations.map {
+                let text = CitationText.escaped("\u{201C}\($0.text)\u{201D}").replacingOccurrences(of: "\n", with: "<br>")
+                return "<p>\(text)</p><p>\($0.citation.html)</p>"
+            }.joined()
+        )
+    }
+
     private static func write(plain: String, html: String) {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()

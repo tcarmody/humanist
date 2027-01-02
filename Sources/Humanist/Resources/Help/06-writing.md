@@ -93,6 +93,8 @@ An exported book has a title page with your name, a list of contents, and every 
 
 *Export* saves the whole project or one section as a Word file, with real headings and footnotes, or as an EPUB to read on any device or in Humanist. Google Docs, Scrivener and Ulysses open the Word file too. For sections without text you can include the synopsis, only the title, or leave them out. Citations become ordinary text in the notes, and the bibliography follows the text if you want it.
 
+An EPUB gets a cover. Humanist makes one from the title and your name, in a design and color you choose, or you can use a picture of your own: choose *Picture* or drop one on the cover. It is kept with the project for the next export and shared with your other Macs. *None* leaves the cover out.
+
 ## Two Macs
 
 With *Share library across machines* on in Settings, projects sync through the same folder as the library. Changes to different things are combined; if both Macs changed the same title or synopsis, the later change counts. If both Macs changed the text of the same section, both versions are kept, the section is marked with a triangle, and you choose which to keep.

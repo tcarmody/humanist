@@ -6,6 +6,8 @@ import Observation
 @Observable
 final class PaperLists {
 
+    static let shared = PaperLists()
+
     struct List: Codable, Equatable, Sendable {
         var groups: [PaperGroup] = []
         var checkedAt: Date?

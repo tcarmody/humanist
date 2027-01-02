@@ -54,7 +54,7 @@ final class DuplicateReviewModel: ObservableObject {
     func startDetection(entries: [LibraryEntry]) async {
         entriesByID = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
         phase = .detecting(completed: 0, total: entries.count)
-        let groups = await DuplicateDetector.detect(
+        let found = await DuplicateDetector.detect(
             in: entries,
             progress: { [weak self] completed, total in
                 await MainActor.run {
@@ -62,7 +62,7 @@ final class DuplicateReviewModel: ObservableObject {
                 }
             }
         )
-        self.groups = groups
+        keepEditions(in: found, pairs: ReadingStore.shared.records(EditionPair.self))
         canonicalByGroup = Dictionary(uniqueKeysWithValues:
             groups.map { ($0.id, $0.suggestedCanonicalID) }
         )
@@ -77,6 +77,20 @@ final class DuplicateReviewModel: ObservableObject {
             }
         }
         phase = groups.isEmpty ? .empty : .reviewing
+    }
+
+    /// Two editions the user compares are no copies of each other, though
+    /// their titles are the same. Identical files still are.
+    func keepEditions(in groups: [DuplicateDetector.Group], pairs: [EditionPair]) {
+        self.groups = groups.filter { group in
+            guard group.tier == .identicalTitleAuthor || group.tier == .fuzzyTitleMatch else { return true }
+            let ids = Set(group.entries.map(\.id))
+            let paired = ids.filter { id in
+                pairs.contains { pair in pair.partner(of: id).map(ids.contains) ?? false }
+            }
+            keepBothPerEntry.formUnion(paired)
+            return paired.count < ids.count
+        }
     }
 
     /// Counts surfaced in the Apply button label.
