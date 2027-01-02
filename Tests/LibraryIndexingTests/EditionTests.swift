@@ -31,7 +31,7 @@ final class EditionTests: XCTestCase {
     /// One long paragraph that shares a few words with the start of the other
     /// book and much with its end is beside the end only.
     func test_aParagraphIsNotMatchedToHalfTheBook() {
-        let far = (0..<12).map { "filler\($0) padding\($0) sundry\($0) oddment\($0)" }
+        let far = (0..<12).map { "\($0)a \($0)b \($0)c \($0)d" }
         let end = "Brigid called Anselm home from the landing while eleven lanterns burned along the orchard wall"
         let first = ["Harrowgate millstream ferryman. Michaelmas coins river. " + end]
         let second = ["Harrowgate millstream ferryman", "Michaelmas coins river"] + far + [end]
@@ -44,9 +44,9 @@ final class EditionTests: XCTestCase {
 
     /// A variorum has the same chapter several times: one copy is followed.
     func test_staysInOneCopyOfARepeatedText() {
-        let front = (0..<30).map { "opening\($0) prelude\($0) overture\($0) threshold\($0)" }
-        let chapter = (0..<4).map { part in (0..<40).map { "word\(part)x\($0)" }.joined(separator: " ") }
-        let notes = (0..<30).map { "remark\($0) collation\($0) apparatus\($0)" }
+        let front = (0..<30).map { "\($0)a \($0)b \($0)c \($0)d" }
+        let chapter = (0..<4).map { part in (0..<40).map { "\(part)x\($0)" }.joined(separator: " ") }
+        let notes = (0..<30).map { "\($0)p \($0)q \($0)r" }
         let first = front + chapter
         let pairs = EditionMatcher.match(first, front + chapter + notes + chapter + notes + chapter).filter(\.isPair)
         XCTAssertEqual(pairs.map(\.left), first.indices.map { $0..<($0 + 1) })
