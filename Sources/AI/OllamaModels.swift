@@ -54,7 +54,9 @@ public extension OllamaClient {
                     )
                 }
             }
-            return await group.reduce(into: [OllamaModel]()) { $0.append($1) }
+            var found: [OllamaModel] = []
+            for await model in group { found.append(model) }
+            return found
         }
         return models.filter(\.canChat).sorted {
             $0.name.localizedStandardCompare($1.name) == .orderedAscending
