@@ -18,12 +18,9 @@ public struct LocalChatSuggestion: Sendable, Identifiable, Equatable {
         all.first { OllamaModel.fullName($0.name) == OllamaModel.fullName(name) }
     }
 
-    /// What to offer on a Mac with this much memory, without what it has.
-    public static func offered(installed: [String], memoryGB: Int) -> [LocalChatSuggestion] {
-        let installed = Set(installed.map(OllamaModel.fullName))
-        return all.filter {
-            $0.memoryGB <= memoryGB && !installed.contains(OllamaModel.fullName($0.name))
-        }
+    /// What to suggest on a Mac with this much memory.
+    public static func suited(memoryGB: Int) -> [LocalChatSuggestion] {
+        all.filter { $0.memoryGB <= memoryGB }
     }
 
     /// Whether a model of this size leaves a Mac with this much memory room

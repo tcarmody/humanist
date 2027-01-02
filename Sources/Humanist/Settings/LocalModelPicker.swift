@@ -20,7 +20,7 @@ struct LocalModelPicker: View {
             status
             if models.status == .ready, !models.suggestions.isEmpty {
                 DisclosureGroup("Suggested models for this Mac") {
-                    SuggestedModels(models: models)
+                    SuggestedModels(model: $model, models: models)
                 }
             }
             DisclosureGroup("Use another model by name") {
@@ -51,7 +51,7 @@ struct LocalModelPicker: View {
                 Text("\(model) (not installed)").tag(model)
             }
             ForEach(models.installed) { installed in
-                Text(Self.title(of: installed)).tag(installed.name)
+                Text(models.title(of: installed)).tag(installed.name)
             }
         }
     }
@@ -63,14 +63,6 @@ struct LocalModelPicker: View {
             get: { models.model(named: model)?.name ?? model },
             set: { model = $0 }
         )
-    }
-
-    static func title(of model: OllamaModel) -> String {
-        let size = model.isCloud
-            ? "cloud"
-            : ByteCountFormatter.string(fromByteCount: model.sizeBytes, countStyle: .file)
-        let search = model.usesTools == false ? ", no search" : ""
-        return "\(model.name) (\(size)\(search))"
     }
 
     @ViewBuilder
@@ -105,15 +97,16 @@ private struct Remark: View {
     }
 }
 
-/// Models worth downloading that this Mac has room for.
+/// Models worth using that this Mac has room for, whether it has them or not.
 struct SuggestedModels: View {
+    @Binding var model: String
     @ObservedObject var models: LocalChatModels
 
     var body: some View {
         ForEach(models.suggestions) { suggestion in
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("\(suggestion.name) (\(suggestion.downloadGB.formatted()) GB)")
+                    Text("\(suggestion.name) (\(LocalChatModels.size(suggestion.downloadGB)))")
                     Remark(text: suggestion.note)
                     if let error = models.downloadErrors[suggestion.name] {
                         Text("The download failed. \(error)")
@@ -122,7 +115,14 @@ struct SuggestedModels: View {
                     }
                 }
                 Spacer()
-                if let progress = models.downloads[suggestion.name] {
+                if let installed = models.model(named: suggestion.name) {
+                    if models.model(named: model) == installed {
+                        Text("In use").foregroundStyle(.secondary)
+                    } else {
+                        Button("Use") { model = installed.name }
+                            .accessibilityLabel("Use \(suggestion.name)")
+                    }
+                } else if let progress = models.downloads[suggestion.name] {
                     ProgressView(value: progress).frame(width: 90)
                     Button("Stop") { models.stopDownload(suggestion.name) }
                 } else {

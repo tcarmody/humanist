@@ -29,6 +29,17 @@ final class LocalChatModelsTests: XCTestCase {
         XCTAssertTrue(remarks("glm-5.4:cloud", gigabytes: 0, can: nil, cloud: true).contains("servers"))
     }
 
+    func test_the_list_marks_what_speaks_against_a_model() {
+        let models = LocalChatModels(memoryBytes: 32 << 30)
+        XCTAssertEqual(models.title(of: OllamaModel(
+            name: "qwen4:latest", sizeBytes: 35_891_786_705,
+            capabilities: ["completion", "tools"], isCloud: false
+        )), "qwen4:latest (\(LocalChatModels.size(35.9)), too large for this Mac)")
+        XCTAssertEqual(models.title(of: OllamaModel(
+            name: "a:1b", sizeBytes: 2_000_000_000, capabilities: ["completion"], isCloud: false
+        )), "a:1b (2 GB, can't search)")
+    }
+
     /// With HUMANIST_PICTURES set to a folder, and Ollama running, leaves a
     /// picture of the section there.
     func test_picture_of_the_picker() async throws {
@@ -39,7 +50,7 @@ final class LocalChatModelsTests: XCTestCase {
         let view = NSHostingView(rootView: Form {
             Section("Chat Model") { LocalModelPicker(model: .constant("inkling-2-mini")) }
             Section("Suggestions") {
-                SuggestedModels(models: .shared)
+                SuggestedModels(model: .constant("inkling-2-mini"), models: .shared)
             }
         }.formStyle(.grouped).frame(width: 520, height: 760))
         let window = NSWindow(

@@ -117,16 +117,12 @@ final class OllamaModelsTests: XCTestCase {
         }
     }
 
-    func test_suggestions_fit_the_mac_and_leave_out_what_it_has() {
+    func test_suggestions_fit_the_mac() {
         let all = LocalChatSuggestion.all
         XCTAssertEqual(Set(all.map(\.name)).count, all.count)
-        let small = LocalChatSuggestion.offered(installed: [], memoryGB: 8)
+        let small = LocalChatSuggestion.suited(memoryGB: 8)
         XCTAssertFalse(small.isEmpty)
         XCTAssertTrue(small.allSatisfy { $0.memoryGB <= 8 })
-        let big = LocalChatSuggestion.offered(
-            installed: ["inkling-2-mini:latest"], memoryGB: 32
-        )
-        XCTAssertEqual(big.count, all.count - 1)
         for suggestion in all {
             XCTAssertTrue(LocalChatSuggestion.fits(
                 sizeBytes: Int64(suggestion.downloadGB * 1e9),

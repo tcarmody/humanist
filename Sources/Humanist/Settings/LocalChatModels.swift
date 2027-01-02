@@ -50,9 +50,24 @@ final class LocalChatModels: ObservableObject {
     }
 
     var suggestions: [LocalChatSuggestion] {
-        LocalChatSuggestion.offered(
-            installed: installed.map(\.name), memoryGB: Int(memoryBytes >> 30)
-        )
+        LocalChatSuggestion.suited(memoryGB: Int(memoryBytes >> 30))
+    }
+
+    func isTooLarge(_ model: OllamaModel) -> Bool {
+        !model.isCloud
+            && !LocalChatSuggestion.fits(sizeBytes: model.sizeBytes, memoryBytes: memoryBytes)
+    }
+
+    /// How a model is listed: its name, its size, and what speaks against it.
+    func title(of model: OllamaModel) -> String {
+        var facts = [model.isCloud ? "cloud" : Self.size(Double(model.sizeBytes) / 1e9)]
+        if isTooLarge(model) { facts.append("too large for this Mac") }
+        if model.usesTools == false { facts.append("can't search") }
+        return "\(model.name) (\(facts.joined(separator: ", ")))"
+    }
+
+    static func size(_ gigabytes: Double) -> String {
+        "\(gigabytes.formatted(.number.precision(.fractionLength(0...1)))) GB"
     }
 
     /// What the person should know before choosing this model.
@@ -60,7 +75,7 @@ final class LocalChatModels: ObservableObject {
         var remarks: [String] = []
         if model.isCloud {
             remarks.append("Runs on Ollama's servers, not on your Mac. Your questions, and the passages or draft they are about, are sent there.")
-        } else if !LocalChatSuggestion.fits(sizeBytes: model.sizeBytes, memoryBytes: memoryBytes) {
+        } else if isTooLarge(model) {
             remarks.append("Too large for this Mac's \(memoryBytes >> 30) GB of memory. Expect it to be very slow or to fail.")
         }
         switch model.usesTools {
