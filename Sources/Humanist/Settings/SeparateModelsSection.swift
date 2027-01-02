@@ -75,7 +75,7 @@ struct SeparateModelsSection: View {
     private func picker(for kind: ChatKind) -> some View {
         let value = stored(kind)
         return Picker(kind.title, selection: value) {
-            Text("Same as above").tag("")
+            Text("Same as main model").tag("")
             Divider()
             ForEach([ChatBackend.cloudHaiku, .cloudSonnet]) { backend in
                 Text(backend.displayName).tag(ChatModelChoice(backend: backend).rawValue)
@@ -90,7 +90,7 @@ struct SeparateModelsSection: View {
             if let own = ChatModelChoice(rawValue: value.wrappedValue),
                own.backend == .localOllama,
                !models.installed.contains(where: { $0.name == own.ollamaModel }) {
-                Text("\(own.ollamaModel) (not found)").tag(own.rawValue)
+                Text(models.status == .ready ? "\(own.ollamaModel) (not installed)" : own.ollamaModel).tag(own.rawValue)
             }
         }
     }
