@@ -40,6 +40,16 @@ final class LocalChatModelsTests: XCTestCase {
         )), "a:1b (2 GB, can't search)")
     }
 
+    func test_warns_about_memory_only_with_two_models() {
+        // Nothing listed, as when Ollama isn't running.
+        let models = LocalChatModels(memoryBytes: 32 << 30)
+        XCTAssertNil(models.memoryWarning(for: ["gemma4:12b-mlx"]))
+        XCTAssertTrue(
+            models.memoryWarning(for: ["gemma4:12b-mlx", "inkling-2-mini:latest"])?
+                .contains("a lot of memory") == true
+        )
+    }
+
     /// With HUMANIST_PICTURES set to a folder, and Ollama running, leaves a
     /// picture of the section there.
     func test_picture_of_the_picker() async throws {

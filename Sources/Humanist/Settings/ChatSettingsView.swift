@@ -149,6 +149,9 @@ struct ChatSettingsView: View {
     var body: some View {
         Form {
             bookChatSection
+            SeparateModelsSection(main: ChatModelChoice(
+                backend: chatBackendBinding.wrappedValue, ollamaModel: ollamaModel
+            ))
             chatAppearanceSection
             chatRetrievalSection
             AIAppConnectionSection()
@@ -225,7 +228,7 @@ struct ChatSettingsView: View {
         } header: {
             Text("Chat Model")
         } footer: {
-            Text("Used by the chat with a book, with the library and with your draft.")
+            Text("Used by the chat with a book, with the library and with your draft, unless you give one of them its own model below.")
         }
     }
 

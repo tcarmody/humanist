@@ -69,22 +69,13 @@ final class LibraryChatViewModel: ObservableObject {
         case failed(String)
     }
 
-    /// Same backend-choice machinery as the per-book chat path —
-    /// the user's Settings choice drives both surfaces.
-    private var backend: ChatBackend {
-        if let raw = UserDefaults.standard.string(forKey: "humanist.chat.backend"),
-           let b = ChatBackend(rawValue: raw) {
-            return b
-        }
-        return UserDefaults.standard.bool(forKey: "humanist.chat.useSonnet")
-            ? .cloudSonnet : .cloudHaiku
-    }
+    /// Where this chat is: the library, or a writing project.
+    private let kind: ChatKind
 
-    private var ollamaModel: String {
-        let raw = UserDefaults.standard.string(forKey: "humanist.chat.ollamaModel")
-            ?? ""
-        return raw.isEmpty ? LocalChatSuggestion.standardModel : raw
-    }
+    /// Chosen in Settings → Chat. Read for each question.
+    private var choice: ChatModelChoice { .current(for: kind) }
+    private var backend: ChatBackend { choice.backend }
+    private var ollamaModel: String { choice.ollamaModel }
 
     private var ollamaEmbeddingModel: String {
         let raw = UserDefaults.standard.string(
@@ -184,7 +175,8 @@ final class LibraryChatViewModel: ObservableObject {
         return stored ?? 3
     }
 
-    init(transcriptURL: URL? = nil) {
+    init(kind: ChatKind = .library, transcriptURL: URL? = nil) {
+        self.kind = kind
         let keyStore = AnthropicAPIKeyStore()
         self.client = AnthropicAPIClient(
             apiKeyProvider: { keyStore.read() }

@@ -75,24 +75,9 @@ final class BookBriefingService: ObservableObject {
         self.store = store
     }
 
-    /// Resolve the current chat backend the same way `BookChatViewModel`
-    /// does — single UserDefaults key shared across all chat surfaces.
-    /// Briefing follows the user's choice so an Ollama-only user gets
-    /// a local briefing rather than a missingAPIKey error.
-    private var resolvedBackend: ChatBackend {
-        if let raw = UserDefaults.standard.string(forKey: "humanist.chat.backend"),
-           let b = ChatBackend(rawValue: raw) {
-            return b
-        }
-        return UserDefaults.standard.bool(forKey: "humanist.chat.useSonnet")
-            ? .cloudSonnet : .cloudHaiku
-    }
-
-    private var resolvedOllamaModel: String {
-        let raw = UserDefaults.standard.string(forKey: "humanist.chat.ollamaModel")
-            ?? ""
-        return raw.isEmpty ? LocalChatSuggestion.standardModel : raw
-    }
+    /// The briefing comes from the model that chats about single books.
+    private var resolvedBackend: ChatBackend { ChatModelChoice.current(for: .book).backend }
+    private var resolvedOllamaModel: String { ChatModelChoice.current(for: .book).ollamaModel }
 
     deinit { task?.cancel() }
 

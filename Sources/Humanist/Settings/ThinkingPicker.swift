@@ -3,6 +3,7 @@ import SwiftUI
 
 /// How long one model thinks before it answers. Each model keeps its own.
 struct ThinkingPicker: View {
+    let title: String
     let levels: [ChatThinking]
     /// What happens when nothing is chosen; nil when that isn't known.
     let standard: ChatThinking?
@@ -10,9 +11,10 @@ struct ThinkingPicker: View {
     private let key: String
 
     init(
-        backend: ChatBackend, ollamaModel: String = "",
+        title: String = "Thinking", backend: ChatBackend, ollamaModel: String = "",
         levels: [ChatThinking], standard: ChatThinking?
     ) {
+        self.title = title
         self.levels = levels
         self.standard = standard
         isCloud = backend != .localOllama
@@ -21,16 +23,21 @@ struct ThinkingPicker: View {
 
     var body: some View {
         // A new identity for each model, so that the stored value is read again.
-        StoredPicker(key: key, levels: levels, standard: standard, isCloud: isCloud).id(key)
+        StoredPicker(title: title, key: key, levels: levels, standard: standard, isCloud: isCloud).id(key)
     }
 
     private struct StoredPicker: View {
+        let title: String
         @AppStorage private var raw: String
         let levels: [ChatThinking]
         let standard: ChatThinking?
         let isCloud: Bool
 
-        init(key: String, levels: [ChatThinking], standard: ChatThinking?, isCloud: Bool) {
+        init(
+            title: String, key: String, levels: [ChatThinking],
+            standard: ChatThinking?, isCloud: Bool
+        ) {
+            self.title = title
             _raw = AppStorage(wrappedValue: "", key)
             self.levels = levels
             self.standard = standard
@@ -38,7 +45,7 @@ struct ThinkingPicker: View {
         }
 
         var body: some View {
-            Picker("Thinking", selection: $raw) {
+            Picker(title, selection: $raw) {
                 Text(standard.map { "Default (\($0.title))" } ?? "Default").tag("")
                 Divider()
                 ForEach(levels, id: \.self) { level in

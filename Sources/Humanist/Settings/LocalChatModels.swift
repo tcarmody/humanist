@@ -66,6 +66,21 @@ final class LocalChatModels: ObservableObject {
             && !LocalChatSuggestion.fits(sizeBytes: model.sizeBytes, memoryBytes: memoryBytes)
     }
 
+    /// What to know before two chats use different local models, or nil.
+    func memoryWarning(for names: [String]) -> String? {
+        let used = names.compactMap(model(named:)).filter { !$0.isCloud }
+        guard names.count > 1, used.count > 1 || installed.isEmpty else { return nil }
+        let advice = "When you go from one chat to another, Ollama may have to load the other model first, and the answer takes longer."
+        guard !used.isEmpty else {
+            return "Two local models take a lot of memory. \(advice)"
+        }
+        let total = used.reduce(Int64(0)) { $0 + $1.sizeBytes }
+        let size = Self.size(Double(total) / 1e9)
+        let room = LocalChatSuggestion.fits(sizeBytes: total, memoryBytes: memoryBytes)
+            ? "" : " Your Mac can't keep them all in its \(memoryBytes >> 30) GB at once."
+        return "These local models take a lot of memory: \(size) together, and more while they run.\(room) \(advice)"
+    }
+
     /// How a model is listed: its name, its size, and what speaks against it.
     func title(of model: OllamaModel) -> String {
         var facts = [model.isCloud ? "cloud" : Self.size(Double(model.sizeBytes) / 1e9)]

@@ -183,27 +183,10 @@ final class BookChatViewModel: ObservableObject {
         })?.id
     }
 
-    /// Selected chat backend. Resolved per-send so a Settings change
-    /// applies on the next query without rebuilding the view model.
-    /// Default is Cloud (Haiku 5.5).
-    private var backend: ChatBackend {
-        if let raw = UserDefaults.standard.string(forKey: "humanist.chat.backend"),
-           let b = ChatBackend(rawValue: raw) {
-            return b
-        }
-        // Legacy fallback: pre-backend-picker users had a "useSonnet"
-        // bool. Honour it so an existing setup doesn't reset on first
-        // launch after this change.
-        return UserDefaults.standard.bool(forKey: "humanist.chat.useSonnet")
-            ? .cloudSonnet : .cloudHaiku
-    }
-
-    /// Local Ollama model, chosen in Settings → Chat.
-    private var ollamaModel: String {
-        let raw = UserDefaults.standard.string(forKey: "humanist.chat.ollamaModel")
-            ?? ""
-        return raw.isEmpty ? LocalChatSuggestion.standardModel : raw
-    }
+    /// Chosen in Settings → Chat. Read for each question.
+    private var choice: ChatModelChoice { .current(for: chatScope == .library ? .library : .book) }
+    private var backend: ChatBackend { choice.backend }
+    private var ollamaModel: String { choice.ollamaModel }
 
     /// Local Ollama embedding model tag. Independent from the chat
     /// model — embedding tasks want a small dedicated embedder

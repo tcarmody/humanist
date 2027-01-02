@@ -66,7 +66,7 @@ final class WritingDesk {
         }
         let folder = store.directory.deletingLastPathComponent().appendingPathComponent("Chats", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let new = LibraryChatViewModel(transcriptURL: folder.appendingPathComponent("writing-\(id.uuidString).json"))
+        let new = LibraryChatViewModel(kind: .writing, transcriptURL: folder.appendingPathComponent("writing-\(id.uuidString).json"))
         new.library = OpenRouter.library
         chats[id] = new
         return new
