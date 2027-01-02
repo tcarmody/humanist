@@ -7,7 +7,8 @@ import Foundation
 /// - `MarkHistory/<key>.json`: the same marks with their `MarkHistory`.
 /// - `ReadingPositions/<key>.json`
 /// - `ReadingStatus/<book>.json`, `SmartCollections/<id>.json`,
-///   `Papers/<book>.json` and `Editions/<book>_<book>.json`: see `SharedRecord`.
+///   `Papers/<book>.json`, `Editions/<book>_<book>.json` and
+///   `PaperFeeds/<list>.json`: see `SharedRecord`.
 ///
 /// A file that can't be read is never written over, and one that is
 /// damaged is moved aside, not replaced.
@@ -46,6 +47,7 @@ final class ReadingStore: Sendable {
         case smartCollections = "SmartCollections"
         case papers = "Papers"
         case editions = "Editions"
+        case paperFeeds = "PaperFeeds"
     }
 
     func fileURL(_ folder: Folder, _ key: String) -> URL {

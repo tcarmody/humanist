@@ -14,6 +14,8 @@ struct PaperRecord: SharedRecord {
     var abstract: String
     var published: Date?
     var addedAt = Date()
+    /// The list it came from by itself. Nil if the user picked it.
+    var feed: PaperSource?
     var updatedAt = Date()
 
     var key: String { bookID.uuidString }

@@ -2444,6 +2444,7 @@ struct LibraryWindowView: View {
         Section("Papers") {
             if !paperShelf.bookIDs.isEmpty || activeCollectionID == Self.papersRowID {
                 sidebarRow("Papers", icon: "newspaper", count: paperShelf.bookIDs.count)
+                    .badge(paperShelf.newIDs.isEmpty ? nil : Text("\(paperShelf.newIDs.count) new"))
                     .contextMenu {
                         Button("Chat with These Papers") {
                             if let papers = selfFilling(Self.papersRowID) {

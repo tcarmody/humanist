@@ -50,6 +50,7 @@ struct HumanistApp: App {
         ReadingSync.shared.start()
         LibraryShelves.shared.follow(lib)
         PaperShelf.shared.follow(lib)
+        PaperFeeds.shared.start(lib)
 
         // Reap in-flight conversion claims that out-lived their Mac
         // (force-quit, crash, OS reboot, power loss). The release

@@ -58,6 +58,18 @@ Click a paper to read its whole summary, and **Add** to put it in your library. 
 - **Where papers are** — under *Papers* in the sidebar, not in *All Books* or the automatic collections. The files are in the `Papers` folder of your library.
 - **Chat** — a new paper is indexed for chat as soon as it is added. If that needs Ollama and Ollama isn't running, the Find Papers window says so. Library chat leaves papers out until you click **Include** at the top of the chat. To ask only papers, right-click *Papers* → **Chat with These Papers**.
 
+### Papers that come by themselves
+
+In Find Papers, choose a list, click the tray button and switch on **Add new papers to my library automatically**.
+
+- **Hugging Face Papers** adds the papers of each day with the most votes, once the day is over: five a day unless you choose another number.
+- **AI Papers of the Week** adds all of the week's papers that are on arXiv.
+- To get only some subjects, type words or phrases with commas between them. A paper needs one of them in its title, summary or authors.
+
+It starts with the newest day or week, not with everything on the list. Humanist looks twice a day while it is open, adds at most twenty papers at a time, and goes back over the past week if it was closed. New papers are counted next to *Papers* in the sidebar until you open them. One you remove doesn't come back.
+
+One Mac does the adding, and your other Macs get the papers through the shared library. To change which, open the same panel on the other Mac and click **Use This Mac Instead**.
+
 arXiv asks programs to wait between requests, so a paper with many pictures takes a little while. The lists are checked when you open the window, at most every three hours.
 
 ## Reading status

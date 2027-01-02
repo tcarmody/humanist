@@ -191,9 +191,10 @@ citations.
    of their own (*Find Papers*), and a paper without HTML is kept as a
    PDF, not converted, because conversion loses formulas. *Convert to
    EPUB* still works on it.
-2. Automatic mode with filters and limits, such as all of DAIR.AI's ten
-   a week, or Hugging Face's five with the most votes. Then RSS and Atom
-   feeds, arXiv subjects and DOI lookup. Medium.
+2. ✅ Built 2027-01-02. Automatic mode for both lists: all of DAIR.AI's ten
+   a week, and Hugging Face's five a day with the most votes, with a filter
+   by words, at most 20 at a time, on one Mac. Off until switched on.
+   Left for later: RSS and Atom feeds, arXiv subjects and DOI lookup.
 3. Rank new papers by closeness to your books and highlights, using the
    vectors that Related Passages uses. Small, and possibly the best part.
 

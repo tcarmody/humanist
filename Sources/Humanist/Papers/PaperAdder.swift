@@ -23,7 +23,7 @@ final class PaperAdder {
     private(set) var indexProblem: String?
     private(set) var isIndexing = false
 
-    @ObservationIgnored private var queue: [ListedPaper] = []
+    @ObservationIgnored private var queue: [(paper: ListedPaper, feed: PaperSource?)] = []
     @ObservationIgnored private var worker: Task<Void, Never>?
     @ObservationIgnored private var unindexed: [(id: UUID, file: URL)] = []
     @ObservationIgnored private let downloader: PaperDownloader
@@ -49,7 +49,13 @@ final class PaperAdder {
 
     var isBusy: Bool { worker != nil }
 
-    func add(_ papers: [ListedPaper], to library: LibraryStore) {
+    /// Done when nothing is waiting and the search index is made.
+    func finish() async {
+        while let worker { await worker.value }
+    }
+
+    /// - Parameter feed: The list, when it adds its papers by itself.
+    func add(_ papers: [ListedPaper], to library: LibraryStore, from feed: PaperSource? = nil) {
         for paper in papers {
             guard let id = paper.arxivID, shelf.files[id] == nil else { continue }
             switch states[id] {
@@ -57,15 +63,15 @@ final class PaperAdder {
             case .failed, nil: break
             }
             states[id] = .waiting
-            queue.append(paper)
+            queue.append((paper, feed))
         }
         guard worker == nil, !queue.isEmpty else { return }
         worker = Task {
             while !queue.isEmpty {
-                let paper = queue.removeFirst()
+                let (paper, feed) = queue.removeFirst()
                 guard let id = paper.arxivID else { continue }
                 do {
-                    try await addOne(paper, id: id, to: library)
+                    try await addOne(paper, id: id, to: library, from: feed)
                     states[id] = nil
                 } catch is CancellationError {
                     states[id] = nil
@@ -81,14 +87,14 @@ final class PaperAdder {
     /// Takes a paper that is still waiting off the list.
     func cancel(_ id: String) {
         guard states[id] == .waiting else { return }
-        queue.removeAll { $0.arxivID == id }
+        queue.removeAll { $0.paper.arxivID == id }
         states[id] = nil
     }
 
     // MARK: - One paper
 
     private func addOne(
-        _ paper: ListedPaper, id: String, to library: LibraryStore
+        _ paper: ListedPaper, id: String, to library: LibraryStore, from feed: PaperSource?
     ) async throws {
         states[id] = .working("Downloading…")
         let address = URL(string: "https://arxiv.org/html/\(id)")!
@@ -110,7 +116,7 @@ final class PaperAdder {
         }
         shelf.add(PaperRecord(
             bookID: bookID, arxivID: id, title: paper.title, authors: paper.authors,
-            abstract: paper.abstract, published: paper.published
+            abstract: paper.abstract, published: paper.published, feed: feed
         ))
     }
 
@@ -229,6 +235,17 @@ final class PaperAdder {
             } catch {
                 indexProblem = error.localizedDescription
                 return
+            }
+        }
+    }
+
+    /// Takes in EPUBs that have no index yet, such as after a restart.
+    func queueForIndex(_ entries: [LibraryEntry]) {
+        let known = Set(unindexed.map(\.id))
+        for entry in entries where !entry.isPDF && !known.contains(entry.id) {
+            let files = sidecars.readCandidateURLs(for: entry.epubURL, libraryID: entry.id)
+            if !files.contains(where: { FileManager.default.fileExists(atPath: $0.path) }) {
+                unindexed.append((entry.id, entry.epubURL))
             }
         }
     }
