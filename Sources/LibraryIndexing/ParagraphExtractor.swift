@@ -92,6 +92,13 @@ public enum ParagraphExtractor {
         return chunks[paragraphIdx].range.location
     }
 
+    /// The last character of that chunk.
+    static func end(in xhtml: String, paragraphIdx: Int) -> Int? {
+        let chunks = read(xhtml).chunks
+        guard chunks.indices.contains(paragraphIdx) else { return nil }
+        return max(chunks[paragraphIdx].range.location, NSMaxRange(chunks[paragraphIdx].range) - 1)
+    }
+
     /// The paragraph that `location` is in, or the one before it.
     static func paragraph(in xhtml: String, at location: Int) -> Int {
         read(xhtml).chunks.lastIndex { $0.range.location <= location } ?? 0

@@ -62,6 +62,21 @@ Humanist saves as you type. It also keeps:
 
 The project's books also appear in the library's sidebar under *Writing Projects*. Choose the project there and titles, *Inside Books* search and library chat all keep to its books.
 
+## Ask and check while you write
+
+Both are in the inspector, beside *Section* and *Project*. Neither can change your draft.
+
+**Chat** answers questions about the section you are in, or about the whole draft: what is missing, which notes you haven't used, what speaks against you. It knows the outline, the synopses, the text and what you gathered, and looks for passages in the project's books. *Answer from* widens that to the whole library. Click a source below an answer to open it there, or right-click it and choose *Cite in Draft…*. *Keep as Note* puts an answer with the notes of the section. Chat uses the model chosen in *Settings → Chat*. With a cloud model, the text you ask about is sent to it with your question.
+
+**Check** compares the quotations in the selected section, or in the whole draft, with the books they are from. It reads the books on your Mac and asks no model. It lists:
+
+- quotations that differ from the book, and in which words
+- quotations that aren't in the book they cite, or that are on another page, if the book says where its pages are
+- quotations without a citation, and the book of the project they are from
+- highlights you haven't quoted and sources you haven't cited
+
+It compares words, not punctuation or capitals. Words you left out with an ellipsis or changed in square brackets count as right. Between quotation marks it takes four words or more, since shorter ones are mostly terms. It can't read PDFs, and numbers that stand in the book but not in your quotation are passed over, because they may be note or page numbers.
+
 ## Make it a book
 
 *Project* in the inspector says whether the project is written as an **essay** or a **book**. Until you choose, it is a book from a word target of 40,000 on.

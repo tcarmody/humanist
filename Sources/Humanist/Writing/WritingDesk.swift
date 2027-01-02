@@ -42,6 +42,11 @@ final class WritingDesk {
     @ObservationIgnored private(set) lazy var editor = DraftEditor(desk: self)
     @ObservationIgnored private var arrivals: AnyCancellable?
     var mac: String { store.mac }
+    /// The conversations about each project, kept while the app runs, so
+    /// that an answer still arrives when the chat isn't shown.
+    @ObservationIgnored private var chats: [UUID: LibraryChatViewModel] = [:]
+    /// What the last check of the sources found.
+    @ObservationIgnored private(set) lazy var checker = SourceChecker(desk: self)
 
     init(store: ProjectStore, sync: WritingSync?) {
         self.store = store
@@ -51,6 +56,20 @@ final class WritingDesk {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in MainActor.assumeIsolated { self?.reload() } }
         if let sync { Task { await sync.start() } }
+    }
+
+    /// Kept on this Mac only, like other chats.
+    func chat(about id: UUID) -> LibraryChatViewModel {
+        if let known = chats[id] {
+            known.library = OpenRouter.library
+            return known
+        }
+        let folder = store.directory.deletingLastPathComponent().appendingPathComponent("Chats", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let new = LibraryChatViewModel(transcriptURL: folder.appendingPathComponent("writing-\(id.uuidString).json"))
+        new.library = OpenRouter.library
+        chats[id] = new
+        return new
     }
 
     func project(_ id: UUID?) -> WritingProject? { projects.first { $0.id == id } }

@@ -330,5 +330,9 @@ final class CitationTests: XCTestCase {
         XCTAssertEqual(
             book.place(chapter: 0, elementID: "hu-p-0-0", offset: 12), .pages("6")
         )
+        XCTAssertEqual(book.paragraphs(), [["First words second.", "Third paragraph."]])
+        let pages = try XCTUnwrap(book.pages(from: (0, 0), to: (0, 0)))
+        XCTAssertEqual([pages.first.label, pages.last.label], ["5", "6"])
+        XCTAssertNil(book.pages(from: (0, 0), to: (1, 0)))
     }
 }
