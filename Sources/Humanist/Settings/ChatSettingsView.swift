@@ -216,6 +216,12 @@ struct ChatSettingsView: View {
             case .localOllama:
                 LocalModelPicker(model: $ollamaModel)
             }
+            if chatBackendBinding.wrappedValue != .localOllama {
+                ThinkingPicker(
+                    backend: chatBackendBinding.wrappedValue,
+                    levels: ChatThinking.cloudLevels, standard: .off
+                )
+            }
         } header: {
             Text("Chat Model")
         } footer: {

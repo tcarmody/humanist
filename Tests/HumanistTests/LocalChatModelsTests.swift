@@ -47,6 +47,7 @@ final class LocalChatModelsTests: XCTestCase {
             throw XCTSkip("HUMANIST_PICTURES isn't set")
         }
         await LocalChatModels.shared.refresh()
+        await LocalChatModels.shared.askAboutThinking(of: "inkling-2-mini")
         let view = NSHostingView(rootView: Form {
             Section("Chat Model") { LocalModelPicker(model: .constant("inkling-2-mini")) }
             Section("Suggestions") {

@@ -253,7 +253,10 @@ public actor AnthropicAPIClient {
     ) throws -> URLRequest {
         var url = config.baseURL
         url.append(path: "v1/messages")
-        var ur = URLRequest(url: url, timeoutInterval: config.requestTimeout)
+        // Nothing arrives while the model thinks.
+        let timeout = request.thinking == .adaptive
+            ? max(config.requestTimeout, 600) : config.requestTimeout
+        var ur = URLRequest(url: url, timeoutInterval: timeout)
         ur.httpMethod = "POST"
         ur.addValue("application/json", forHTTPHeaderField: "Content-Type")
         ur.addValue(apiKey, forHTTPHeaderField: "x-api-key")

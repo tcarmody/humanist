@@ -748,15 +748,18 @@ final class LibraryChatViewModel: ObservableObject {
     private func answer(
         system: String, prompt: String, with chat: ChatBackend
     ) async throws -> String {
-        let maxTokens = useLongFormSynthesis ? 1600 : 800
         switch chat {
         case .cloudHaiku, .cloudSonnet:
+            let depth = ChatThinking.cloudSettings(
+                for: chat, answerTokens: useLongFormSynthesis ? 1600 : 800
+            )
             let response = try await client.send(AnthropicMessageRequest(
                 model: chat == .cloudSonnet ? .sonnet5_5 : .haiku5_5,
-                maxTokens: maxTokens,
+                maxTokens: depth.maxTokens,
                 system: .cached(system, ttl: .oneHour),
                 messages: [Message(role: .user, content: .plain(prompt))],
-                thinking: .disabled,
+                thinking: depth.thinking,
+                outputConfig: depth.outputConfig,
                 tools: nil
             ))
             return response.content.compactMap { block in
@@ -768,7 +771,7 @@ final class LibraryChatViewModel: ObservableObject {
             // but takes minutes over all the books.
             for try await event in ollama.chatAgenticStream(
                 model: ollamaModel, messages: [.system(system), .user(prompt)], tools: [],
-                think: "low"
+                think: ChatThinking.forOllama(ollamaModel) ?? .low
             ) {
                 if case .textDelta(let delta) = event { text += delta }
             }
@@ -834,14 +837,18 @@ final class LibraryChatViewModel: ObservableObject {
         let maxIterations = agenticMaxIterations
         var iteration = 0
 
+        let depth = ChatThinking.cloudSettings(
+            for: self.backend, answerTokens: useLongFormSynthesis ? 3300 : 2000
+        )
         do {
             while true {
                 let request = AnthropicMessageRequest(
                     model: model,
-                    maxTokens: useLongFormSynthesis ? 3300 : 2000,
+                    maxTokens: depth.maxTokens,
                     system: .cached(systemPrompt, ttl: .oneHour),
                     messages: apiMessages,
-                    thinking: .disabled,
+                    thinking: depth.thinking,
+                    outputConfig: depth.outputConfig,
                     tools: maxIterations > 0
                         ? offeredTools
                         : nil
@@ -858,7 +865,7 @@ final class LibraryChatViewModel: ObservableObject {
                     case .text(let s): textChunks.append(s)
                     case .toolUse(let id, let name, let json):
                         toolCalls.append((id, name, json))
-                    case .unknown: break
+                    case .thinking, .unknown: break
                     }
                 }
 
@@ -888,18 +895,8 @@ final class LibraryChatViewModel: ObservableObject {
                 // running messages array — the API requires the
                 // full assistant turn (including tool_use blocks)
                 // to precede the matching tool_result user turn.
-                var assistantBlocks: [ContentBlock] = []
-                for block in response.content {
-                    switch block {
-                    case .text(let s):
-                        assistantBlocks.append(.text(s, cacheControl: nil))
-                    case .toolUse(let id, let name, let json):
-                        assistantBlocks.append(.toolUse(id: id, name: name, inputJSON: json))
-                    case .unknown: break
-                    }
-                }
                 apiMessages.append(Message(
-                    role: .assistant, content: .blocks(assistantBlocks)
+                    role: .assistant, content: .blocks(response.blocksToSendBack)
                 ))
 
                 // Dispatch every tool call from this round in
@@ -1306,7 +1303,8 @@ final class LibraryChatViewModel: ObservableObject {
                 let stream = ollama.chatAgenticStream(
                     model: ollamaModel,
                     messages: convo,
-                    tools: iteration < maxIterations ? toolDescriptors : []
+                    tools: iteration < maxIterations ? toolDescriptors : [],
+                    think: ChatThinking.forOllama(ollamaModel)
                 )
                 for try await event in stream {
                     try Task.checkCancellation()

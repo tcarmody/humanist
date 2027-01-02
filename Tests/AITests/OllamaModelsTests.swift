@@ -78,6 +78,18 @@ final class OllamaModelsTests: XCTestCase {
         XCTAssertEqual(OllamaAnswers.toolCounts(), [1, 0])
     }
 
+    func test_the_answer_without_tools_keeps_the_thinking_level() async throws {
+        OllamaAnswers.answer("/api/chat", 200, """
+            {"message":{"role":"assistant","content":"Yes."},"done":true}
+            """)
+        var text = ""
+        for try await part in client.chatStream(
+            model: "x", system: "s", userMessage: "u", think: .off
+        ) { text += part }
+        XCTAssertEqual(text, "Yes.")
+        XCTAssertEqual(OllamaAnswers.thinking(), [false])
+    }
+
     func test_a_missing_model_is_named() async {
         OllamaAnswers.answer("/api/chat", 404, #"{"error":"model 'x' not found"}"#)
         do {
@@ -148,6 +160,10 @@ private final class OllamaAnswers: URLProtocol, @unchecked Sendable {
 
     static func toolCounts() -> [Int] {
         lock.withLock { bodies.map { ($0["tools"] as? [Any])?.count ?? 0 } }
+    }
+
+    static func thinking() -> [Bool?] {
+        lock.withLock { bodies.map { $0["think"] as? Bool } }
     }
 
     override class func canInit(with request: URLRequest) -> Bool {

@@ -785,12 +785,16 @@ final class BookChatViewModel: ObservableObject {
             history: trimmed,
             currentUserPrompt: userPrompt
         )
+        let depth = ChatThinking.cloudSettings(
+            for: self.backend, answerTokens: useLongFormSynthesis ? 3300 : 2000
+        )
         let request = AnthropicMessageRequest(
             model: model,
-            maxTokens: useLongFormSynthesis ? 3300 : 2000,
+            maxTokens: depth.maxTokens,
             system: .cached(systemPrompt, ttl: .oneHour),
             messages: apiMessages,
-            thinking: .disabled
+            thinking: depth.thinking,
+            outputConfig: depth.outputConfig
         )
         // Append an empty draft assistant message so the user sees
         // text land as soon as the first SSE delta arrives instead
@@ -861,7 +865,8 @@ final class BookChatViewModel: ObservableObject {
                 model: model,
                 system: systemPrompt,
                 history: history,
-                userMessage: userPrompt
+                userMessage: userPrompt,
+                think: ChatThinking.forOllama(model)
             )
             for try await delta in stream {
                 try Task.checkCancellation()
@@ -928,14 +933,18 @@ final class BookChatViewModel: ObservableObject {
             BookChatTools.listChapterTitlesTool,
         ]
 
+        let depth = ChatThinking.cloudSettings(
+            for: self.backend, answerTokens: useLongFormSynthesis ? 3300 : 2000
+        )
         do {
             while true {
                 let request = AnthropicMessageRequest(
                     model: model,
-                    maxTokens: useLongFormSynthesis ? 3300 : 2000,
+                    maxTokens: depth.maxTokens,
                     system: .cached(systemPrompt, ttl: .oneHour),
                     messages: apiMessages,
-                    thinking: .disabled,
+                    thinking: depth.thinking,
+                    outputConfig: depth.outputConfig,
                     tools: maxIterations > 0 ? toolDescriptors : nil
                 )
                 let response = try await client.send(request)
@@ -948,7 +957,7 @@ final class BookChatViewModel: ObservableObject {
                     case .text(let s): textChunks.append(s)
                     case .toolUse(let id, let name, let json):
                         toolCalls.append((id, name, json))
-                    case .unknown: break
+                    case .thinking, .unknown: break
                     }
                 }
                 let combinedText = textChunks.joined()
@@ -962,18 +971,8 @@ final class BookChatViewModel: ObservableObject {
                     return
                 }
 
-                var assistantBlocks: [ContentBlock] = []
-                for block in response.content {
-                    switch block {
-                    case .text(let s):
-                        assistantBlocks.append(.text(s, cacheControl: nil))
-                    case .toolUse(let id, let name, let json):
-                        assistantBlocks.append(.toolUse(id: id, name: name, inputJSON: json))
-                    case .unknown: break
-                    }
-                }
                 apiMessages.append(Message(
-                    role: .assistant, content: .blocks(assistantBlocks)
+                    role: .assistant, content: .blocks(response.blocksToSendBack)
                 ))
 
                 var resultBlocks: [ContentBlock] = []
@@ -1102,7 +1101,8 @@ final class BookChatViewModel: ObservableObject {
                 let stream = ollama.chatAgenticStream(
                     model: ollamaModel,
                     messages: convo,
-                    tools: iteration < maxIterations ? toolDescriptors : []
+                    tools: iteration < maxIterations ? toolDescriptors : [],
+                    think: ChatThinking.forOllama(ollamaModel)
                 )
                 for try await event in stream {
                     try Task.checkCancellation()
@@ -1959,14 +1959,18 @@ final class BookChatViewModel: ObservableObject {
         let maxIterations = agenticMaxIterations
         var iteration = 0
 
+        let depth = ChatThinking.cloudSettings(
+            for: self.backend, answerTokens: useLongFormSynthesis ? 3300 : 2000
+        )
         do {
             while true {
                 let request = AnthropicMessageRequest(
                     model: model,
-                    maxTokens: useLongFormSynthesis ? 3300 : 2000,
+                    maxTokens: depth.maxTokens,
                     system: .cached(libraryScopeSystemPrompt, ttl: .oneHour),
                     messages: apiMessages,
-                    thinking: .disabled,
+                    thinking: depth.thinking,
+                    outputConfig: depth.outputConfig,
                     tools: maxIterations > 0
                         ? LibraryChatTools.allTools
                         : nil
@@ -1981,7 +1985,7 @@ final class BookChatViewModel: ObservableObject {
                     case .text(let s): textChunks.append(s)
                     case .toolUse(let id, let name, let json):
                         toolCalls.append((id, name, json))
-                    case .unknown: break
+                    case .thinking, .unknown: break
                     }
                 }
                 let combinedText = textChunks.joined()
@@ -1999,18 +2003,8 @@ final class BookChatViewModel: ObservableObject {
                     return
                 }
 
-                var assistantBlocks: [ContentBlock] = []
-                for block in response.content {
-                    switch block {
-                    case .text(let s):
-                        assistantBlocks.append(.text(s, cacheControl: nil))
-                    case .toolUse(let id, let name, let json):
-                        assistantBlocks.append(.toolUse(id: id, name: name, inputJSON: json))
-                    case .unknown: break
-                    }
-                }
                 apiMessages.append(Message(
-                    role: .assistant, content: .blocks(assistantBlocks)
+                    role: .assistant, content: .blocks(response.blocksToSendBack)
                 ))
 
                 var resultBlocks: [ContentBlock] = []
@@ -2354,7 +2348,8 @@ final class BookChatViewModel: ObservableObject {
                 let stream = ollama.chatAgenticStream(
                     model: ollamaModel,
                     messages: convo,
-                    tools: iteration < maxIterations ? toolDescriptors : []
+                    tools: iteration < maxIterations ? toolDescriptors : [],
+                    think: ChatThinking.forOllama(ollamaModel)
                 )
                 for try await event in stream {
                     try Task.checkCancellation()

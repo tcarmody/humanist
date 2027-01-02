@@ -238,12 +238,14 @@ final class BookBriefingService: ObservableObject {
     }
 
     private func runCloud(userPrompt: String, model: CloudModel) async throws {
+        let depth = ChatThinking.cloudSettings(for: backend, answerTokens: 2600)
         let request = AnthropicMessageRequest(
             model: model,
-            maxTokens: 2600,
+            maxTokens: depth.maxTokens,
             system: .cached(Self.systemPrompt, ttl: .oneHour),
             messages: [Message(role: .user, content: .plain(userPrompt))],
-            thinking: .disabled
+            thinking: depth.thinking,
+            outputConfig: depth.outputConfig
         )
         let stream = client.sendStream(request)
         for try await event in stream {
@@ -262,7 +264,8 @@ final class BookBriefingService: ObservableObject {
             model: resolvedOllamaModel,
             system: Self.systemPrompt,
             history: [],
-            userMessage: userPrompt
+            userMessage: userPrompt,
+            think: ChatThinking.forOllama(resolvedOllamaModel)
         )
         for try await chunk in stream {
             try Task.checkCancellation()

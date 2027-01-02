@@ -20,6 +20,9 @@ final class LocalChatModels: ObservableObject {
     @Published private(set) var downloads: [String: Double?] = [:]
     @Published private(set) var downloadErrors: [String: String] = [:]
 
+    /// By full model name, for the models that were asked about.
+    @Published private(set) var thinking: [String: OllamaThinkingLevels] = [:]
+
     private let client: OllamaClient
     private var tasks: [String: Task<Void, Never>] = [:]
     private let memoryBytes: UInt64
@@ -43,6 +46,11 @@ final class LocalChatModels: ObservableObject {
             installed = []
             status = .failed(error.localizedDescription)
         }
+    }
+
+    func askAboutThinking(of name: String) async {
+        guard let model = model(named: name) else { return }
+        thinking[OllamaModel.fullName(name)] = await client.thinkingLevels(of: model.name)
     }
 
     func model(named name: String) -> OllamaModel? {

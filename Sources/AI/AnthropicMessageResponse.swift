@@ -52,6 +52,9 @@ public enum ResponseBlock: Sendable, Decodable, Equatable {
     /// raw JSON object the model emitted — the chat VM parses it
     /// against its known tool schemas.
     case toolUse(id: String, name: String, inputJSON: Data)
+    /// A thinking block as it came. In a round of tool calls it has to go
+    /// back unchanged with the calls.
+    case thinking(json: Data)
     case unknown(type: String)
 
     private enum CodingKeys: String, CodingKey {
@@ -75,6 +78,8 @@ public enum ResponseBlock: Sendable, Decodable, Equatable {
             let inputObj = try c.decode(JSONValue.self, forKey: .input)
             let inputJSON = try JSONEncoder().encode(inputObj)
             self = .toolUse(id: id, name: name, inputJSON: inputJSON)
+        case "thinking", "redacted_thinking":
+            self = .thinking(json: try JSONEncoder().encode(JSONValue(from: decoder)))
         default:
             self = .unknown(type: kind)
         }
@@ -216,6 +221,20 @@ public struct Usage: Sendable, Decodable, Equatable {
 // MARK: - Convenience accessors on the response
 
 public extension AnthropicMessageResponse {
+    /// The turn as the next request has to repeat it, before the results of
+    /// its tool calls.
+    var blocksToSendBack: [ContentBlock] {
+        content.compactMap { block in
+            switch block {
+            case .text(let text): .text(text)
+            case .toolUse(let id, let name, let json):
+                .toolUse(id: id, name: name, inputJSON: json)
+            case .thinking(let json): .thinking(json: json)
+            case .unknown: nil
+            }
+        }
+    }
+
     /// First text block, joined-text fallback when there are
     /// multiple. Returns nil when the response carried no text
     /// (e.g. only tool-use blocks — not expected in Phase 1).

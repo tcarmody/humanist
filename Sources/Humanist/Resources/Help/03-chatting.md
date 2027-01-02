@@ -90,6 +90,8 @@ Settings → Chat → Chat Model. It applies to the chat with a book, with the l
 - **Cloud (Sonnet 5.5)** — better on comparative questions (~$0.17/query)
 - **Local (Ollama)** — on your Mac, free of charge. *Ollama model* lists what you have installed and says which models can't search your books or are too large for your Mac's memory. *Suggested models for this Mac* lists a few that suit chat; **Download** gets one and **Use** switches to it. A smaller model answers sooner, a larger one more thoroughly. A model marked *cloud* runs on Ollama's servers, so your questions and passages are sent there.
 
+*Thinking* sets how long the model thinks before it answers. Each model keeps its own level, and the list shows only the levels that model takes. Thinking longer can help with questions that compare or weigh things. With a local model it can take several times as long; with a cloud model it also costs more. Cloud models don't think unless you choose a level.
+
 ## Other per-conversation features
 
 - **Markdown formatting** in replies — bold, italic, headings, lists, code blocks, blockquotes

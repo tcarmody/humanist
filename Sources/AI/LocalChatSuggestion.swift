@@ -11,6 +11,9 @@ public struct LocalChatSuggestion: Sendable, Identifiable, Equatable {
     public let downloadGB: Double
     /// The least memory a Mac should have for it, in GB.
     public let memoryGB: Int
+    /// How long it should think when the person hasn't chosen: set where
+    /// answers were as good with less. Nil leaves it to the model.
+    public var thinking: ChatThinking? = nil
 
     public var id: String { name }
 

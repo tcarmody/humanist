@@ -18,6 +18,12 @@ struct LocalModelPicker: View {
                 picker
             }
             status
+            if let thinking = models.thinking[OllamaModel.fullName(model)] {
+                ThinkingPicker(
+                    backend: .localOllama, ollamaModel: model, levels: thinking.levels,
+                    standard: LocalChatSuggestion.named(model)?.thinking ?? thinking.own
+                )
+            }
             if models.status == .ready, !models.suggestions.isEmpty {
                 DisclosureGroup("Suggested models for this Mac") {
                     SuggestedModels(model: $model, models: models)
@@ -32,6 +38,9 @@ struct LocalModelPicker: View {
                 .sheet(isPresented: $showingSetup) {
                     OllamaSetupSheet(isPresented: $showingSetup, modelTag: model)
                 }
+        }
+        .task(id: models.model(named: model)) {
+            await models.askAboutThinking(of: model)
         }
         .task { await models.refresh() }
         .onChange(of: showingSetup) { _, showing in

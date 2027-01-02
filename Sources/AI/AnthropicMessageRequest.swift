@@ -257,6 +257,8 @@ public enum ContentBlock: Sendable, Equatable {
     /// runtime failures (the model can recover by trying a
     /// different tool or asking the user).
     case toolResult(toolUseID: String, content: String, isError: Bool = false)
+    /// A thinking block of an earlier round, exactly as it came.
+    case thinking(json: Data)
 }
 
 extension ContentBlock: Encodable {
@@ -272,6 +274,10 @@ extension ContentBlock: Encodable {
     }
 
     public func encode(to encoder: Encoder) throws {
+        if case .thinking(let json) = self {
+            try AnyJSON(JSONSerialization.jsonObject(with: json)).encode(to: encoder)
+            return
+        }
         var c = encoder.container(keyedBy: BlockKey.self)
         switch self {
         case .text(let s, let cache):
@@ -300,6 +306,8 @@ extension ContentBlock: Encodable {
             if isError {
                 try c.encode(true, forKey: .isError)
             }
+        case .thinking:
+            break // Written above.
         }
     }
 }
@@ -380,8 +388,8 @@ public struct CacheControl: Sendable, Encodable, Equatable {
 /// target model accepts via `resolved(for:)`. Sonnet 5.5 rejects
 /// `disabled` with a 400 and takes `between_tools` instead (no
 /// extended thinking; short between-tool-call notes come back as
-/// `thinking` blocks, which `ResponseBlock` decodes as `.unknown`
-/// and the stream parser skips). Opus 5.6 can't turn thinking off
+/// `thinking` blocks, which the tool loops send back and the stream
+/// parser skips). Opus 5.6 can't turn thinking off
 /// at all — `disabled` is a 400 at every effort — so the field is
 /// omitted (adaptive) and `CloudModel.defaultEffort` keeps the
 /// thinking short. Every other model rejects `between_tools`, so

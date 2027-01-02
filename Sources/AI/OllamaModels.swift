@@ -80,11 +80,22 @@ public extension OllamaClient {
     }
 
     private func capabilities(of model: String) async -> [String]? {
+        await details(of: model)?.capabilities
+    }
+
+    /// How long this model can be told to think; nil when it can't be.
+    func thinkingLevels(of model: String) async -> OllamaThinkingLevels? {
+        guard let thinking = await details(of: model)?.thinking, thinking.levels.count > 1
+        else { return nil }
+        return thinking
+    }
+
+    private func details(of model: String) async -> ModelDetails? {
         guard let request = try? post("api/show", ["model": model], timeout: 10),
               let (data, response) = try? await URLSession.shared.data(for: request),
               (response as? HTTPURLResponse)?.statusCode == 200
         else { return nil }
-        return try? JSONDecoder().decode(ModelDetails.self, from: data).capabilities
+        return try? JSONDecoder().decode(ModelDetails.self, from: data)
     }
 
     /// Downloads a model. Yields how much of it is here, from 0 to 1, or nil
@@ -151,7 +162,10 @@ private struct ModelTag: Decodable, Sendable {
     let remote_host: String?
 }
 
-private struct ModelDetails: Decodable { let capabilities: [String]? }
+private struct ModelDetails: Decodable {
+    let capabilities: [String]?
+    let thinking: OllamaThinkingLevels?
+}
 
 /// One line of the answer to `/api/pull`.
 struct PullFrame: Decodable {
