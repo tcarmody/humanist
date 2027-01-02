@@ -216,7 +216,7 @@ final class SourceChecker {
         running = Task { [weak self, quotations] in
             let items = try? await QuotationCheck.run(
                 quotations, in: books
-            ) { done, count in
+            ) { [weak self] done, count in
                 await self?.show(done, of: count)
             }
             let gathered = await Self.gathered(for: part, in: project, texts: texts)
