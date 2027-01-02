@@ -69,7 +69,8 @@ public actor OllamaClient {
         let body = ChatRequestBody(
             model: model,
             messages: messages,
-            stream: false
+            stream: false,
+            options: Options(characters: messages.reduce(0) { $0 + $1.content.count })
         )
         let request = try buildRequest(path: "/api/chat", body: body)
         let (data, _) = try await sendOnce(request, modelHint: model)
@@ -126,7 +127,8 @@ public actor OllamaClient {
         let body = ChatRequestBody(
             model: model,
             messages: messages,
-            stream: true
+            stream: true,
+            options: Options(characters: messages.reduce(0) { $0 + $1.content.count })
         )
         let request: URLRequest
         do {
@@ -315,8 +317,8 @@ public actor OllamaClient {
     /// One event in the streaming agentic chat. Callers iterate the
     /// `AsyncThrowingStream` and update their UI for each — `.textDelta`
     /// for incremental token output, `.toolCalls` when the model
-    /// requests one or more tool invocations (stream terminates
-    /// after this frame; caller dispatches and re-enters the loop),
+    /// requests one or more tool invocations (all of them at once, and
+    /// last; caller dispatches and re-enters the loop),
     /// `.done` for stream end without tool calls (final answer).
     public enum AgenticStreamEvent: Sendable {
         case textDelta(String)
@@ -424,11 +426,11 @@ public actor OllamaClient {
             ))
             return
         }
-        // NDJSON pull. Tool_calls arrive in a single frame (Ollama
-        // doesn't stream individual tool-call argument tokens); when
-        // we see one, yield it and stop. Plain-text deltas yield as
-        // `.textDelta`. The terminal `done: true` frame with no
-        // content + no tool_calls yields `.done`.
+        // NDJSON pull. A model that asks for several searches sends each
+        // in a frame of its own, so they are collected until the end.
+        // Plain-text deltas yield as `.textDelta`, and the terminal
+        // `done: true` frame without any tool call before it as `.done`.
+        var asked: [ToolCall] = []
         do {
             for try await line in bytes.lines {
                 if Task.isCancelled {
@@ -450,7 +452,7 @@ public actor OllamaClient {
                     continue
                 }
                 if let calls = frame.message?.tool_calls, !calls.isEmpty {
-                    let mapped: [ToolCall] = calls.map { wire in
+                    asked += calls.map { wire in
                         let argsData = (try? Self.encoder.encode(wire.function.arguments))
                             ?? Data("{}".utf8)
                         return ToolCall(
@@ -459,19 +461,17 @@ public actor OllamaClient {
                             argumentsJSON: argsData
                         )
                     }
-                    continuation.yield(.toolCalls(mapped))
-                    continuation.finish()
-                    return
                 }
                 if let content = frame.message?.content, !content.isEmpty {
                     continuation.yield(.textDelta(content))
                 }
                 if frame.done == true {
-                    continuation.yield(.done)
+                    continuation.yield(asked.isEmpty ? .done : .toolCalls(asked))
                     continuation.finish()
                     return
                 }
             }
+            if !asked.isEmpty { continuation.yield(.toolCalls(asked)) }
             continuation.finish()
         } catch {
             continuation.finish(throwing: OllamaError.network(error))
@@ -675,6 +675,26 @@ public actor OllamaClient {
         let model: String
         let messages: [Message]
         let stream: Bool
+        var options: Options? = nil
+    }
+
+    struct Options: Codable, Equatable {
+        /// How many tokens the model can read and write in all.
+        let num_ctx: Int
+
+        /// Ollama reads only 4,096 tokens on Macs with little memory, and
+        /// cuts what is longer without a word. Nil where that is enough.
+        ///
+        /// There are few sizes, because Ollama loads the model again for
+        /// each.
+        init?(characters: Int, memory: UInt64 = ProcessInfo.processInfo.physicalMemory) {
+            // About three characters a token, and room for the answer.
+            let needed = characters / 3 + 1500
+            guard needed > 4096 else { return nil }
+            var size = memory >= 24 << 30 ? 32_768 : 16_384
+            while size < needed, size < 262_144 { size *= 2 }
+            num_ctx = size
+        }
     }
 
     private struct ChatResponseBody: Codable {
@@ -726,6 +746,17 @@ public actor OllamaClient {
         let stream: Bool
         /// "low", "medium" or "high". Left to the model when nil.
         var think: String? = nil
+        let options: Options?
+
+        init(model: String, messages: [MessageWire], tools: [ToolWire], stream: Bool, think: String? = nil) {
+            self.model = model
+            self.messages = messages
+            self.tools = tools
+            self.stream = stream
+            self.think = think
+            // The descriptions of the tools take about 3,000 characters.
+            options = Options(characters: messages.reduce(tools.count * 1000) { $0 + $1.content.count })
+        }
 
         struct MessageWire: Encodable {
             let role: String
