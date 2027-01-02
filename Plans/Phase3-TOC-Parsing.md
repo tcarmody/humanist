@@ -1,5 +1,11 @@
 # Phase 3 — PDF Table-of-Contents Parsing
 
+> **Historical.** Written before this was built, in 2026, and kept for its
+> reasoning. In Cloud mode, one Haiku call reads the printed
+> contents page when the PDF has no bookmarks.
+> See [README.md](../README.md) for what the app does now and
+> [PLANS.md](../PLANS.md) for the record.
+
 ## Goal
 
 When a book's printed table of contents exists in the PDF (most

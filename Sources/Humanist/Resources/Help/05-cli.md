@@ -4,12 +4,11 @@
 
 ## Build the binary
 
-```sh
-swift build --product humanist-cli -c release
-cp "$(swift build --show-bin-path -c release)/humanist-cli" ~/.local/bin/
-```
+The app contains a copy: `/Applications/Humanist.app/Contents/MacOS/humanist-cli`. To have the command everywhere, run this in the folder with Humanist's source code. It builds the tool and puts it in `~/.local/bin`, with the word lists it needs:
 
-The binary lands at `.build/arm64-apple-macosx/release/humanist-cli`. If a recent source edit doesn't get picked up, `touch` the relevant `.swift` file first — `swift build` skips files it thinks are unchanged.
+```sh
+Scripts/install-cli.sh
+```
 
 ## Conversion
 
@@ -48,6 +47,15 @@ humanist-cli compare-corpus --dir <corpus> --limit 3 \
 humanist-cli validate book.epub                       # epubcheck wrapper
 ```
 
+## Search
+
+```sh
+humanist-cli search speech act                        # both words in one passage
+humanist-cli search "\"speech act\""                  # the exact phrase
+```
+
+This finds what *Inside Books* finds in the Library window.
+
 ## Library maintenance
 
 ```sh
@@ -70,7 +78,14 @@ humanist-cli reindex --backend gemini --limit 5              # smoke-test first
 For long-running cycles, wrap in `caffeinate -i` so the Mac doesn't idle-sleep mid-job:
 
 ```sh
-caffeinate -i .build/arm64-apple-macosx/release/humanist-cli reindex --backend gemini
+caffeinate -i humanist-cli reindex --backend gemini
+```
+
+Two more commands keep *Topics* up to date, and neither changes the index for chat:
+
+```sh
+humanist-cli extract-concepts                                # find topics in books that have none yet
+humanist-cli refresh-entity-index                            # after you edit the alias dictionary
 ```
 
 Useful reindex flags:
@@ -93,4 +108,4 @@ Useful reindex flags:
 
 ## Full reference
 
-`Sources/HumanistCLI/README.md` in the source tree has the complete flag inventory for every subcommand. Or run `humanist-cli <subcommand> --help` for the per-subcommand reference.
+`Sources/HumanistCLI/README.md` in the source tree explains every command. Or run `humanist-cli <subcommand> --help` for the per-subcommand reference.
