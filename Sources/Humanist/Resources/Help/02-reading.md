@@ -59,8 +59,7 @@ Select a paragraph and press ⌥⌘R, or right-click it and choose *Find Related
 
 Select a passage and press ⇧⌘C, or right-click it and choose *Copy with Citation*. The passage is copied with its source:
 
-> “Visibility is a trap.”
-> Michel Foucault, *Discipline and Punish*, trans. Alan Sheridan (Vintage, 1995), 200.
+“Visibility is a trap.” Michel Foucault, *Discipline and Punish*, trans. Alan Sheridan (Vintage, 1995), 200.
 
 - Choose Chicago, MLA or APA in Settings → Appearance → *Citations*. Citations copied from chat, chat transcripts and exported marks use the same style.
 - **Page numbers** are those of the printed book, when the EPUB marks them. Without them the chapter is named instead. In a book Humanist converted from a PDF the page is given as *PDF p. 35*, because the number printed on the page can be different.

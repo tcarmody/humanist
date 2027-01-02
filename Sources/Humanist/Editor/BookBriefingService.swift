@@ -177,7 +177,8 @@ final class BookBriefingService: ObservableObject {
             case .cloudHaiku, .cloudSonnet:
                 try await runCloud(
                     userPrompt: userPrompt,
-                    model: backend == .cloudSonnet ? .sonnet5_5 : .haiku5_5
+                    model: backend == .cloudSonnet ? .sonnet5_5 : .haiku5_5,
+                    backend: backend
                 )
             case .localOllama:
                 try await runOllama(userPrompt: userPrompt)
@@ -222,7 +223,9 @@ final class BookBriefingService: ObservableObject {
         }
     }
 
-    private func runCloud(userPrompt: String, model: CloudModel) async throws {
+    private func runCloud(
+        userPrompt: String, model: CloudModel, backend: ChatBackend
+    ) async throws {
         let depth = ChatThinking.cloudSettings(for: backend, answerTokens: 2600)
         let request = AnthropicMessageRequest(
             model: model,

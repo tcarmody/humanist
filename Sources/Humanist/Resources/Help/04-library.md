@@ -92,7 +92,8 @@ Reading statuses and smart collections are shared between Macs, as marks are.
 
 - **Bulk find/replace** — across selected books, via `BulkEditor` over the EPUBs' XHTML resources.
 - **Bulk index** — walks every catalog entry and builds (or refreshes) its embedding sidecar against the current backend. Cancellable; per-book failure list shown when done.
-- **Library Dedupe** — content-hash based; shows duplicate clusters with previews; one click merges into a chosen canonical entry. Also surfaced as `humanist-cli library-dedupe` for headless runs.
+- **Duplicates** — *File → Detect Duplicates in Library…* groups books that look like copies of each other and lets you choose which to keep. `humanist-cli library-dedupe` finds files with the same contents.
+- **Export** — *File → Export Selected Books…* (⇧⌘E) copies the selected books to a folder.
 
 ## Re-scan with current settings
 
@@ -110,9 +111,17 @@ Alongside title / language / added / last-opened, every row carries a Reading-pr
 
 Marks in books that are no longer in your library are listed too.
 
+## Correct a book's details
+
+Right-click a book and choose **Edit Metadata…** to change its title, author, publisher, year, languages, type or genre. *Look up online…* there asks Open Library and Google Books for the details and a cover.
+
+## Go back to an earlier catalog
+
+Humanist keeps the last 20 copies of the catalog. *File → Restore Library Catalog…* brings one back. This is about the list of books, not the books themselves.
+
 ## Find missing files
 
-File menu → **Find Missing Files…**. A book whose file can't be found (deleted, or on a drive that isn't connected) stays in your library marked *File not available*; use this to remove the ones that are gone for good. Walks the catalog, runs `fileExists` and `EPUBPackage.open` against each entry, opens a review sheet listing broken ones (badge: *Missing* or *Won't open*).
+File menu → **Find Missing Files in Library…**. A book whose file can't be found (deleted, or on a drive that isn't connected) stays in your library marked *File not available*; use this to remove the ones that are gone for good. Walks the catalog, runs `fileExists` and `EPUBPackage.open` against each entry, opens a review sheet listing broken ones (badge: *Missing* or *Won't open*).
 
 Default-checked checkbox per row so users on temporarily-offline volumes can uncheck. Apply removes via the standard `LibraryStore.remove(_:)` so collection memberships clean up alongside.
 

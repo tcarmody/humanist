@@ -1,14 +1,16 @@
 # Welcome to Humanist
 
-Humanist is a library for your books and papers. Read, annotate, search and chat with them, write with them beside you, and turn PDFs and other documents into well-formatted EPUBs. It runs entirely on your Mac by default; the cloud is used only if you turn it on.
+Humanist is a library for your books and papers. Read, annotate, search and chat with them, write with them beside you, and turn PDFs and other documents into well-formatted EPUBs. Books are read and converted on your Mac unless you turn on the cloud. Chat uses Claude once you add a key, or a model on your Mac if you prefer.
 
 This help is structured around the surfaces you'll use most:
 
 - **Converting** — turning PDFs, Word documents, or scans into EPUB
 - **Reading** — the reader window, preferences, annotations
+- **Editing** — correcting a book, checking it against its scan
 - **Chatting** — per-book and library-wide chat, briefings, citations
 - **Library** — your catalog, collections, multi-Mac sync
-- **CLI** — `humanist-cli` for scripting
+- **Writing** — essays and books, with your sources beside the text
+- **Command line** — `humanist-cli` for scripting
 
 ## What opens at the start
 
@@ -26,7 +28,7 @@ Humanist opens the windows that were open when you quit: your books, your writin
 | Where | What |
 |---|---|
 | Books folder you chose | The EPUBs themselves + sibling outputs (`.txt`, `.md`, etc.) |
-| `~/Library/Application Support/Humanist/` | Catalog, chat transcripts, briefings, embedding indexes, reading positions |
+| `~/Library/Application Support/Humanist/` | Catalog, highlights and notes, reading positions, writing projects, chats, briefings, search indexes |
 | Keychain | API keys (Anthropic, Gemini, Voyage) |
 
 EPUBs are portable — give one to a friend and they get the book, not your chat history. Annotations, reading position, and chat live next to the catalog under Application Support.

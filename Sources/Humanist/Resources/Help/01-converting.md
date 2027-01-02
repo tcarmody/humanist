@@ -49,15 +49,15 @@ The **post-conversion summary** says how many pages the cloud model refused, and
 
 ## What you get
 
-Every conversion produces six sibling files:
+Every conversion makes an EPUB. The others are made when they are switched on:
 
-- `<basename>.epub` — primary output
+- `<basename>.epub` — always
 - `<basename>.txt` — plain text
 - `<basename>.md` — Markdown
 - `<basename>.html` — self-contained HTML
 - `<basename>.docx` — Word OOXML
 - `<basename>.searchable.pdf` — your source PDF with an invisible OCR text overlay; Cmd+F searchable, visually identical
 
-The launcher splits these into two toggles: **`.txt + .md`** (on by default) and **`.html + .docx`** (off by default). All siblings stay in sync when you save edits in the editor.
+The converter has a switch each for **`.txt` + `.md`** (on by default), **`.html` + `.docx`** (off by default) and **Searchable PDF**. Settings → Conversion sets how they start. All siblings stay in sync when you save edits in the editor.
 
 **Code and callout boxes.** Program listings keep their line breaks and indentation, and code words inside sentences are marked as code. PDFs made from digital text need no AI for this. For scans, use a cloud page reader, which also keeps note, tip, warning, and sidebar boxes apart from the text around them.

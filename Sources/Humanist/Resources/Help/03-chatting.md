@@ -78,13 +78,14 @@ Library tools:
 
 - `search_library` — retrieval against the federated index
 - `search_topic` — pivot on a Topics entry
+- `search_notes` — your own highlights and notes, if you allow it in Settings → Chat
 - `find_text` — exact words or a quoted phrase in the full text of every book, using the same index as the Library window's *Inside Books* search. It also covers PDFs and books you haven't indexed for chat.
 
 The model decides whether to call a tool based on what it needs; you'll see a tool-call card in the transcript when one fires.
 
 ## Answering backends
 
-Settings → Chat → Chat Model. It applies to the chat with a book, with the library and with your draft:
+Choose one in Settings → Chat → Chat Model. Claude needs an Anthropic key (Settings → API Keys). The choice applies to the chat with a book, with the library and with your draft:
 
 - **Cloud (Haiku 5.5)** — fast, cheap (~$0.01/query at typical scope)
 - **Cloud (Sonnet 5.5)** — better on comparative questions (~$0.17/query)
@@ -119,7 +120,7 @@ Switching backends invalidates existing sidecars — re-index with the Library's
 
 ## Appearance
 
-Settings → Chat → Appearance has three knobs that apply across all three chat surfaces:
+Settings → Chat → Chat Appearance has three settings that apply across all three chat surfaces:
 
 - **Font family** — System / Serif (New York on macOS 26)
 - **Font size** — Small / Medium / Large / Extra Large

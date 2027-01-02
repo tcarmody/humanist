@@ -30,6 +30,12 @@ humanist-cli compare  <left> <right>      Diff two EPUBs at chapter/paragraph le
 humanist-cli compare-corpus --dir <dir>   Score OCR accuracy against reference texts
 humanist-cli validate <epub>              Run epubcheck and report issues
 humanist-cli search   <words>             Find words or phrases inside every book in the library
+humanist-cli library-dedupe               Find, and optionally remove, EPUBs with the same contents
+humanist-cli reindex --backend <name>     Build the index for library chat
+humanist-cli clear-outdated --backend <name>
+                                          Delete indexes made with another backend
+humanist-cli extract-concepts             Find the topics in books, with Apple Intelligence
+humanist-cli refresh-entity-index         Rebuild topics and names, without indexing again
 humanist-cli mcp                          Serve the library to Claude and other AI apps
 ```
 
@@ -189,6 +195,43 @@ humanist-cli search "speech act" --no-update   # skip checking for changed books
 ```
 
 Capitals and accents are ignored. Each run first indexes books that are new or changed; the first run reads the whole library. The index is `~/Library/Application Support/Humanist/Search/passages.sqlite` and can be deleted at any time. Books that are missing, or in iCloud and not downloaded, are skipped until they are on this Mac.
+
+## Library maintenance
+
+These work on the app's library. Add `--catalog <path>` to use another `library.json`, and `--limit 5` to try an index command on five books first.
+
+```sh
+humanist-cli library-dedupe                          # report only
+humanist-cli library-dedupe --apply                  # move duplicates to the Trash and update the catalog
+
+humanist-cli clear-outdated --backend gemini         # report only
+humanist-cli clear-outdated --backend gemini --apply # delete indexes made with another backend
+
+humanist-cli reindex --backend gemini                # build what is missing
+humanist-cli reindex --backend gemini --force        # build everything again
+humanist-cli reindex --backend ollama --reread       # also rebuild books with chapters earlier versions missed
+
+humanist-cli extract-concepts                        # topics for books that have none yet
+humanist-cli refresh-entity-index                    # after editing the alias dictionary
+```
+
+`--backend` is `apple`, `ollama`, `voyage` or `gemini`. Choose the one set in Settings → Chat, or chat won't use the index. Voyage and Gemini are paid services that receive the text of the books; the CLI uses the keys saved in the app. `library-dedupe` and `clear-outdated` have no `--limit`.
+
+More options for `reindex`:
+
+| Option | Meaning |
+|---|---|
+| `--parallel 3` | Books to work on at once (default 1) |
+| `--per-book-timeout-seconds 7200` | For very long books with a local model (default 180) |
+| `--retry-cooloff-seconds 0` | Wait before retrying books that failed (default 60; 0 skips the retry) |
+| `--ollama-model`, `--voyage-model`, `--gemini-dim` | Another model, or shorter Gemini vectors (768, 1536 or 3072) |
+| `--store-root <path>` | Another folder for the indexes |
+
+Long runs are safer inside `caffeinate -i`, which keeps the Mac awake. `Scripts/reindex-force.sh`, `Scripts/reindex-clear-and-fill.sh`, `Scripts/extract-concepts.sh` and `Scripts/refresh-entity-index.sh` do that for you.
+
+## Claude and other AI apps
+
+`humanist-cli mcp` lets an AI app search and quote the library over the Model Context Protocol. The app starts it; set it up in Settings → Chat → *Claude and other AI apps*. Its tools are `search_library`, `find_text`, `list_books`, `list_chapters`, `read_passages` and `cite_passage`. All of them only read.
 
 ## Dependencies
 
